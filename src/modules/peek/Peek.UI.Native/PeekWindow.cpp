@@ -115,6 +115,7 @@ void PeekWindow::OnDestroy()
 
 void PeekWindow::OnSize(UINT, CSize)
 {
+    m_titlebar.SetMaximized(IsZoomed() != FALSE);
     LayoutChildren();
     InvalidateRect(nullptr, FALSE);
 }
@@ -237,6 +238,12 @@ void PeekWindow::OnLButtonUp(UINT, CPoint point)
         break;
     case TitleBar::Part::Pin:
         TogglePinned();
+        break;
+    case TitleBar::Part::Minimize:
+        ShowWindow(SW_MINIMIZE);
+        break;
+    case TitleBar::Part::Maximize:
+        ShowWindow(IsZoomed() ? SW_RESTORE : SW_MAXIMIZE);
         break;
     case TitleBar::Part::Close:
         Hide();

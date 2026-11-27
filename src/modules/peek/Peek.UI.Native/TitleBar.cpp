@@ -120,13 +120,15 @@ int TitleBar::Height(HWND reference)
 void TitleBar::Layout(const RECT& client)
 {
     const int height = Scale(kHeight);
-    const int close_width = Scale(46);
+    const int button_width = Scale(46);
     const int pin_width = Scale(36);
     const int open_width = m_app_name.empty() ? 0 : Scale(150);
 
     m_caption = { client.left, client.top, client.right, client.top + height };
-    m_close = { client.right - close_width, client.top, client.right, client.top + height };
-    m_pin = { m_close.left - pin_width, client.top, m_close.left, client.top + height };
+    m_close = { client.right - button_width, client.top, client.right, client.top + height };
+    m_maximize = { m_close.left - button_width, client.top, m_close.left, client.top + height };
+    m_minimize = { m_maximize.left - button_width, client.top, m_maximize.left, client.top + height };
+    m_pin = { m_minimize.left - pin_width, client.top, m_minimize.left, client.top + height };
 
     if (open_width > 0)
     {
@@ -251,6 +253,20 @@ void TitleBar::Paint(HDC dc, const RECT& client, bool dark_mode)
 
     DrawGlyph(dc, glyph_font, m_pin, m_pinned ? L'\xE77A' : L'\xE718', m_pinned ? accent : foreground);
 
+    if (m_hot == Part::Minimize)
+    {
+        FillSolidRect(dc, m_minimize, hover);
+    }
+
+    DrawGlyph(dc, glyph_font, m_minimize, L'\xE921', foreground);
+
+    if (m_hot == Part::Maximize)
+    {
+        FillSolidRect(dc, m_maximize, hover);
+    }
+
+    DrawGlyph(dc, glyph_font, m_maximize, m_maximized ? L'\xE923' : L'\xE922', foreground);
+
     if (m_hot == Part::Close)
     {
         FillSolidRect(dc, m_close, close_hover);
@@ -275,6 +291,16 @@ TitleBar::Part TitleBar::HitTest(POINT point) const
         return Part::Pin;
     }
 
+    if (PtInRect(&m_minimize, point))
+    {
+        return Part::Minimize;
+    }
+
+    if (PtInRect(&m_maximize, point))
+    {
+        return Part::Maximize;
+    }
+
     if (PtInRect(&m_close, point))
     {
         return Part::Close;
@@ -291,6 +317,10 @@ RECT TitleBar::PartRect(Part part) const
         return m_open_with;
     case Part::Pin:
         return m_pin;
+    case Part::Minimize:
+        return m_minimize;
+    case Part::Maximize:
+        return m_maximize;
     case Part::Close:
         return m_close;
     default:
