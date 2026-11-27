@@ -1,0 +1,12 @@
+﻿<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <?include $(sys.CURRENTDIR)\Common.wxi?>
+
+  <!-- All module-specific localized satellite resources were removed together with their
+       modules. Peek is localized through compiled .pri files harvested from the WinUI3Apps
+       build output by generateAllFileComponents.ps1, so no satellite DLLs are installed. -->
+  <Fragment>
+    <ComponentGroup Id="ResourcesComponentGroup">
+    </ComponentGroup>
+  </Fragment>
+</Wix>
