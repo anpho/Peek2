@@ -703,11 +703,38 @@ namespace
 {
     bool launch_settings_window(bool show_oobe_window, bool show_scoobe_window, std::optional<std::wstring> page)
     {
-        // Peek-only build: PowerToys.Settings.exe is not shipped, so Settings/OOBE are disabled.
         UNREFERENCED_PARAMETER(show_oobe_window);
         UNREFERENCED_PARAMETER(show_scoobe_window);
         UNREFERENCED_PARAMETER(page);
-        return false;
+
+        // The Peek-only build ships a native WTL settings dialog instead of PowerToys.Settings.exe.
+        if (HWND existing = FindWindowW(nullptr, L"Peek settings"))
+        {
+            SetForegroundWindow(existing);
+            return true;
+        }
+
+        const std::wstring executable = get_module_folderpath() + L"\\WinUI3Apps\\PowerToys.Peek.UI.exe";
+
+        SHELLEXECUTEINFOW info{ sizeof(info) };
+        info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
+        info.lpVerb = L"open";
+        info.lpFile = executable.c_str();
+        info.lpParameters = L"--settings";
+        info.nShow = SW_SHOWNORMAL;
+
+        if (!ShellExecuteExW(&info))
+        {
+            Logger::error(L"Failed to open the Peek settings window: {}", get_last_error_or_default(GetLastError()));
+            return false;
+        }
+
+        if (info.hProcess)
+        {
+            CloseHandle(info.hProcess);
+        }
+
+        return true;
     }
 }
 

@@ -14,7 +14,7 @@ public:
     BOOL PreTranslateMessage(MSG*) { return FALSE; }
 
     bool Create(const PeekSettings& settings);
-    void ShowItems(std::vector<FileItem> items, size_t index, bool exit_on_close);
+    void ShowItems(std::vector<FileItem> items, size_t index, bool exit_on_close, bool space_mode = false);
     void Hide();
 
     BEGIN_MSG_MAP(PeekWindow)
@@ -88,6 +88,8 @@ private:
     void LayoutChildren();
     void ResizeToPreview();
     void CenterOnForegroundMonitor(int width, int height);
+    void ForceForeground();
+    bool ItemsMatch(const FileItem& left, const FileItem& right) const;
     void ShowCurrentSelection(HWND foreground_window);
     void UpdateHotPart(POINT client_point);
     void ResetHotPart();

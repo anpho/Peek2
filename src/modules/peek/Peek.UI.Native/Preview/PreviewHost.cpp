@@ -3,6 +3,7 @@
 
 #include "ImagePreviewer.h"
 #include "InfoPreviewer.h"
+#include "MediaPreviewer.h"
 #include "ShellPreviewHandlerPreviewer.h"
 #include "ShellThumbnailPreviewer.h"
 #include "TextPreviewer.h"
@@ -72,6 +73,24 @@ void PreviewHost::CreatePreviewer()
         {
             m_previewer = std::move(previewer);
             return;
+        }
+    }
+
+    if (MediaPreviewer::IsSupported(*m_item))
+    {
+        auto previewer = std::make_unique<MediaPreviewer>();
+        previewer->SetAutoPlay(m_auto_play_media);
+        if (previewer->Load(*m_item))
+        {
+            RECT client{};
+            GetClientRect(&client);
+            const HWND host = previewer->CreateHost(m_hWnd, client);
+            if (!previewer->RequiresHost() || host)
+            {
+                m_host = host;
+                m_previewer = std::move(previewer);
+                return;
+            }
         }
     }
 
@@ -157,15 +176,47 @@ void PreviewHost::OnSize(UINT, CSize)
 
 void PreviewHost::OnKeyDown(UINT key, UINT repeat, UINT flags)
 {
+    if (key == VK_PRIOR || key == VK_NEXT)
+    {
+        // PageUp/PageDown scroll text previews; the arrow keys keep navigating files.
+        if (m_previewer && m_previewer->Scroll(key == VK_PRIOR ? -1 : 1))
+        {
+            Invalidate(FALSE);
+            return;
+        }
+    }
+
     GetParent().SendMessage(WM_KEYDOWN, key, MAKELPARAM(repeat, flags));
 }
 
 void PreviewHost::OnLButtonDown(UINT, CPoint)
 {
+    if (m_previewer)
+    {
+        m_previewer->OnSurfaceClick();
+    }
+
     if (m_host && m_previewer)
     {
         m_previewer->SetFocusToPreview();
     }
 
     SetFocus();
+}
+
+BOOL PreviewHost::OnMouseWheel(UINT, short delta, CPoint)
+{
+    if (!m_previewer || delta == 0)
+    {
+        return FALSE;
+    }
+
+    const int steps = -delta / WHEEL_DELTA;
+    if (!m_previewer->Scroll(steps))
+    {
+        return FALSE;
+    }
+
+    Invalidate(FALSE);
+    return TRUE;
 }

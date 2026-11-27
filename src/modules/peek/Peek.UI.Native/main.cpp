@@ -2,6 +2,7 @@
 
 #include "PeekWindow.h"
 #include "Settings/PeekSettings.h"
+#include "SettingsWindow.h"
 
 #include <common/utils/gpo.h>
 
@@ -110,6 +111,7 @@ namespace
     struct CommandLine
     {
         bool runner_mode = false;
+        bool settings_mode = false;
         DWORD runner_pid = 0;
         std::vector<FileItem> items;
     };
@@ -132,6 +134,12 @@ namespace
         }
 
         LocalFree(argv);
+
+        if (arguments.size() == 1 && _wcsicmp(arguments[0].c_str(), L"--settings") == 0)
+        {
+            result.settings_mode = true;
+            return result;
+        }
 
         if (arguments.size() == 2 && _wcsicmp(arguments[0].c_str(), L"--runner-pid") == 0)
         {
@@ -186,6 +194,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 
     const auto command_line = ParseCommandLine();
     const bool cli_mode = !command_line.items.empty();
+
+    if (command_line.settings_mode)
+    {
+        SettingsWindow settings_window;
+        settings_window.ShowModal(nullptr);
+        _Module.Term();
+        CoUninitialize();
+        return 0;
+    }
+
     if (command_line.runner_mode == false && cli_mode == false && GetCommandLineW())
     {
         int argc = 0;

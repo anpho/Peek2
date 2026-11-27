@@ -87,6 +87,12 @@ LRESULT CALLBACK LowLevelKeyboardHook::HookProc(int code, WPARAM wparam, LPARAM 
     {
         command = KEY_COMMAND_CLOSE;
     }
+    else if (!control && !alt && !shift && !windows && info->vkCode == VK_SPACE)
+    {
+        // Space toggles the preview off while it is the foreground window, matching the
+        // Explorer-side hotkey. The key is swallowed so child preview windows never see it.
+        command = KEY_COMMAND_CLOSE;
+    }
     else if (!control && alt && !shift && !windows && info->vkCode == VK_LEFT)
     {
         command = KEY_COMMAND_PREVIOUS;

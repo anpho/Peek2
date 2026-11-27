@@ -26,11 +26,13 @@ extern CAppModule _Module;
 #include <atldlgs.h>
 
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include <dwmapi.h>

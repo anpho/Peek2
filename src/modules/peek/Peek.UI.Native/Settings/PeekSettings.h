@@ -7,7 +7,13 @@ struct PeekSettings
     bool close_after_losing_focus = false;
     bool confirm_file_delete = true;
     bool show_file_preview_tooltip = true;
+    bool auto_play_media = true;
 
     static PeekSettings Load();
-    void SaveConfirmFileDelete(bool value) const;
+
+    // Full path of the Peek settings file (created on demand by Save).
+    static std::wstring FilePath();
+
+    // Writes every known property back, preserving unrelated keys and the surrounding schema.
+    void Save() const;
 };

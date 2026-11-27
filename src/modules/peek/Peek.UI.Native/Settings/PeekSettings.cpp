@@ -7,26 +7,6 @@
 
 namespace
 {
-    std::wstring SettingsFilePath()
-    {
-        PWSTR local_app_data = nullptr;
-        if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local_app_data)))
-        {
-            return {};
-        }
-
-        std::wstring path{ local_app_data };
-        CoTaskMemFree(local_app_data);
-
-        path += L"\\Microsoft\\PowerToys\\Peek";
-
-        std::error_code ec;
-        std::filesystem::create_directories(path, ec);
-
-        path += L"\\settings.json";
-        return path;
-    }
-
     bool ReadUtf8File(const std::wstring& path, std::wstring& text)
     {
         std::ifstream file(path, std::ios::binary);
@@ -124,13 +104,60 @@ namespace
 
         return value->boolean;
     }
+
+    JsonValue& EnsureObjectMember(JsonValue& parent, const wchar_t* name, JsonValue::Type type)
+    {
+        JsonValue& member = parent.EnsureMember(name);
+        if (member.type != type)
+        {
+            member = JsonValue{};
+            member.type = type;
+        }
+
+        return member;
+    }
+
+    void SetBoolProperty(JsonValue& properties, const wchar_t* name, bool value)
+    {
+        JsonValue& property = EnsureObjectMember(properties, name, JsonValue::Type::Object);
+        property.EnsureMember(L"value") = JsonValue::MakeBoolean(value);
+    }
+
+    void SetStringProperty(JsonValue& properties, const wchar_t* name, const wchar_t* value)
+    {
+        JsonValue& property = EnsureObjectMember(properties, name, JsonValue::Type::Object);
+        JsonValue& member = property.EnsureMember(L"value");
+        member = JsonValue{};
+        member.type = JsonValue::Type::String;
+        member.string = value;
+    }
+}
+
+std::wstring PeekSettings::FilePath()
+{
+    PWSTR local_app_data = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local_app_data)))
+    {
+        return {};
+    }
+
+    std::wstring path{ local_app_data };
+    CoTaskMemFree(local_app_data);
+
+    path += L"\\Microsoft\\PowerToys\\Peek";
+
+    std::error_code ec;
+    std::filesystem::create_directories(path, ec);
+
+    path += L"\\settings.json";
+    return path;
 }
 
 PeekSettings PeekSettings::Load()
 {
     PeekSettings result;
 
-    const std::wstring path = SettingsFilePath();
+    const std::wstring path = FilePath();
     if (path.empty())
     {
         return result;
@@ -153,12 +180,13 @@ PeekSettings PeekSettings::Load()
     result.close_after_losing_focus = ReadBoolProperty(root, L"CloseAfterLosingFocus", result.close_after_losing_focus);
     result.confirm_file_delete = ReadBoolProperty(root, L"ConfirmFileDelete", result.confirm_file_delete);
     result.show_file_preview_tooltip = ReadBoolProperty(root, L"ShowFilePreviewTooltip", result.show_file_preview_tooltip);
+    result.auto_play_media = ReadBoolProperty(root, L"AutoPlayMedia", result.auto_play_media);
     return result;
 }
 
-void PeekSettings::SaveConfirmFileDelete(bool value) const
+void PeekSettings::Save() const
 {
-    const std::wstring path = SettingsFilePath();
+    const std::wstring path = FilePath();
     if (path.empty())
     {
         return;
@@ -168,23 +196,30 @@ void PeekSettings::SaveConfirmFileDelete(bool value) const
     JsonValue root;
     if (!ReadUtf8File(path, text) || !JsonValue::Parse(text, root) || root.type != JsonValue::Type::Object)
     {
-        // Never rewrite a missing or malformed settings file; the runner owns its schema.
-        return;
+        // Missing or malformed file: recreate the minimal Peek schema rather than failing
+        // the save, so the settings window can always be used to repair it.
+        root = JsonValue{};
+        root.type = JsonValue::Type::Object;
+        EnsureObjectMember(root, L"properties", JsonValue::Type::Object);
     }
 
-    JsonValue* properties = root.Find(L"properties");
-    if (!properties || properties->type != JsonValue::Type::Object)
+    JsonValue& properties = EnsureObjectMember(root, L"properties", JsonValue::Type::Object);
+    SetBoolProperty(properties, L"AlwaysOnTop", always_on_top);
+    SetBoolProperty(properties, L"ShowTaskbarIcon", show_taskbar_icon);
+    SetBoolProperty(properties, L"CloseAfterLosingFocus", close_after_losing_focus);
+    SetBoolProperty(properties, L"ConfirmFileDelete", confirm_file_delete);
+    SetBoolProperty(properties, L"ShowFilePreviewTooltip", show_file_preview_tooltip);
+    SetBoolProperty(properties, L"AutoPlayMedia", auto_play_media);
+
+    if (!root.Find(L"name"))
     {
-        return;
+        SetStringProperty(root, L"name", L"Peek");
     }
 
-    JsonValue& property = properties->EnsureMember(L"ConfirmFileDelete");
-    if (property.type != JsonValue::Type::Object)
+    if (!root.Find(L"version"))
     {
-        property = JsonValue{};
-        property.type = JsonValue::Type::Object;
+        SetStringProperty(root, L"version", L"1.0");
     }
 
-    property.EnsureMember(L"value") = JsonValue::MakeBoolean(value);
     WriteUtf8File(path, root.Serialize());
 }

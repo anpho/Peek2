@@ -11,6 +11,7 @@ public:
 
     void SetItem(const FileItem& item);
     void Clear();
+    void SetMediaAutoPlay(bool auto_play) { m_auto_play_media = auto_play; }
 
     const FileItem* CurrentItem() const { return m_item ? &*m_item : nullptr; }
     SIZE PreferredSize() const;
@@ -23,12 +24,14 @@ public:
         MSG_WM_SIZE(OnSize)
         MSG_WM_KEYDOWN(OnKeyDown)
         MSG_WM_LBUTTONDOWN(OnLButtonDown)
+        MSG_WM_MOUSEWHEEL(OnMouseWheel)
     END_MSG_MAP()
 
 private:
     std::optional<FileItem> m_item;
     std::unique_ptr<IPreviewer> m_previewer;
     HWND m_host = nullptr;
+    bool m_auto_play_media = true;
 
     int OnCreate(LPCREATESTRUCT);
     void OnDestroy();
@@ -37,6 +40,7 @@ private:
     void OnSize(UINT, CSize);
     void OnKeyDown(UINT, UINT, UINT);
     void OnLButtonDown(UINT, CPoint);
+    BOOL OnMouseWheel(UINT, short, CPoint);
 
     void CreatePreviewer();
     void DestroyPreviewer();

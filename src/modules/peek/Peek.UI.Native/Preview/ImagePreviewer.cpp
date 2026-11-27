@@ -100,7 +100,10 @@ bool ImagePreviewer::Load(const FileItem& item)
 
         m_pixels = pixels;
         m_size = { static_cast<LONG>(width), static_cast<LONG>(height) };
-        m_bitmap = converter;
+
+        // decoder/frame/converter are scoped to this function: releasing them here closes
+        // the file handle immediately instead of keeping the image file locked while Peek
+        // shows the preview.
         return true;
     }
     catch (...)
@@ -162,7 +165,6 @@ void ImagePreviewer::ReleaseBitmap()
     }
 
     m_pixels = nullptr;
-    m_bitmap.Release();
     m_size = {};
     m_stride = 0;
 }

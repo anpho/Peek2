@@ -30,7 +30,7 @@
     <Link>
       <OutputFile>$(OutDir)$(TargetName)$(TargetExt)</OutputFile>
       <SubSystem>Windows</SubSystem>
-      <AdditionalDependencies>windowscodecs.lib;dwmapi.lib;shlwapi.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comctl32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>windowscodecs.lib;dwmapi.lib;shlwapi.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comctl32.lib;mf.lib;mfplat.lib;mfuuid.lib;evr.lib;version.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <Manifest>
       <EnableDpiAwareness>false</EnableDpiAwareness>
@@ -44,12 +44,14 @@
     <ClInclude Include="Preview\IPreviewer.h" />
     <ClInclude Include="Preview\ImagePreviewer.h" />
     <ClInclude Include="Preview\InfoPreviewer.h" />
+    <ClInclude Include="Preview\MediaPreviewer.h" />
     <ClInclude Include="Preview\PreviewHost.h" />
     <ClInclude Include="Preview\ShellPreviewHandlerPreviewer.h" />
     <ClInclude Include="Preview\ShellThumbnailPreviewer.h" />
     <ClInclude Include="Preview\TextPreviewer.h" />
     <ClInclude Include="Settings\JsonValue.h" />
     <ClInclude Include="Settings\PeekSettings.h" />
+    <ClInclude Include="SettingsWindow.h" />
     <ClInclude Include="Shell\ShellSelection.h" />
     <ClInclude Include="TitleBar.h" />
     <ClInclude Include="resource.h" />
@@ -64,12 +66,14 @@
     <ClCompile Include="PeekWindow.cpp" />
     <ClCompile Include="Preview\ImagePreviewer.cpp" />
     <ClCompile Include="Preview\InfoPreviewer.cpp" />
+    <ClCompile Include="Preview\MediaPreviewer.cpp" />
     <ClCompile Include="Preview\PreviewHost.cpp" />
     <ClCompile Include="Preview\ShellPreviewHandlerPreviewer.cpp" />
     <ClCompile Include="Preview\ShellThumbnailPreviewer.cpp" />
     <ClCompile Include="Preview\TextPreviewer.cpp" />
     <ClCompile Include="Settings\JsonValue.cpp" />
     <ClCompile Include="Settings\PeekSettings.cpp" />
+    <ClCompile Include="SettingsWindow.cpp" />
     <ClCompile Include="Shell\ShellSelection.cpp" />
     <ClCompile Include="TitleBar.cpp" />
   </ItemGroup>

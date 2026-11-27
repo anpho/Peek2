@@ -285,5 +285,5 @@ std::vector<FileItem> shell_selection::GetAllItems(HWND foreground_window)
         return {};
     }
 
-    return ReadItems(GetActiveFolderView(foreground_window), SVGIO_ALLVIEW);
+    return ReadItems(GetActiveFolderView(foreground_window), SVGIO_ALLVIEW | SVGIO_FLAG_VIEWORDER);
 }

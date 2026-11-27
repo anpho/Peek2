@@ -21,6 +21,7 @@ public:
 
     bool Load(const FileItem& item) override;
     SIZE PreferredSize() const override;
+    bool RequiresHost() const override { return true; }
     HWND CreateHost(HWND parent, const RECT& bounds) override;
     void ResizeHost(const RECT& bounds) override;
     void DestroyHost() override;

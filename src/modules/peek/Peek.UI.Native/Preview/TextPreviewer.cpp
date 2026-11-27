@@ -14,60 +14,69 @@ namespace
     };
 
     constexpr unsigned long long kMaxTextBytes = 2ull * 1024ull * 1024ull;
+    constexpr int kMargin = 24;
+    constexpr int kScrollStep = 60;
 
     std::wstring ReadTextFile(const std::filesystem::path& path, std::wstring& status)
     {
-        std::ifstream file(path, std::ios::binary);
-        if (!file)
+        std::wstring text;
         {
-            status = L"Unable to read file";
-            return {};
+            std::ifstream file(path, std::ios::binary);
+            if (!file)
+            {
+                status = L"Unable to read file";
+                return {};
+            }
+
+            file.seekg(0, std::ios::end);
+            const auto size = static_cast<unsigned long long>(file.tellg());
+            file.seekg(0, std::ios::beg);
+            if (size > kMaxTextBytes)
+            {
+                status = L"File is too large to preview as text";
+                return {};
+            }
+
+            std::string bytes(static_cast<size_t>(size), '\0');
+            if (size > 0)
+            {
+                file.read(bytes.data(), static_cast<std::streamsize>(size));
+            }
+
+            // Close the handle before any decoding work so the file is never held longer than needed.
+            file.close();
+
+            if (bytes.size() >= 3 &&
+                static_cast<unsigned char>(bytes[0]) == 0xEF &&
+                static_cast<unsigned char>(bytes[1]) == 0xBB &&
+                static_cast<unsigned char>(bytes[2]) == 0xBF)
+            {
+                bytes.erase(0, 3);
+            }
+
+            if (bytes.empty())
+            {
+                return {};
+            }
+
+            int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
+            UINT code_page = CP_UTF8;
+            if (length <= 0)
+            {
+                code_page = CP_ACP;
+                length = MultiByteToWideChar(code_page, 0, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
+            }
+
+            if (length <= 0)
+            {
+                status = L"Unable to decode text";
+                return {};
+            }
+
+            text.resize(static_cast<size_t>(length));
+            MultiByteToWideChar(code_page, 0, bytes.data(), static_cast<int>(bytes.size()), text.data(), length);
         }
 
-        file.seekg(0, std::ios::end);
-        const auto size = static_cast<unsigned long long>(file.tellg());
-        file.seekg(0, std::ios::beg);
-        if (size > kMaxTextBytes)
-        {
-            status = L"File is too large to preview as text";
-            return {};
-        }
-
-        std::string bytes(static_cast<size_t>(size), '\0');
-        if (size > 0)
-        {
-            file.read(bytes.data(), static_cast<std::streamsize>(size));
-        }
-
-        if (bytes.size() >= 3 &&
-            static_cast<unsigned char>(bytes[0]) == 0xEF &&
-            static_cast<unsigned char>(bytes[1]) == 0xBB &&
-            static_cast<unsigned char>(bytes[2]) == 0xBF)
-        {
-            bytes.erase(0, 3);
-        }
-
-        if (bytes.empty())
-        {
-            return {};
-        }
-
-        int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
-        UINT code_page = CP_UTF8;
-        if (length <= 0)
-        {
-            code_page = CP_ACP;
-            length = MultiByteToWideChar(code_page, 0, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
-        }
-
-        if (length <= 0)
-        {
-            status = L"Unable to decode text";
-            return {};
-        }
-
-        std::wstring text(static_cast<size_t>(length), L'\0');
-        MultiByteToWideChar(code_page, 0, bytes.data(), static_cast<int>(bytes.size()), text.data(), length);
         return text;
     }
 }
@@ -94,6 +103,9 @@ bool TextPreviewer::IsSupported(const FileItem& item)
 bool TextPreviewer::Load(const FileItem& item)
 {
     m_name = item.name;
+    m_scroll = 0;
+    m_content_height = 0;
+    m_view_height = 0;
     m_text = ReadTextFile(item.path, m_status);
     return true;
 }
@@ -107,7 +119,6 @@ void TextPreviewer::Paint(HDC dc, const RECT& client)
 {
     FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
 
-    const int margin = 24;
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(32, 32, 32));
 
@@ -127,7 +138,27 @@ void TextPreviewer::Paint(HDC dc, const RECT& client)
                              L"Consolas");
     HGDIOBJ old_font = SelectObject(dc, font);
 
-    RECT text_rect{ client.left + margin, client.top + margin, client.right - margin, client.bottom - margin };
+    const int text_width = std::max(0, static_cast<int>(client.right - client.left) - 2 * kMargin);
+    m_view_height = std::max(0, static_cast<int>(client.bottom - client.top) - 2 * kMargin);
+
+    if (m_status.empty() && !m_text.empty())
+    {
+        m_content_height = MeasureContent(dc, text_width);
+        ClampScroll();
+    }
+    else
+    {
+        m_scroll = 0;
+        m_content_height = 0;
+    }
+
+    // Word wrapping is always on, so vertical scrolling is the only axis that can overflow.
+    IntersectClipRect(dc, client.left, client.top, client.right, client.bottom);
+
+    RECT text_rect{ client.left + kMargin,
+                    client.top + kMargin - m_scroll,
+                    client.left + kMargin + text_width,
+                    client.top + kMargin - m_scroll + std::max(m_content_height, m_view_height) };
     if (!m_status.empty())
     {
         DrawTextW(dc, m_status.c_str(), -1, &text_rect, DT_LEFT | DT_TOP | DT_WORDBREAK);
@@ -143,4 +174,35 @@ void TextPreviewer::Paint(HDC dc, const RECT& client)
 
     SelectObject(dc, old_font);
     DeleteObject(font);
+}
+
+bool TextPreviewer::Scroll(int steps)
+{
+    if (steps == 0 || m_content_height <= m_view_height || m_text.empty())
+    {
+        return false;
+    }
+
+    const int previous = m_scroll;
+    m_scroll += steps * kScrollStep;
+    ClampScroll();
+    return m_scroll != previous;
+}
+
+int TextPreviewer::MeasureContent(HDC dc, int width) const
+{
+    if (width <= 0 || m_text.empty())
+    {
+        return 0;
+    }
+
+    RECT measure{ 0, 0, width, 0 };
+    DrawTextW(dc, m_text.c_str(), -1, &measure, DT_CALCRECT | DT_LEFT | DT_TOP | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
+    return measure.bottom - measure.top;
+}
+
+void TextPreviewer::ClampScroll()
+{
+    const int max_scroll = std::max(0, m_content_height - m_view_height);
+    m_scroll = std::clamp(m_scroll, 0, max_scroll);
 }

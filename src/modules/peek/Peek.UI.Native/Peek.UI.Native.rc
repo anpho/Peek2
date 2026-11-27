@@ -8,6 +8,26 @@
 
 IDI_PEEK_ICON ICON "Assets/Peek/Icon.ico"
 
+IDD_PEEK_SETTINGS DIALOGEX 0, 0, 320, 252
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "Peek settings"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT "Peek preview settings", -1, 14, 12, 292, 10
+    CONTROL "Always on top", IDC_PEEK_ALWAYS_ON_TOP, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14, 34, 292, 12
+    CONTROL "Show taskbar icon", IDC_PEEK_TASKBAR_ICON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14, 52, 292, 12
+    CONTROL "Close when the preview loses focus", IDC_PEEK_CLOSE_ON_FOCUS_LOSS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14, 70, 292, 12
+    CONTROL "Ask before deleting a file", IDC_PEEK_CONFIRM_DELETE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14, 88, 292, 12
+    CONTROL "Play media files automatically", IDC_PEEK_AUTOPLAY, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14, 106, 292, 12
+    LTEXT "Version", -1, 14, 132, 292, 10
+    LTEXT "", IDC_PEEK_VERSION, 14, 144, 292, 10
+    LTEXT "Press Space in File Explorer to preview the selected item; Space or Esc closes it. Left/Right or Alt+Left/Right moves between items, Delete sends the file to the Recycle Bin.", IDC_PEEK_HOTKEY, 14, 162, 292, 34
+    LTEXT "Settings file", -1, 14, 200, 292, 10
+    LTEXT "", IDC_PEEK_SETTINGS_PATH, 14, 212, 292, 10
+    DEFPUSHBUTTON "Close", IDOK, 232, 228, 74, 18
+END
+
 1 VERSIONINFO
 FILEVERSION FILE_VERSION
 PRODUCTVERSION PRODUCT_VERSION

@@ -14,8 +14,9 @@ public:
     void Paint(HDC dc, const RECT& client) override;
 
 private:
+    // The WIC decoder and its file stream are released as soon as the pixels have been
+    // copied into the DIB; only the factory and the bitmap survive.
     CComPtr<IWICImagingFactory> m_factory;
-    CComPtr<IWICBitmapSource> m_bitmap;
     HBITMAP m_dib = nullptr;
     void* m_pixels = nullptr;
     SIZE m_size{};

@@ -175,7 +175,7 @@ void PeekWindow::OnActivate(UINT state, BOOL, HWND)
 void PeekWindow::OnKeyDown(UINT key, UINT, UINT)
 {
     const bool control = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-    if ((control && key == 'W') || key == VK_ESCAPE)
+    if ((control && key == 'W') || key == VK_ESCAPE || key == VK_SPACE)
     {
         Hide();
         return;
@@ -419,7 +419,7 @@ LRESULT PeekWindow::OnSettingChange(UINT, WPARAM, LPARAM lparam, BOOL& handled)
     return 0;
 }
 
-void PeekWindow::ShowItems(std::vector<FileItem> items, size_t index, bool exit_on_close)
+void PeekWindow::ShowItems(std::vector<FileItem> items, size_t index, bool exit_on_close, bool space_mode)
 {
     m_exit_on_close = exit_on_close;
     m_items = std::move(items);
@@ -431,7 +431,15 @@ void PeekWindow::ShowItems(std::vector<FileItem> items, size_t index, bool exit_
 
     ShowWindow(IsIconic() || IsZoomed() ? SW_RESTORE : SW_SHOW);
     m_visible = true;
-    SetForegroundWindow(m_hWnd);
+
+    // Space-activated previews must sit above Explorer even when "Always on top" is off:
+    // Explorer often keeps the foreground and would otherwise paint over Peek.
+    if (space_mode || m_settings.always_on_top)
+    {
+        SetWindowPos(HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
+    ForceForeground();
     SetFocus();
 }
 
@@ -449,6 +457,8 @@ void PeekWindow::Hide()
     if (IsWindow())
     {
         ShowWindow(SW_HIDE);
+        // Drop the temporary topmost state from space-activated previews.
+        ApplySettings();
     }
 
     m_visible = false;
@@ -603,7 +613,7 @@ bool PeekWindow::ConfirmDelete(const FileItem& item)
     if (verified)
     {
         m_settings.confirm_file_delete = false;
-        m_settings.SaveConfirmFileDelete(false);
+        m_settings.Save();
     }
 
     return true;
@@ -657,6 +667,8 @@ void PeekWindow::OpenWithDefaultApp()
 
 void PeekWindow::ApplySettings()
 {
+    m_preview.SetMediaAutoPlay(m_settings.auto_play_media);
+
     LONG_PTR style = GetWindowLongPtrW(GWL_EXSTYLE);
     if (m_settings.show_taskbar_icon)
     {
@@ -745,26 +757,76 @@ void PeekWindow::ShowCurrentSelection(HWND foreground_window)
 
     if (selected.size() > 1)
     {
-        ShowItems(std::move(selected), 0, false);
+        ShowItems(std::move(selected), 0, false, true);
         return;
     }
 
-    size_t index = 0;
     if (!all.empty())
     {
-        const auto found = std::find_if(all.begin(), all.end(), [&](const FileItem& item) {
-            return _wcsicmp(item.path.c_str(), selected.front().path.c_str()) == 0;
-        });
-        if (found != all.end())
+        size_t index = 0;
+        for (size_t candidate = 0; candidate < all.size(); ++candidate)
         {
-            index = static_cast<size_t>(std::distance(all.begin(), found));
+            if (ItemsMatch(all[candidate], selected.front()))
+            {
+                index = candidate;
+                break;
+            }
         }
 
-        ShowItems(std::move(all), index, false);
+        ShowItems(std::move(all), index, false, true);
         return;
     }
 
-    ShowItems(std::move(selected), 0, false);
+    ShowItems(std::move(selected), 0, false, true);
+}
+
+bool PeekWindow::ItemsMatch(const FileItem& left, const FileItem& right) const
+{
+    if (_wcsicmp(left.path.c_str(), right.path.c_str()) == 0)
+    {
+        return true;
+    }
+
+    // Shell items and command-line paths can differ in form (case, 8.3 names, junctions);
+    // compare file identities so the (n/total) counter always finds the selected item.
+    std::error_code ec;
+    const bool equivalent = std::filesystem::equivalent(left.path, right.path, ec);
+    return !ec && equivalent;
+}
+
+void PeekWindow::ForceForeground()
+{
+    if (GetForegroundWindow() == m_hWnd)
+    {
+        return;
+    }
+
+    if (SetForegroundWindow(m_hWnd))
+    {
+        return;
+    }
+
+    // Windows can refuse foreground changes requested by a background process; borrow the
+    // input state of the thread that currently owns the foreground window.
+    const HWND foreground = GetForegroundWindow();
+    if (!foreground)
+    {
+        return;
+    }
+
+    const DWORD foreground_thread = GetWindowThreadProcessId(foreground, nullptr);
+    const DWORD target_thread = GetWindowThreadProcessId(m_hWnd, nullptr);
+    if (foreground_thread == 0 || target_thread == 0 || foreground_thread == target_thread)
+    {
+        return;
+    }
+
+    if (AttachThreadInput(foreground_thread, target_thread, TRUE))
+    {
+        SetForegroundWindow(m_hWnd);
+        SetFocus();
+        AttachThreadInput(foreground_thread, target_thread, FALSE);
+    }
 }
 
 LRESULT PeekWindow::OnAppShow(UINT, WPARAM, LPARAM, BOOL&)
@@ -783,7 +845,7 @@ LRESULT PeekWindow::OnAppShow(UINT, WPARAM, LPARAM, BOOL&)
     {
         const auto selected = shell_selection::GetSelectedItems(foreground);
         const FileItem* current = m_preview.CurrentItem();
-        if (selected.size() == 1 && current && _wcsicmp(selected.front().path.c_str(), current->path.c_str()) == 0)
+        if (selected.size() == 1 && current && ItemsMatch(selected.front(), *current))
         {
             Hide();
             return 0;
