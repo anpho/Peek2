@@ -18,8 +18,6 @@
       call move /Y ..\..\..\Product.wxs.bk ..\..\..\Product.wxs
       call move /Y ..\..\..\Resources.wxs.bk ..\..\..\Resources.wxs
       call move /Y ..\..\..\Tools.wxs.bk ..\..\..\Tools.wxs
-      call move /Y ..\..\..\WinAppSDK.wxs.bk ..\..\..\WinAppSDK.wxs
-      call move /Y ..\..\..\WinUI3Applications.wxs.bk ..\..\..\WinUI3Applications.wxs
     </PostBuildEvent>
   </PropertyGroup>
   <PropertyGroup Condition="'$(RunBuildEvents)'=='false'">
@@ -76,17 +74,13 @@
     <Compile Include="Peek.wxs" />
     <Compile Include="Resources.wxs" />
     <Compile Include="Tools.wxs" />
-    <Compile Include="WinAppSDK.wxs" />
-    <Compile Include="WinUI3Applications.wxs" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="CustomDialogs" />
   </ItemGroup>
   <ItemGroup>
-      <PackageReference Include="WixToolset.Firewall.wixext" />
       <PackageReference Include="WixToolset.Util.wixext" />
       <PackageReference Include="WixToolset.UI.wixext" />
-      <PackageReference Include="WixToolset.NetFx.wixext" />
      <PackageReference Include="WixToolset.Bal.wixext" />
   </ItemGroup>
   <ItemGroup>

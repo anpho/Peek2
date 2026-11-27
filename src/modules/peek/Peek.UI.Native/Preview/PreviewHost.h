@@ -5,21 +5,19 @@
 class PreviewHost : public CWindowImpl<PreviewHost>
 {
 public:
-    DECLARE_WND_CLASS(L"Peek.PreviewHost")
+    DECLARE_WND_CLASS_EX(L"Peek.PreviewHost", CS_HREDRAW | CS_VREDRAW, COLOR_WINDOW)
 
     BOOL PreTranslateMessage(MSG*) { return FALSE; }
 
-    void SetItems(std::vector<FileItem> items, size_t index);
+    void SetItem(const FileItem& item);
     void Clear();
-    bool Navigate(int delta);
 
-    const FileItem* CurrentItem() const;
-    size_t CurrentIndex() const { return m_index; }
-    size_t ItemCount() const { return m_items.size(); }
+    const FileItem* CurrentItem() const { return m_item ? &*m_item : nullptr; }
     SIZE PreferredSize() const;
 
     BEGIN_MSG_MAP(PreviewHost)
         MSG_WM_CREATE(OnCreate)
+        MSG_WM_DESTROY(OnDestroy)
         MSG_WM_ERASEBKGND(OnEraseBackground)
         MSG_WM_PAINT(OnPaint)
         MSG_WM_SIZE(OnSize)
@@ -28,11 +26,12 @@ public:
     END_MSG_MAP()
 
 private:
-    std::vector<FileItem> m_items;
-    size_t m_index = 0;
+    std::optional<FileItem> m_item;
     std::unique_ptr<IPreviewer> m_previewer;
+    HWND m_host = nullptr;
 
     int OnCreate(LPCREATESTRUCT);
+    void OnDestroy();
     BOOL OnEraseBackground(HDC);
     void OnPaint(HDC);
     void OnSize(UINT, CSize);
@@ -40,4 +39,5 @@ private:
     void OnLButtonDown(UINT, CPoint);
 
     void CreatePreviewer();
+    void DestroyPreviewer();
 };

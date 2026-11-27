@@ -3,6 +3,7 @@
 
 #include "ImagePreviewer.h"
 #include "InfoPreviewer.h"
+#include "ShellPreviewHandlerPreviewer.h"
 #include "ShellThumbnailPreviewer.h"
 #include "TextPreviewer.h"
 
@@ -11,51 +12,28 @@ int PreviewHost::OnCreate(LPCREATESTRUCT)
     return 0;
 }
 
+void PreviewHost::OnDestroy()
+{
+    DestroyPreviewer();
+}
+
 BOOL PreviewHost::OnEraseBackground(HDC)
 {
     return TRUE;
 }
 
-void PreviewHost::SetItems(std::vector<FileItem> items, size_t index)
+void PreviewHost::SetItem(const FileItem& item)
 {
-    m_items = std::move(items);
-    m_index = m_items.empty() ? 0 : std::min(index, m_items.size() - 1);
+    m_item = item;
     CreatePreviewer();
     Invalidate(FALSE);
 }
 
 void PreviewHost::Clear()
 {
-    m_items.clear();
-    m_index = 0;
-    m_previewer.reset();
+    m_item.reset();
+    DestroyPreviewer();
     Invalidate(FALSE);
-}
-
-bool PreviewHost::Navigate(int delta)
-{
-    if (m_items.size() < 2)
-    {
-        return false;
-    }
-
-    const auto count = static_cast<int>(m_items.size());
-    int next = static_cast<int>(m_index) + delta;
-    next = (next % count + count) % count;
-    m_index = static_cast<size_t>(next);
-    CreatePreviewer();
-    Invalidate(FALSE);
-    return true;
-}
-
-const FileItem* PreviewHost::CurrentItem() const
-{
-    if (m_items.empty() || m_index >= m_items.size())
-    {
-        return nullptr;
-    }
-
-    return &m_items[m_index];
 }
 
 SIZE PreviewHost::PreferredSize() const
@@ -68,47 +46,74 @@ SIZE PreviewHost::PreferredSize() const
     return { 680, 420 };
 }
 
+void PreviewHost::DestroyPreviewer()
+{
+    if (m_previewer)
+    {
+        m_previewer->DestroyHost();
+        m_previewer.reset();
+    }
+
+    m_host = nullptr;
+}
+
 void PreviewHost::CreatePreviewer()
 {
-    m_previewer.reset();
-    const auto* item = CurrentItem();
-    if (!item || !item->IsValid())
+    DestroyPreviewer();
+    if (!m_item || !m_item->IsValid())
     {
         return;
     }
 
-    if (ImagePreviewer::IsSupported(*item))
+    if (ImagePreviewer::IsSupported(*m_item))
     {
         auto previewer = std::make_unique<ImagePreviewer>();
-        if (previewer->Load(*item))
+        if (previewer->Load(*m_item))
         {
             m_previewer = std::move(previewer);
             return;
         }
     }
 
-    if (TextPreviewer::IsSupported(*item))
+    if (TextPreviewer::IsSupported(*m_item))
     {
         auto previewer = std::make_unique<TextPreviewer>();
-        if (previewer->Load(*item))
+        if (previewer->Load(*m_item))
         {
             m_previewer = std::move(previewer);
             return;
         }
     }
 
-    if (!item->is_folder)
+    // Fall back to the same shell preview handler Explorer would use for this type.
+    if (ShellPreviewHandlerPreviewer::IsSupported(*m_item))
+    {
+        auto previewer = std::make_unique<ShellPreviewHandlerPreviewer>();
+        if (previewer->Load(*m_item))
+        {
+            RECT client{};
+            GetClientRect(&client);
+            if (HWND host = previewer->CreateHost(m_hWnd, client))
+            {
+                m_host = host;
+                m_previewer = std::move(previewer);
+                return;
+            }
+        }
+    }
+
+    if (!m_item->is_folder)
     {
         auto previewer = std::make_unique<ShellThumbnailPreviewer>();
-        if (previewer->Load(*item))
+        if (previewer->Load(*m_item))
         {
             m_previewer = std::move(previewer);
             return;
         }
     }
 
-    auto info = std::make_unique<InfoPreviewer>(item->is_folder ? L"Folder preview" : L"Preview not available");
-    info->Load(*item);
+    auto info = std::make_unique<InfoPreviewer>(m_item->is_folder ? L"Folder preview" : L"Preview not available");
+    info->Load(*m_item);
     m_previewer = std::move(info);
 }
 
@@ -116,7 +121,12 @@ void PreviewHost::OnPaint(HDC)
 {
     PAINTSTRUCT ps{};
     HDC dc = BeginPaint(&ps);
-    if (dc)
+    if (!dc)
+    {
+        return;
+    }
+
+    if (!m_host)
     {
         RECT client{};
         GetClientRect(&client);
@@ -128,13 +138,20 @@ void PreviewHost::OnPaint(HDC)
         {
             FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
         }
-
-        EndPaint(&ps);
     }
+
+    EndPaint(&ps);
 }
 
 void PreviewHost::OnSize(UINT, CSize)
 {
+    if (m_host && m_previewer)
+    {
+        RECT client{};
+        GetClientRect(&client);
+        m_previewer->ResizeHost(client);
+    }
+
     Invalidate(FALSE);
 }
 
@@ -145,5 +162,10 @@ void PreviewHost::OnKeyDown(UINT key, UINT repeat, UINT flags)
 
 void PreviewHost::OnLButtonDown(UINT, CPoint)
 {
+    if (m_host && m_previewer)
+    {
+        m_previewer->SetFocusToPreview();
+    }
+
     SetFocus();
 }

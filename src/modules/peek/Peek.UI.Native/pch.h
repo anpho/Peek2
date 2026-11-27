@@ -34,11 +34,12 @@ extern CAppModule _Module;
 #include <vector>
 
 #include <dwmapi.h>
+#include <commctrl.h>
+#include <propsys.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <shlwapi.h>
 #include <wincodec.h>
 
-#include <common/SettingsAPI/settings_helpers.h>
 #include <common/interop/shared_constants.h>

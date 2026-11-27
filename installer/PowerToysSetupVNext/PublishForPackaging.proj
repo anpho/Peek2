@@ -1,16 +1,13 @@
 <Project DefaultTargets="Publish">
   <PropertyGroup>
     <PowerToysRoot Condition="'$(PowerToysRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))</PowerToysRoot>
-    <PublishForPackagingProperties>PowerToysRoot=$(PowerToysRoot);AppxBundle=Never;VCRTForwarders-IncludeDebugCRT=false;PublishProfile=InstallationPublishProfile.pubxml;TargetFramework=net11.0-windows10.0.26100.0</PublishForPackagingProperties>
   </PropertyGroup>
 
-  <!-- Peek-only build: Peek.UI is built directly into the WinUI3Apps output by the normal
-       solution build (see Peek.UI.csproj OutputPath), so no extra publish step is required. -->
+  <!-- Peek-only build: the runner and the native Peek module are produced directly by the
+       solution build into $(PowerToysRoot)\$(Platform)\$(Configuration), so there is no
+       separate publish step. This target stays as a no-op for pipeline compatibility. -->
   <ItemGroup>
   </ItemGroup>
 
-  <Target Name="Publish">
-    <Error Condition="!Exists('%(ProjectToPublish.Identity)')" Text="Project to publish not found: %(ProjectToPublish.Identity)" />
-    <MSBuild Projects="@(ProjectToPublish)" Targets="Publish" Properties="$(PublishForPackagingProperties)" BuildInParallel="true" />
-  </Target>
+  <Target Name="Publish" />
 </Project>

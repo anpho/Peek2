@@ -1,38 +1,128 @@
 #include "pch.h"
 #include "PeekSettings.h"
+#include "JsonValue.h"
 
-#include <common/utils/json.h>
+#include <fstream>
+#include <iterator>
 
 namespace
 {
-    bool ReadBool(const json::JsonObject& properties, const wchar_t* name, bool fallback)
+    std::wstring SettingsFilePath()
     {
-        try
+        PWSTR local_app_data = nullptr;
+        if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local_app_data)))
         {
-            if (!properties.HasKey(name))
-            {
-                return fallback;
-            }
-
-            const auto property = properties.GetNamedObject(name);
-            if (!property.HasKey(L"value"))
-            {
-                return fallback;
-            }
-
-            return property.GetNamedBoolean(L"value");
+            return {};
         }
-        catch (...)
+
+        std::wstring path{ local_app_data };
+        CoTaskMemFree(local_app_data);
+
+        path += L"\\Microsoft\\PowerToys\\Peek";
+
+        std::error_code ec;
+        std::filesystem::create_directories(path, ec);
+
+        path += L"\\settings.json";
+        return path;
+    }
+
+    bool ReadUtf8File(const std::wstring& path, std::wstring& text)
+    {
+        std::ifstream file(path, std::ios::binary);
+        if (!file.is_open())
+        {
+            return false;
+        }
+
+        const std::string bytes{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+        if (bytes.empty())
+        {
+            return false;
+        }
+
+        const int length = MultiByteToWideChar(CP_UTF8,
+                                               0,
+                                               bytes.data(),
+                                               static_cast<int>(bytes.size()),
+                                               nullptr,
+                                               0);
+        if (length <= 0)
+        {
+            return false;
+        }
+
+        text.resize(static_cast<size_t>(length));
+        MultiByteToWideChar(CP_UTF8,
+                            0,
+                            bytes.data(),
+                            static_cast<int>(bytes.size()),
+                            text.data(),
+                            length);
+        return true;
+    }
+
+    bool WriteUtf8File(const std::wstring& path, const std::wstring& text)
+    {
+        const int length = WideCharToMultiByte(CP_UTF8,
+                                               0,
+                                               text.c_str(),
+                                               static_cast<int>(text.size()),
+                                               nullptr,
+                                               0,
+                                               nullptr,
+                                               nullptr);
+        if (length <= 0)
+        {
+            return false;
+        }
+
+        std::string bytes(static_cast<size_t>(length), '\0');
+        WideCharToMultiByte(CP_UTF8,
+                            0,
+                            text.c_str(),
+                            static_cast<int>(text.size()),
+                            bytes.data(),
+                            length,
+                            nullptr,
+                            nullptr);
+
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        if (!file.is_open())
+        {
+            return false;
+        }
+
+        file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        return file.good();
+    }
+
+    const JsonValue* PropertyValue(const JsonValue& root, const wchar_t* name)
+    {
+        const JsonValue* properties = root.Find(L"properties");
+        if (!properties || properties->type != JsonValue::Type::Object)
+        {
+            return nullptr;
+        }
+
+        const JsonValue* property = properties->Find(name);
+        if (!property || property->type != JsonValue::Type::Object)
+        {
+            return nullptr;
+        }
+
+        return property->Find(L"value");
+    }
+
+    bool ReadBoolProperty(const JsonValue& root, const wchar_t* name, bool fallback)
+    {
+        const JsonValue* value = PropertyValue(root, name);
+        if (!value || value->type != JsonValue::Type::Boolean)
         {
             return fallback;
         }
-    }
 
-    json::JsonObject MakeBoolProperty(bool value)
-    {
-        json::JsonObject property;
-        property.SetNamedValue(L"value", json::JsonValue::CreateBooleanValue(value));
-        return property;
+        return value->boolean;
     }
 }
 
@@ -40,46 +130,61 @@ PeekSettings PeekSettings::Load()
 {
     PeekSettings result;
 
-    try
+    const std::wstring path = SettingsFilePath();
+    if (path.empty())
     {
-        const auto settings = PTSettingsHelper::load_module_settings(L"Peek");
-        if (!settings.HasKey(L"properties"))
-        {
-            return result;
-        }
-
-        const auto properties = settings.GetNamedObject(L"properties");
-        result.always_on_top = ReadBool(properties, L"AlwaysOnTop", result.always_on_top);
-        result.show_taskbar_icon = ReadBool(properties, L"ShowTaskbarIcon", result.show_taskbar_icon);
-        result.close_after_losing_focus = ReadBool(properties, L"CloseAfterLosingFocus", result.close_after_losing_focus);
-        result.confirm_file_delete = ReadBool(properties, L"ConfirmFileDelete", result.confirm_file_delete);
-        result.show_file_preview_tooltip = ReadBool(properties, L"ShowFilePreviewTooltip", result.show_file_preview_tooltip);
-    }
-    catch (...)
-    {
-        // Missing or malformed settings file: keep defaults.
+        return result;
     }
 
+    std::wstring text;
+    if (!ReadUtf8File(path, text))
+    {
+        return result;
+    }
+
+    JsonValue root;
+    if (!JsonValue::Parse(text, root) || root.type != JsonValue::Type::Object)
+    {
+        return result;
+    }
+
+    result.always_on_top = ReadBoolProperty(root, L"AlwaysOnTop", result.always_on_top);
+    result.show_taskbar_icon = ReadBoolProperty(root, L"ShowTaskbarIcon", result.show_taskbar_icon);
+    result.close_after_losing_focus = ReadBoolProperty(root, L"CloseAfterLosingFocus", result.close_after_losing_focus);
+    result.confirm_file_delete = ReadBoolProperty(root, L"ConfirmFileDelete", result.confirm_file_delete);
+    result.show_file_preview_tooltip = ReadBoolProperty(root, L"ShowFilePreviewTooltip", result.show_file_preview_tooltip);
     return result;
 }
 
 void PeekSettings::SaveConfirmFileDelete(bool value) const
 {
-    try
+    const std::wstring path = SettingsFilePath();
+    if (path.empty())
     {
-        auto settings = PTSettingsHelper::load_module_settings(L"Peek");
-        if (!settings.HasKey(L"properties"))
-        {
-            return;
-        }
+        return;
+    }
 
-        auto properties = settings.GetNamedObject(L"properties");
-        properties.SetNamedValue(L"ConfirmFileDelete", MakeBoolProperty(value));
-        settings.SetNamedValue(L"properties", properties);
-        PTSettingsHelper::save_module_settings(L"Peek", settings);
-    }
-    catch (...)
+    std::wstring text;
+    JsonValue root;
+    if (!ReadUtf8File(path, text) || !JsonValue::Parse(text, root) || root.type != JsonValue::Type::Object)
     {
-        // Settings are best-effort; do not fail the preview window.
+        // Never rewrite a missing or malformed settings file; the runner owns its schema.
+        return;
     }
+
+    JsonValue* properties = root.Find(L"properties");
+    if (!properties || properties->type != JsonValue::Type::Object)
+    {
+        return;
+    }
+
+    JsonValue& property = properties->EnsureMember(L"ConfirmFileDelete");
+    if (property.type != JsonValue::Type::Object)
+    {
+        property = JsonValue{};
+        property.type = JsonValue::Type::Object;
+    }
+
+    property.EnsureMember(L"value") = JsonValue::MakeBoolean(value);
+    WriteUtf8File(path, root.Serialize());
 }

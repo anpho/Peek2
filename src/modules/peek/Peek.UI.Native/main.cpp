@@ -3,6 +3,8 @@
 #include "PeekWindow.h"
 #include "Settings/PeekSettings.h"
 
+#include <common/utils/gpo.h>
+
 #include <shellapi.h>
 #include <stop_token>
 #include <thread>
@@ -163,6 +165,12 @@ namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 {
+    // Respect the "ConfigureEnabledUtilityPeek" group policy before touching COM or UI.
+    if (powertoys_gpo::getConfiguredPeekEnabledValue() == powertoys_gpo::gpo_rule_configured_disabled)
+    {
+        return 0;
+    }
+
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     const HRESULT com_result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -206,6 +214,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
             CoUninitialize();
             return 1;
         }
+
 
         std::optional<NamedEventWaiter> show_waiter;
         std::optional<NamedEventWaiter> terminate_waiter;

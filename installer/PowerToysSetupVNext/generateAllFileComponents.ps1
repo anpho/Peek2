@@ -20,7 +20,7 @@ $installerFiles = [Collections.Generic.List[object]]::new()
 Function Generate-FileList() {
     [CmdletBinding()]
     Param(
-        # Can be multiple files separated by ; as long as they're on the same directory
+        # Retained for call-site compatibility; the build no longer reads .deps.json manifests.
         [Parameter(Mandatory = $True, Position = 1)]
         [AllowEmptyString()]
         [string]$fileDepsJson,
@@ -28,64 +28,30 @@ Function Generate-FileList() {
         [string]$fileListName,
         [Parameter(Mandatory = $True, Position = 3)]
         [string]$wxsFilePath,
-        # If there is no deps.json file, just pass path to files
+        # Directory that contains the files to harvest.
         [Parameter(Mandatory = $False, Position = 4)]
         [string]$depsPath,
-        # launcher plugins are being loaded into launcher process,
-        # so there are some additional dependencies to skip
+        # Retained for call-site compatibility; launcher plugins are no longer part of the product.
         [Parameter(Mandatory = $False, Position = 5)]
-        [bool]$isLauncherPlugin
+        [bool]$isLauncherPlugin,
+        # Optional per-list override of the harvested file patterns.
+        [Parameter(Mandatory = $False, Position = 6)]
+        [string[]]$includeList
     )
 
     $fileWxs = Get-Content $wxsFilePath;
 
     $fileExclusionList = @("*.pdb", "*.lastcodeanalysissucceeded", "createdump.exe", "powertoys.exe")
 
-    # *.winmd: WinRT metadata for the Windows App SDK AI APIs (Phi Silica, Imaging, etc.). The AI
-    # runtime resolves these from the app directory at runtime, so they must ship with the product.
-    # Without them GetReadyState() reports NotReady and EnsureReadyAsync() fails with
-    # RO_E_METADATA_NAME_NOT_FOUND (0x8000000F). The build already emits them into the app output
-    # (e.g. WinUI3Apps); they were previously dropped here because the harvest didn't include them.
-    $fileInclusionList = @("*.dll", "*.exe", "*.json", "*.msix", "*.png", "*.gif", "*.mp4", "*.ico", "*.cur", "*.svg", "index.html", "monaco.js", "monaco.css", "codicon.ttf", "editor.worker.js", "*.pri", "*.yml", "*.winmd")
-
-    # MFC DLLs leak into the output via WindowsAppSDKSelfContained but no PowerToys binary imports them.
-    # Verified with dumpbin /dependents across all 2176 binaries — zero consumers.
-    $fileExclusionList += @("mfc140.dll", "mfc140u.dll", "mfcm140.dll", "mfcm140u.dll")
-
-    $dllsToIgnore = @("System.CodeDom.dll", "WindowsBase.dll")
-
-    if ($fileDepsJson -eq [string]::Empty) {
-        $fileDepsRoot = $depsPath
+    if ($null -ne $includeList -and $includeList.Count -gt 0) {
+        $fileInclusionList = $includeList
     } else {
-        $multipleDepsJson = $fileDepsJson.Split(";")
-
-        foreach ( $singleDepsJson in $multipleDepsJson )
-        {
-
-            $fileDepsRoot = (Get-ChildItem $singleDepsJson).Directory.FullName
-            $depsJson = Get-Content $singleDepsJson | ConvertFrom-Json
-
-            $runtimeList = ([array]$depsJson.targets.PSObject.Properties)[-1].Value.PSObject.Properties | Where-Object {
-                $_.Name -match "runtimepack.*Runtime"
-            };
-
-            $runtimeList | ForEach-Object {
-                $_.Value.PSObject.Properties.Value | ForEach-Object {
-                    $fileExclusionList += $_.PSObject.Properties.Name
-                }
-            }
-        }
+        # Native output only: binaries, WinRT metadata, and self-contained resource files.
+        $fileInclusionList = @("*.dll", "*.exe", "*.winmd", "*.json", "*.msix", "*.png", "*.ico", "*.svg", "*.pri")
     }
 
-    $fileExclusionList = $fileExclusionList | Where-Object {$_ -notin $dllsToIgnore}
-
-    if ($isLauncherPlugin -eq $True) {
-        $fileInclusionList += @("*.deps.json")
-        $fileExclusionList += @("Ijwhost.dll", "PowerToys.Common.UI.dll", "PowerToys.GPOWrapper.dll", "PowerToys.GPOWrapperProjection.dll", "PowerToys.PowerLauncher.Telemetry.dll", "PowerToys.ManagedCommon.dll", "PowerToys.Settings.UI.Lib.dll", "Wox.Infrastructure.dll", "Wox.Plugin.dll")
-    }
-
-    $fileList = Get-ChildItem $fileDepsRoot -Include $fileInclusionList -Exclude $fileExclusionList -File -Name
-    $fileListRoots[$fileListName] = $fileDepsRoot
+    $fileList = Get-ChildItem -Path (Join-Path $depsPath '*') -Include $fileInclusionList -Exclude $fileExclusionList -File -Name
+    $fileListRoots[$fileListName] = $depsPath
 
     $fileWxs = $fileWxs -replace "<\?define $([regex]::Escape($fileListName))=.*?\?>", "<?define $fileListName=$($fileList -join ';')?>"
 
@@ -171,16 +137,19 @@ if ($platform -ceq "arm64") {
     $platform = "ARM64"
 }
 
-# BaseApplications: runner (PowerToys.exe) is installed by Core.wxs; the Peek C++ DLL and
-# remaining root-output runtime files are harvested here.
+# Root output (x64\Release): native support DLLs such as PowerToys.GPOWrapper.dll and
+# PowerToys.Interop.dll. The runner (PowerToys.exe) is installed explicitly by Core.wxs and
+# excluded here.
 Generate-FileList -fileDepsJson "" -fileListName BaseApplicationsFiles -wxsFilePath $PSScriptRoot\BaseApplications.wxs -depsPath "$PSScriptRoot..\..\..\$platform\Release"
 Generate-FileComponents -fileListName "BaseApplicationsFiles" -wxsFilePath $PSScriptRoot\BaseApplications.wxs
 
-# WinUI3Applications: Peek.UI.exe and its WinUI/.NET dependencies live in the WinUI3Apps output.
-Generate-FileList -fileDepsJson "" -fileListName WinUI3ApplicationsFiles -wxsFilePath $PSScriptRoot\WinUI3Applications.wxs -depsPath "$PSScriptRoot..\..\..\$platform\Release\WinUI3Apps"
-Generate-FileComponents -fileListName "WinUI3ApplicationsFiles" -wxsFilePath $PSScriptRoot\WinUI3Applications.wxs
+# WinUI3Apps output: the native Peek module (PowerToys.Peek.dll) and Peek UI executable
+# (PowerToys.Peek.UI.exe). The runner loads the module from WinUI3Apps/PowerToys.Peek.dll and the
+# module launches WinUI3Apps/PowerToys.Peek.UI.exe, so both stay in that folder.
+Generate-FileList -fileDepsJson "" -fileListName PeekFiles -wxsFilePath $PSScriptRoot\Peek.wxs -depsPath "$PSScriptRoot..\..\..\$platform\Release\WinUI3Apps" -includeList @("*.dll", "*.exe")
+Generate-FileComponents -fileListName "PeekFiles" -wxsFilePath $PSScriptRoot\Peek.wxs
 
-# Peek assets.
+# Peek assets (WinUI3Apps\Assets\Peek\Icon.ico).
 Generate-FileList -fileDepsJson "" -fileListName PeekAssetsFiles -wxsFilePath $PSScriptRoot\Peek.wxs -depsPath "$PSScriptRoot..\..\..\$platform\Release\WinUI3Apps\Assets\Peek\"
 Generate-FileComponents -fileListName "PeekAssetsFiles" -wxsFilePath $PSScriptRoot\Peek.wxs
 

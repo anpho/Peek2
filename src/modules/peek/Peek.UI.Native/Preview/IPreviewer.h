@@ -9,5 +9,12 @@ public:
 
     virtual bool Load(const FileItem& item) = 0;
     virtual SIZE PreferredSize() const = 0;
-    virtual void Paint(HDC dc, const RECT& client) = 0;
+    virtual void Paint(HDC, const RECT&) {}
+
+    // Previewers that host a foreign window (shell preview handlers, media, web views)
+    // create their child window inside the preview host and report it back here.
+    virtual HWND CreateHost(HWND, const RECT&) { return nullptr; }
+    virtual void ResizeHost(const RECT&) {}
+    virtual void DestroyHost() {}
+    virtual void SetFocusToPreview() {}
 };

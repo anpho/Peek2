@@ -6,6 +6,14 @@ namespace
     constexpr const wchar_t* kImageExtensions[] = {
         L".bmp", L".gif", L".ico", L".jpeg", L".jpg", L".png", L".tif", L".tiff", L".webp", L".avif"
     };
+
+    void CheckHr(HRESULT result)
+    {
+        if (FAILED(result))
+        {
+            throw result;
+        }
+    }
 }
 
 bool ImagePreviewer::IsSupported(const FileItem& item)
@@ -35,7 +43,7 @@ bool ImagePreviewer::Load(const FileItem& item)
     {
         if (!m_factory)
         {
-            winrt::check_hresult(CoCreateInstance(
+            CheckHr(CoCreateInstance(
                 CLSID_WICImagingFactory,
                 nullptr,
                 CLSCTX_INPROC_SERVER,
@@ -43,7 +51,7 @@ bool ImagePreviewer::Load(const FileItem& item)
         }
 
         CComPtr<IWICBitmapDecoder> decoder;
-        winrt::check_hresult(m_factory->CreateDecoderFromFilename(
+        CheckHr(m_factory->CreateDecoderFromFilename(
             item.path.c_str(),
             nullptr,
             GENERIC_READ,
@@ -51,11 +59,11 @@ bool ImagePreviewer::Load(const FileItem& item)
             &decoder));
 
         CComPtr<IWICBitmapFrameDecode> frame;
-        winrt::check_hresult(decoder->GetFrame(0, &frame));
+        CheckHr(decoder->GetFrame(0, &frame));
 
         CComPtr<IWICFormatConverter> converter;
-        winrt::check_hresult(m_factory->CreateFormatConverter(&converter));
-        winrt::check_hresult(converter->Initialize(
+        CheckHr(m_factory->CreateFormatConverter(&converter));
+        CheckHr(converter->Initialize(
             frame,
             GUID_WICPixelFormat32bppBGR,
             WICBitmapDitherTypeNone,
@@ -65,7 +73,7 @@ bool ImagePreviewer::Load(const FileItem& item)
 
         UINT width = 0;
         UINT height = 0;
-        winrt::check_hresult(converter->GetSize(&width, &height));
+        CheckHr(converter->GetSize(&width, &height));
         if (width == 0 || height == 0)
         {
             return false;
@@ -88,7 +96,7 @@ bool ImagePreviewer::Load(const FileItem& item)
         }
 
         const UINT buffer_size = static_cast<UINT>(m_stride) * height;
-        winrt::check_hresult(converter->CopyPixels(nullptr, static_cast<UINT>(m_stride), buffer_size, static_cast<BYTE*>(pixels)));
+        CheckHr(converter->CopyPixels(nullptr, static_cast<UINT>(m_stride), buffer_size, static_cast<BYTE*>(pixels)));
 
         m_pixels = pixels;
         m_size = { static_cast<LONG>(width), static_cast<LONG>(height) };
