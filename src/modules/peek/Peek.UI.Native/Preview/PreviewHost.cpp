@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "PreviewHost.h"
+#include "Trace.h"
 
 #include "ImagePreviewer.h"
 #include "InfoPreviewer.h"
@@ -63,8 +64,16 @@ void PreviewHost::CreatePreviewer()
     DestroyPreviewer();
     if (!m_item || !m_item->IsValid())
     {
+        PEEK_TRACE("CreatePreviewer: no item");
         return;
     }
+
+    RECT initial_client{};
+    GetClientRect(&initial_client);
+    PEEK_TRACE("CreatePreviewer %ls client=%ldx%ld",
+               m_item->path.c_str(),
+               initial_client.right - initial_client.left,
+               initial_client.bottom - initial_client.top);
 
     if (ImagePreviewer::IsSupported(*m_item))
     {
@@ -91,6 +100,12 @@ void PreviewHost::CreatePreviewer()
                 m_previewer = std::move(previewer);
                 return;
             }
+
+            PEEK_TRACE("CreatePreviewer: media host creation failed");
+        }
+        else
+        {
+            PEEK_TRACE("CreatePreviewer: media load failed");
         }
     }
 

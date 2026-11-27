@@ -12,6 +12,7 @@
 #include <exdisp.h>
 #include <filesystem>
 #include <interface/powertoy_module_interface.h>
+#include <threadpoolapiset.h>
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
@@ -57,6 +58,14 @@ namespace
     HANDLE g_foregroundDebounceTimer = nullptr; // One-shot scheduled timer
     std::atomic<DWORD> g_foregroundLastScheduleTick{ 0 }; // Tick count when timer last scheduled
 
+    // Explorer only registers a newly opened folder window in IShellWindows a few hundred
+    // milliseconds after it becomes foreground. A single recompute therefore caches
+    // "not eligible" for that window until the user focuses something else, which is what
+    // makes single-space activation look dead in a freshly opened Explorer window.
+    constexpr DWORD FOREGROUND_RECHECK_DELAYS_MS[] = { 120, 250, 500, 1000 };
+    PTP_TIMER g_foregroundRecheckTimer = nullptr; // Thread pool timer used for the rechecks
+    std::atomic<size_t> g_foregroundRecheckIndex{ 0 }; // Index into FOREGROUND_RECHECK_DELAYS_MS
+
     Peek* g_instance = nullptr; // pointer to active instance (global Peek)
 }
 
@@ -97,8 +106,32 @@ private:
         }
         catch (std::exception&)
         {
-            // Error while loading from the settings file. Let default values stay as they are.
+            // No settings file yet (fresh install): fall back to the first-run defaults instead
+            // of leaving Peek without any registered hotkey. Without this the Settings toggle can
+            // show "Space" as enabled while the module never registers it, and the user has to
+            // re-pick the activation key before single-space works.
+            Logger::info("Peek settings file is missing - applying first-run defaults");
+            apply_first_run_defaults();
         }
+
+        if (m_hotkey.key == 0)
+        {
+            // Never leave the module without a hotkey, otherwise space activation is dead.
+            Logger::info("Peek has no usable hotkey - applying first-run defaults");
+            apply_first_run_defaults();
+        }
+    }
+
+    // Single-space activation is the default experience for a fresh profile.
+    void apply_first_run_defaults()
+    {
+        m_enableSpaceToActivate = true;
+        m_hotkey.win = false;
+        m_hotkey.alt = false;
+        m_hotkey.shift = false;
+        m_hotkey.ctrl = false;
+        m_hotkey.key = ' ';
+        Trace::SpaceModeEnabled(true);
     }
 
     void parse_settings(PowerToysSettings::PowerToyValues& settings)
@@ -170,13 +203,7 @@ private:
         {
             // First-run (no existing settings file or empty JSON): default to Space-only activation
             Logger::info("Peek settings are empty - initializing first-run defaults (Space activation)");
-            m_enableSpaceToActivate = true;
-            m_hotkey.win = false;
-            m_hotkey.alt = false;
-            m_hotkey.shift = false;
-            m_hotkey.ctrl = false;
-            m_hotkey.key = ' ';
-            Trace::SpaceModeEnabled(true);
+            apply_first_run_defaults();
         }
     }
 
@@ -205,6 +232,79 @@ public: // callable from anonymous namespace helper
     }
 
 private:
+    // Explorer's folder windows are the only windows that matter for single-space mode and
+    // they always use this window class, even before they show up in IShellWindows.
+    static bool is_explorer_class_window(HWND windowHandle)
+    {
+        if (!windowHandle)
+        {
+            return false;
+        }
+
+        wchar_t className[MAX_PATH]{};
+        if (GetClassName(windowHandle, className, ARRAYSIZE(className)) == 0)
+        {
+            return false;
+        }
+
+        return wcscmp(className, L"CabinetWClass") == 0;
+    }
+
+    static void schedule_foreground_recheck(DWORD delayMs)
+    {
+        if (!g_foregroundRecheckTimer)
+        {
+            g_foregroundRecheckTimer = CreateThreadpoolTimer(ForegroundRecheckTimerProc, nullptr, nullptr);
+            if (!g_foregroundRecheckTimer)
+            {
+                Logger::warn(L"Peek failed to create the foreground recheck timer");
+                return;
+            }
+        }
+
+        // Negative due times are relative to the current time (100 ns units).
+        const LONGLONG relative = -static_cast<LONGLONG>(delayMs) * 10000LL;
+        ULARGE_INTEGER due{};
+        due.QuadPart = static_cast<ULONGLONG>(relative);
+        FILETIME fileTime{ due.LowPart, due.HighPart };
+        SetThreadpoolTimer(g_foregroundRecheckTimer, &fileTime, 0, 0);
+    }
+
+    static void cancel_foreground_recheck()
+    {
+        if (g_foregroundRecheckTimer)
+        {
+            SetThreadpoolTimer(g_foregroundRecheckTimer, nullptr, 0, 0);
+            WaitForThreadpoolTimerCallbacks(g_foregroundRecheckTimer, TRUE);
+            CloseThreadpoolTimer(g_foregroundRecheckTimer);
+            g_foregroundRecheckTimer = nullptr;
+        }
+
+        g_foregroundRecheckIndex.store(0, std::memory_order_relaxed);
+    }
+
+    static VOID CALLBACK ForegroundRecheckTimerProc(PTP_CALLBACK_INSTANCE /*instance*/, PVOID /*context*/, PTP_TIMER /*timer*/)
+    {
+        if (!g_instance || !g_foregroundHookActive.load(std::memory_order_relaxed))
+        {
+            return;
+        }
+
+        g_instance->recompute_space_mode_eligibility();
+        if (g_foregroundEligible.load(std::memory_order_relaxed))
+        {
+            g_foregroundRecheckIndex.store(0, std::memory_order_relaxed);
+            return;
+        }
+
+        const size_t index = g_foregroundRecheckIndex.fetch_add(1, std::memory_order_relaxed);
+        if (index < ARRAYSIZE(FOREGROUND_RECHECK_DELAYS_MS) &&
+            is_explorer_class_window(GetForegroundWindow()))
+        {
+            schedule_foreground_recheck(FOREGROUND_RECHECK_DELAYS_MS[index]);
+        }
+    }
+
     static void CALLBACK ForegroundDebounceTimerProc(PVOID /*param*/, BOOLEAN /*fired*/)
     {
         if (!g_instance || !g_foregroundHookActive.load(std::memory_order_relaxed))
@@ -212,6 +312,15 @@ private:
             return;
         }
         g_instance->recompute_space_mode_eligibility();
+
+        // Keep rechecking for a short while when an Explorer window has the foreground but
+        // has not been registered in IShellWindows yet.
+        if (!g_foregroundEligible.load(std::memory_order_relaxed) &&
+            is_explorer_class_window(GetForegroundWindow()))
+        {
+            g_foregroundRecheckIndex.store(0, std::memory_order_relaxed);
+            schedule_foreground_recheck(FOREGROUND_RECHECK_DELAYS_MS[0]);
+        }
     }
 
     static void CALLBACK ForegroundWinEventProc(HWINEVENTHOOK /*hook*/, DWORD /*event*/, HWND /*hwnd*/, LONG /*idObject*/, LONG /*idChild*/, DWORD /*thread*/, DWORD /*time*/)
@@ -279,6 +388,7 @@ private:
         }
         g_foregroundLastScheduleTick.store(0, std::memory_order_relaxed);
         g_foregroundHookActive.store(false, std::memory_order_relaxed);
+        cancel_foreground_recheck();
         g_foregroundEligible.store(false, std::memory_order_relaxed);
         g_instance = nullptr;
     }
@@ -630,6 +740,23 @@ public:
             if (spaceMode && g_foregroundHookActive.load(std::memory_order_relaxed))
             {
                 eligible = g_foregroundEligible.load(std::memory_order_relaxed);
+
+                // The cached value is only refreshed on foreground changes, so it can be stale
+                // for a window Explorer has not registered in IShellWindows yet. Verify live,
+                // but only for the two window classes Peek actually targets, so typing in other
+                // applications never pays for an IShellWindows enumeration.
+                if (!eligible)
+                {
+                    const HWND foreground = GetForegroundWindow();
+                    if (is_explorer_class_window(foreground) || is_desktop_window(foreground))
+                    {
+                        eligible = is_peek_or_explorer_or_desktop_window_focused();
+                        if (eligible)
+                        {
+                            g_foregroundEligible.store(true, std::memory_order_relaxed);
+                        }
+                    }
+                }
             }
             else
             {

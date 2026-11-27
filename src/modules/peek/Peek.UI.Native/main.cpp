@@ -3,6 +3,7 @@
 #include "PeekWindow.h"
 #include "Settings/PeekSettings.h"
 #include "SettingsWindow.h"
+#include "Trace.h"
 
 #include <common/utils/gpo.h>
 

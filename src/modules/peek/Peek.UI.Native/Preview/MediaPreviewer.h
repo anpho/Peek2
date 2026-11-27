@@ -2,13 +2,19 @@
 
 #include "IPreviewer.h"
 
-#include <mfidl.h>
+#include <atomic>
+#include <mutex>
 
 class MediaHostWindow;
 
-// Plays audio and video through Media Foundation: a media session drives an EVR video
-// renderer (or the SAR for audio-only files). No legacy Windows Media Player components
-// are involved.
+struct IMFMediaEngine;
+struct IMFMediaEngineClassFactory;
+struct IMFMediaEngineNotify;
+
+// Plays audio and video with the Media Foundation media engine (MFMediaEngine.dll), the renderer
+// that the Windows media player, Photos and the Movies & TV app use. It therefore uses the
+// system decoders - including the ones installed as media extensions (H.265/HEVC, AV1, VP9) -
+// and the system audio and video renderers.
 class MediaPreviewer : public IPreviewer
 {
 public:
@@ -29,25 +35,35 @@ public:
     void SetFocusToPreview() override;
     void OnSurfaceClick() override;
 
+    // Called by the engine notification object.
+    void OnEngineEvent(DWORD event, DWORD_PTR param1);
+
 private:
-    bool StartSession(HWND video_window);
-    void StopSession();
-    void PumpEvents(std::stop_token token);
-    void TogglePlayback();
+    class EngineNotify;
+
+    bool StartEngine(HWND video_window);
+    void StopEngine();
+    void Play();
+    void Pause();
     void PaintAudioCard(HDC dc, const RECT& client);
 
     std::filesystem::path m_path;
     std::wstring m_name;
-    bool m_audio_only = false;
     bool m_auto_play = true;
-    bool m_playing = false;
+    bool m_audio_only = false;
     bool m_mf_started = false;
-    SIZE m_size{ 960, 540 };
+    bool m_playing = false;
+    bool m_failed = false;
+    SIZE m_size{ 560, 220 };
 
     std::unique_ptr<MediaHostWindow> m_host_window;
     HWND m_host = nullptr;
+    HWND m_parent = nullptr;
 
-    CComPtr<IMFMediaSession> m_session;
-    CComPtr<IMFSimpleAudioVolume> m_volume;
-    std::jthread m_event_thread;
+    CComPtr<IMFMediaEngine> m_engine;
+    CComPtr<IMFMediaEngineClassFactory> m_factory;
+    CComPtr<IMFMediaEngineNotify> m_notify;
+
+    std::mutex m_state_mutex;
+    std::atomic_bool m_first_frame{ false };
 };

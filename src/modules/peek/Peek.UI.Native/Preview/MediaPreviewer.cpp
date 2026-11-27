@@ -1,11 +1,11 @@
 #include "pch.h"
 #include "MediaPreviewer.h"
+#include "MediaEngineApi.h"
+#include "Trace.h"
 
-#include <evr.h>
+#include <d3d11.h>
 #include <mfapi.h>
-#include <mferror.h>
 #include <mfidl.h>
-#include <propvarutil.h>
 
 #include <atomic>
 
@@ -14,7 +14,7 @@ namespace
     constexpr const wchar_t* kMediaExtensions[] = {
         // Video
         L".mp4", L".m4v", L".mov", L".wmv", L".avi", L".mkv", L".webm", L".mpg", L".mpeg",
-        L".3gp", L".3g2", L".ts", L".mts", L".m2ts", L".asf",
+        L".3gp", L".3g2", L".ts", L".mts", L".m2ts", L".asf", L".hevc", L".h265",
         // Audio
         L".mp3", L".m4a", L".aac", L".wav", L".wma", L".flac", L".ogg", L".oga", L".opus", L".aiff", L".amr"
     };
@@ -46,10 +46,13 @@ namespace
         }
     }
 
-    HRESULT OpenMediaSource(const std::filesystem::path& path,
-                            IMFMediaSource** source,
-                            IMFPresentationDescriptor** descriptor)
+    // Reads the native frame size of the first video stream so the preview window can be sized
+    // before the engine is started.
+    HRESULT InspectVideoSize(const std::filesystem::path& path, SIZE& video_size, bool& has_video)
     {
+        video_size = kDefaultVideoSize;
+        has_video = false;
+
         CComPtr<IMFSourceResolver> resolver;
         HRESULT hr = MFCreateSourceResolver(&resolver);
         if (FAILED(hr))
@@ -59,52 +62,31 @@ namespace
 
         MF_OBJECT_TYPE object_type = MF_OBJECT_INVALID;
         CComPtr<IUnknown> unknown;
-        hr = resolver->CreateObjectFromURL(path.c_str(),
-                                           MF_RESOLUTION_MEDIASOURCE,
-                                           nullptr,
-                                           &object_type,
-                                           &unknown);
-        if (FAILED(hr) || object_type != MF_OBJECT_MEDIASOURCE || !unknown)
+        hr = resolver->CreateObjectFromURL(path.c_str(), MF_RESOLUTION_MEDIASOURCE, nullptr, &object_type, &unknown);
+        if (FAILED(hr))
         {
-            return FAILED(hr) ? hr : E_FAIL;
+            return hr;
         }
 
-        CComQIPtr<IMFMediaSource> media_source(unknown);
-        if (!media_source)
+        CComQIPtr<IMFMediaSource> source(unknown);
+        if (!source)
         {
             return E_NOINTERFACE;
         }
 
-        hr = media_source->CreatePresentationDescriptor(descriptor);
-        if (FAILED(hr))
+        CComPtr<IMFPresentationDescriptor> descriptor;
+        if (FAILED(source->CreatePresentationDescriptor(&descriptor)))
         {
-            return hr;
+            return E_FAIL;
         }
-
-        *source = media_source.Detach();
-        return S_OK;
-    }
-
-    // Finds the first video and audio stream and reads the frame size of the video one.
-    HRESULT InspectStreams(IMFPresentationDescriptor* descriptor, int& video_index, int& audio_index, SIZE& video_size)
-    {
-        video_index = -1;
-        audio_index = -1;
-        video_size = kDefaultVideoSize;
 
         DWORD count = 0;
-        HRESULT hr = descriptor->GetStreamDescriptorCount(&count);
-        if (FAILED(hr))
-        {
-            return hr;
-        }
-
+        descriptor->GetStreamDescriptorCount(&count);
         for (DWORD index = 0; index < count; ++index)
         {
             BOOL selected = FALSE;
             CComPtr<IMFStreamDescriptor> stream;
-            hr = descriptor->GetStreamDescriptorByIndex(index, &selected, &stream);
-            if (FAILED(hr) || !stream)
+            if (FAILED(descriptor->GetStreamDescriptorByIndex(index, &selected, &stream)) || !stream)
             {
                 continue;
             }
@@ -116,122 +98,111 @@ namespace
             }
 
             GUID major{};
-            if (FAILED(handler->GetMajorType(&major)))
+            if (FAILED(handler->GetMajorType(&major)) || major != MFMediaType_Video)
             {
                 continue;
             }
 
-            if (major == MFMediaType_Video && video_index < 0)
-            {
-                video_index = static_cast<int>(index);
+            has_video = true;
 
-                CComPtr<IMFMediaType> type;
-                if (SUCCEEDED(handler->GetCurrentMediaType(&type)) && type)
+            CComPtr<IMFMediaType> type;
+            if (SUCCEEDED(handler->GetCurrentMediaType(&type)) && type)
+            {
+                UINT32 width = 0;
+                UINT32 height = 0;
+                if (SUCCEEDED(MFGetAttributeSize(type, MF_MT_FRAME_SIZE, &width, &height)) &&
+                    width > 0 && height > 0)
                 {
-                    UINT64 packed = 0;
-                    if (SUCCEEDED(type->GetUINT64(MF_MT_FRAME_SIZE, &packed)) && packed != 0)
-                    {
-                        const UINT32 width = static_cast<UINT32>(packed >> 32);
-                        const UINT32 height = static_cast<UINT32>(packed & 0xFFFFFFFFull);
-                        if (width > 0 && height > 0)
-                        {
-                            video_size.cx = static_cast<LONG>(width);
-                            video_size.cy = static_cast<LONG>(height);
-                        }
-                    }
+                    video_size.cx = static_cast<LONG>(width);
+                    video_size.cy = static_cast<LONG>(height);
                 }
             }
-            else if (major == MFMediaType_Audio && audio_index < 0)
-            {
-                audio_index = static_cast<int>(index);
-            }
+
+            break;
         }
 
-        return (video_index >= 0 || audio_index >= 0) ? S_OK : MF_E_UNSUPPORTED_BYTESTREAM_TYPE;
-    }
-
-    HRESULT AddStreamNode(IMFTopology* topology,
-                          IMFMediaSource* source,
-                          IMFPresentationDescriptor* descriptor,
-                          DWORD stream_index,
-                          IMFActivate* renderer)
-    {
-        BOOL selected = FALSE;
-        CComPtr<IMFStreamDescriptor> stream;
-        HRESULT hr = descriptor->GetStreamDescriptorByIndex(stream_index, &selected, &stream);
-        if (FAILED(hr))
-        {
-            return hr;
-        }
-
-        CComPtr<IMFTopologyNode> source_node;
-        hr = MFCreateTopologyNode(MF_TOPOLOGY_SOURCESTREAM_NODE, &source_node);
-        if (FAILED(hr))
-        {
-            return hr;
-        }
-
-        source_node->SetUnknown(MF_TOPONODE_SOURCE, source);
-        source_node->SetUnknown(MF_TOPONODE_PRESENTATION_DESCRIPTOR, descriptor);
-        source_node->SetUnknown(MF_TOPONODE_STREAM_DESCRIPTOR, stream);
-
-        CComPtr<IMFTopologyNode> output_node;
-        hr = MFCreateTopologyNode(MF_TOPOLOGY_OUTPUT_NODE, &output_node);
-        if (FAILED(hr))
-        {
-            return hr;
-        }
-
-        hr = output_node->SetObject(renderer);
-        if (FAILED(hr))
-        {
-            return hr;
-        }
-
-        hr = source_node->ConnectOutput(0, output_node, 0);
-        if (FAILED(hr))
-        {
-            return hr;
-        }
-
-        hr = topology->AddNode(source_node);
-        if (FAILED(hr))
-        {
-            return hr;
-        }
-
-        return topology->AddNode(output_node);
+        return S_OK;
     }
 }
 
-// Child window the EVR renders into. The host itself never shows scrollbars.
+// Child window the media engine renders the video into.
 class MediaHostWindow : public CWindowImpl<MediaHostWindow>
 {
 public:
-    DECLARE_WND_CLASS_EX(L"Peek.MediaHost", CS_HREDRAW | CS_VREDRAW, COLOR_WINDOW)
-
-    void SetOwner(MediaPreviewer* owner) { m_owner = owner; }
+    DECLARE_WND_CLASS_EX(L"Peek.MediaHost", CS_HREDRAW | CS_VREDRAW, BLACK_BRUSH)
 
     BEGIN_MSG_MAP(MediaHostWindow)
-        MSG_WM_LBUTTONDOWN(OnLButtonDown)
         MSG_WM_ERASEBKGND(OnEraseBackground)
     END_MSG_MAP()
 
 private:
-    MediaPreviewer* m_owner = nullptr;
-
-    void OnLButtonDown(UINT, CPoint)
+    BOOL OnEraseBackground(HDC dc)
     {
-        if (m_owner)
-        {
-            m_owner->OnSurfaceClick();
-        }
-    }
-
-    BOOL OnEraseBackground(HDC)
-    {
+        RECT client{};
+        GetClientRect(&client);
+        FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
         return TRUE;
     }
+};
+
+// Receives the media engine events on the thread that created the engine.
+class MediaPreviewer::EngineNotify : public IMFMediaEngineNotify
+{
+public:
+    explicit EngineNotify(MediaPreviewer* owner) :
+        m_owner(owner)
+    {
+    }
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** object) override
+    {
+        if (!object)
+        {
+            return E_POINTER;
+        }
+
+        if (riid == __uuidof(IUnknown) || riid == __uuidof(IMFMediaEngineNotify))
+        {
+            *object = static_cast<IMFMediaEngineNotify*>(this);
+            AddRef();
+            return S_OK;
+        }
+
+        *object = nullptr;
+        return E_NOINTERFACE;
+    }
+
+    ULONG STDMETHODCALLTYPE AddRef() override
+    {
+        return ++m_references;
+    }
+
+    ULONG STDMETHODCALLTYPE Release() override
+    {
+        const LONG count = --m_references;
+        if (count == 0)
+        {
+            delete this;
+        }
+
+        return static_cast<ULONG>(count);
+    }
+
+    HRESULT STDMETHODCALLTYPE EventNotify(DWORD event, DWORD_PTR param1, DWORD param2) override
+    {
+        static_cast<void>(param2);
+
+        if (m_owner)
+        {
+            m_owner->OnEngineEvent(event, param1);
+        }
+
+        return S_OK;
+    }
+
+private:
+    std::atomic<LONG> m_references{ 1 };
+    MediaPreviewer* m_owner = nullptr;
 };
 
 MediaPreviewer::MediaPreviewer() = default;
@@ -271,48 +242,30 @@ bool MediaPreviewer::Load(const FileItem& item)
     m_path = item.path;
     m_name = item.name;
     m_audio_only = false;
+    m_failed = false;
+    m_first_frame = false;
 
-    if (!m_mf_started)
-    {
-        if (!AcquireMediaFoundation())
-        {
-            return false;
-        }
+    PEEK_TRACE("Load media %ls autoplay=%d", m_path.c_str(), m_auto_play ? 1 : 0);
 
-        m_mf_started = true;
-    }
-
-    CComPtr<IMFMediaSource> source;
-    CComPtr<IMFPresentationDescriptor> descriptor;
-    if (FAILED(OpenMediaSource(m_path, &source, &descriptor)))
+    if (!AcquireMediaFoundation())
     {
         return false;
     }
 
-    int video_index = -1;
-    int audio_index = -1;
+    m_mf_started = true;
+
     SIZE video_size{};
-    if (FAILED(InspectStreams(descriptor, video_index, audio_index, video_size)))
+    bool has_video = false;
+    if (FAILED(InspectVideoSize(m_path, video_size, has_video)))
     {
+        PEEK_TRACE("Load: cannot inspect %ls", m_path.c_str());
         return false;
     }
 
-    m_audio_only = video_index < 0;
-    if (!m_audio_only)
-    {
-        m_size = video_size;
-    }
-    else
-    {
-        m_size = kAudioSize;
-    }
+    m_audio_only = !has_video;
+    m_size = has_video ? video_size : kAudioSize;
 
-    // Audio-only previews have no renderer window, so the session can start right away.
-    if (m_audio_only && !StartSession(nullptr))
-    {
-        return false;
-    }
-
+    PEEK_TRACE("Load: has_video=%d size=%ldx%ld", has_video ? 1 : 0, m_size.cx, m_size.cy);
     return true;
 }
 
@@ -323,29 +276,33 @@ SIZE MediaPreviewer::PreferredSize() const
 
 HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
 {
-    if (m_audio_only)
-    {
-        return nullptr;
-    }
+    m_parent = parent;
 
     if (m_host)
     {
         return m_host;
     }
 
-    auto host = std::make_unique<MediaHostWindow>();
-    host->SetOwner(this);
-
-    RECT host_rect = bounds;
-    if (!host->Create(parent, host_rect, nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS))
+    if (m_audio_only)
     {
+        // Audio only files are shown as a card; the engine just renders the sound.
+        StartEngine(nullptr);
         return nullptr;
     }
 
-    m_host_window = std::move(host);
+    // The media engine renders the video into this child window. The window object has to stay
+    // alive as long as the window exists, otherwise the ATL window wrapper destroys it.
+    m_host_window = std::make_unique<MediaHostWindow>();
+    RECT host_rect = bounds;
+    if (!m_host_window->Create(parent, host_rect, nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS))
+    {
+        m_host_window.reset();
+        return nullptr;
+    }
+
     m_host = m_host_window->m_hWnd;
 
-    if (!StartSession(m_host))
+    if (!StartEngine(m_host))
     {
         if (m_host_window->IsWindow())
         {
@@ -362,20 +319,21 @@ HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
 
 void MediaPreviewer::ResizeHost(const RECT& bounds)
 {
-    if (m_host_window && m_host_window->IsWindow())
+    if (m_host)
     {
-        m_host_window->SetWindowPos(nullptr,
-                                    bounds.left,
-                                    bounds.top,
-                                    bounds.right - bounds.left,
-                                    bounds.bottom - bounds.top,
-                                    SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(m_host,
+                     nullptr,
+                     bounds.left,
+                     bounds.top,
+                     bounds.right - bounds.left,
+                     bounds.bottom - bounds.top,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
 
 void MediaPreviewer::DestroyHost()
 {
-    StopSession();
+    StopEngine();
 
     if (m_host_window)
     {
@@ -388,198 +346,214 @@ void MediaPreviewer::DestroyHost()
     }
 
     m_host = nullptr;
+    m_parent = nullptr;
 }
 
 void MediaPreviewer::SetFocusToPreview()
 {
-    if (m_host_window && m_host_window->IsWindow())
+    if (m_host)
     {
-        m_host_window->SetFocus();
+        SetFocus(m_host);
     }
 }
 
 void MediaPreviewer::OnSurfaceClick()
 {
-    TogglePlayback();
-}
-
-bool MediaPreviewer::StartSession(HWND video_window)
-{
-    StopSession();
-
-    CComPtr<IMFMediaSource> source;
-    CComPtr<IMFPresentationDescriptor> descriptor;
-    if (FAILED(OpenMediaSource(m_path, &source, &descriptor)))
-    {
-        return false;
-    }
-
-    int video_index = -1;
-    int audio_index = -1;
-    SIZE video_size{};
-    if (FAILED(InspectStreams(descriptor, video_index, audio_index, video_size)))
-    {
-        return false;
-    }
-
-    CComPtr<IMFTopology> topology;
-    if (FAILED(MFCreateTopology(&topology)))
-    {
-        return false;
-    }
-
-    bool has_renderer = false;
-
-    if (video_window && video_index >= 0)
-    {
-        descriptor->SelectStream(static_cast<DWORD>(video_index));
-
-        CComPtr<IMFActivate> renderer;
-        if (SUCCEEDED(MFCreateVideoRendererActivate(video_window, &renderer)) && renderer &&
-            SUCCEEDED(AddStreamNode(topology, source, descriptor, static_cast<DWORD>(video_index), renderer)))
-        {
-            has_renderer = true;
-        }
-    }
-
-    if (audio_index >= 0)
-    {
-        descriptor->SelectStream(static_cast<DWORD>(audio_index));
-
-        CComPtr<IMFActivate> renderer;
-        if (SUCCEEDED(MFCreateAudioRendererActivate(&renderer)) && renderer &&
-            SUCCEEDED(AddStreamNode(topology, source, descriptor, static_cast<DWORD>(audio_index), renderer)))
-        {
-            has_renderer = true;
-        }
-    }
-
-    if (!has_renderer)
-    {
-        return false;
-    }
-
-    IMFMediaSession* session = nullptr;
-    if (FAILED(MFCreateMediaSession(nullptr, &session)) || !session)
-    {
-        return false;
-    }
-
-    m_session.Attach(session);
-
-    if (FAILED(m_session->SetTopology(0, topology)))
-    {
-        StopSession();
-        return false;
-    }
-
-    IMFSimpleAudioVolume* volume = nullptr;
-    if (SUCCEEDED(MFGetService(m_session.p, MR_POLICY_VOLUME_SERVICE, IID_PPV_ARGS(&volume))) && volume)
-    {
-        m_volume.Attach(volume);
-        m_volume->SetMasterVolume(1.0f);
-    }
-
-    m_event_thread = std::jthread([this](std::stop_token token) { PumpEvents(token); });
-
-    if (m_auto_play)
-    {
-        PROPVARIANT start{};
-        PropVariantInit(&start);
-        m_playing = SUCCEEDED(m_session->Start(nullptr, &start));
-        PropVariantClear(&start);
-    }
-    else
-    {
-        // Paused from the stopped state prerolls the topology and shows the first frame.
-        m_playing = false;
-        m_session->Pause();
-    }
-
-    return true;
-}
-
-void MediaPreviewer::StopSession()
-{
-    if (m_session)
-    {
-        m_session->Shutdown();
-    }
-
-    if (m_event_thread.joinable())
-    {
-        m_event_thread.join();
-    }
-
-    m_event_thread = std::jthread{};
-    m_volume.Release();
-    m_session.Release();
-    m_playing = false;
-}
-
-void MediaPreviewer::PumpEvents(std::stop_token token)
-{
-    while (!token.stop_requested())
-    {
-        CComPtr<IMFMediaEvent> event;
-        if (FAILED(m_session->GetEvent(0, &event)) || !event)
-        {
-            break;
-        }
-
-        MediaEventType type = MEUnknown;
-        if (FAILED(event->GetType(&type)))
-        {
-            continue;
-        }
-
-        if (type == MESessionClosed)
-        {
-            break;
-        }
-
-        if (type == MESessionEnded && m_session)
-        {
-            PROPVARIANT position{};
-            PropVariantInit(&position);
-            position.vt = VT_I8;
-            position.hVal.QuadPart = 0;
-            m_session->Start(nullptr, &position);
-            PropVariantClear(&position);
-        }
-    }
-}
-
-void MediaPreviewer::TogglePlayback()
-{
-    if (!m_session)
+    if (!m_engine)
     {
         return;
     }
 
     if (m_playing)
     {
-        m_session->Pause();
-        m_playing = false;
+        Pause();
     }
     else
     {
-        PROPVARIANT position{};
-        PropVariantInit(&position);
-        m_playing = SUCCEEDED(m_session->Start(nullptr, &position));
-        PropVariantClear(&position);
+        Play();
+    }
+}
+
+bool MediaPreviewer::StartEngine(HWND video_window)
+{
+    StopEngine();
+
+    HRESULT hr = CoCreateInstance(CLSID_MFMediaEngineClassFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&m_factory));
+    PEEK_TRACE("CoCreateInstance(MediaEngineClassFactory) hr=0x%08X", static_cast<unsigned>(hr));
+    if (FAILED(hr) || !m_factory)
+    {
+        return false;
+    }
+
+    if (!m_notify)
+    {
+        m_notify.Attach(new EngineNotify(this));
+    }
+
+    CComPtr<IMFAttributes> attributes;
+    hr = MFCreateAttributes(&attributes, 2);
+    if (FAILED(hr) || !attributes)
+    {
+        return false;
+    }
+
+    hr = attributes->SetUnknown(MF_MEDIA_ENGINE_CALLBACK, m_notify.p);
+    PEEK_TRACE("SetUnknown(callback) hr=0x%08X", static_cast<unsigned>(hr));
+
+    // The renderer needs a DXGI device manager to present the frames.
+    ID3D11Device* device = nullptr;
+    D3D_FEATURE_LEVEL level{};
+    hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, &level, nullptr);
+    PEEK_TRACE("D3D11CreateDevice hr=0x%08X", static_cast<unsigned>(hr));
+    if (SUCCEEDED(hr) && device)
+    {
+        CComPtr<IMFDXGIDeviceManager> manager;
+        UINT reset_token = 0;
+        hr = MFCreateDXGIDeviceManager(&reset_token, &manager);
+        PEEK_TRACE("MFCreateDXGIDeviceManager hr=0x%08X", static_cast<unsigned>(hr));
+        if (SUCCEEDED(hr) && manager)
+        {
+            hr = manager->ResetDevice(device, reset_token);
+            PEEK_TRACE("ResetDevice hr=0x%08X", static_cast<unsigned>(hr));
+            attributes->SetUnknown(MF_MEDIA_ENGINE_DXGI_MANAGER, manager.p);
+        }
+        device->Release();
+    }
+
+    if (video_window)
+    {
+        hr = attributes->SetUINT64(MF_MEDIA_ENGINE_PLAYBACK_HWND, reinterpret_cast<UINT64>(video_window));
+        PEEK_TRACE("SetUINT64(playback hwnd) hr=0x%08X", static_cast<unsigned>(hr));
+    }
+
+    hr = m_factory->CreateInstance(0, attributes.p, &m_engine);
+    PEEK_TRACE("MediaEngine CreateInstance hr=0x%08X engine=%p", static_cast<unsigned>(hr), static_cast<void*>(m_engine.p));
+    if (FAILED(hr) || !m_engine)
+    {
+        return false;
+    }
+
+    BSTR source = SysAllocString(m_path.c_str());
+    if (!source)
+    {
+        return false;
+    }
+
+    hr = m_engine->SetSource(source);
+    SysFreeString(source);
+    PEEK_TRACE("MediaEngine SetSource hr=0x%08X", static_cast<unsigned>(hr));
+    if (FAILED(hr))
+    {
+        return false;
+    }
+
+    hr = m_engine->Load();
+    PEEK_TRACE("MediaEngine Load hr=0x%08X", static_cast<unsigned>(hr));
+    if (FAILED(hr))
+    {
+        return false;
+    }
+
+    // Start and immediately pause when auto playback is off: the engine then shows the first
+    // frame while staying paused.
+    hr = m_engine->Play();
+    PEEK_TRACE("MediaEngine Play hr=0x%08X", static_cast<unsigned>(hr));
+    if (FAILED(hr))
+    {
+        m_failed = true;
+        return false;
+    }
+
+    if (!m_auto_play)
+    {
+        Pause();
+    }
+    else
+    {
+        m_playing = true;
+    }
+
+    DWORD video_width = 0;
+    DWORD video_height = 0;
+    m_engine->GetNativeVideoSize(&video_width, &video_height);
+    PEEK_TRACE("engine has video=%d size=%lux%lu", m_engine->HasVideo() ? 1 : 0, video_width, video_height);
+
+    return true;
+}
+
+void MediaPreviewer::StopEngine()
+{
+    if (m_engine)
+    {
+        m_engine->Shutdown();
+        m_engine.Release();
+    }
+
+    m_factory.Release();
+    m_notify.Release();
+    m_playing = false;
+}
+
+void MediaPreviewer::Play()
+{
+    if (!m_engine)
+    {
+        return;
+    }
+
+    const HRESULT hr = m_engine->Play();
+    PEEK_TRACE("MediaEngine Play hr=0x%08X", static_cast<unsigned>(hr));
+    m_playing = SUCCEEDED(hr);
+}
+
+void MediaPreviewer::Pause()
+{
+    if (!m_engine)
+    {
+        return;
+    }
+
+    const HRESULT hr = m_engine->Pause();
+    PEEK_TRACE("MediaEngine Pause hr=0x%08X", static_cast<unsigned>(hr));
+    m_playing = false;
+}
+
+void MediaPreviewer::OnEngineEvent(DWORD event, DWORD_PTR param1)
+{
+    switch (event)
+    {
+    case MF_MEDIA_ENGINE_EVENT_ERROR:
+        PEEK_TRACE("media engine error param1=0x%llX", static_cast<unsigned long long>(param1));
+        m_failed = true;
+        break;
+
+    case MF_MEDIA_ENGINE_EVENT_FIRSTFRAMEREADY:
+        m_first_frame = true;
+        break;
+
+    case MF_MEDIA_ENGINE_EVENT_ENDED:
+        // Loop the preview so it keeps playing while the user browses the folder.
+        if (m_engine)
+        {
+            m_engine->SetCurrentTime(0.0);
+            if (m_auto_play)
+            {
+                m_engine->Play();
+            }
+        }
+        break;
+
+    default:
+        break;
     }
 }
 
 void MediaPreviewer::Paint(HDC dc, const RECT& client)
 {
-    if (!m_audio_only)
+    if (m_audio_only)
     {
-        FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-        return;
+        PaintAudioCard(dc, client);
     }
-
-    PaintAudioCard(dc, client);
 }
 
 void MediaPreviewer::PaintAudioCard(HDC dc, const RECT& client)
