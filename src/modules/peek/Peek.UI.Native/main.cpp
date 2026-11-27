@@ -1,0 +1,249 @@
+#include "pch.h"
+
+#include "PeekWindow.h"
+#include "Settings/PeekSettings.h"
+
+#include <shellapi.h>
+#include <stop_token>
+#include <thread>
+
+namespace
+{
+    class NamedEventWaiter
+    {
+    public:
+        NamedEventWaiter(HWND target, const wchar_t* event_name, UINT message) :
+            m_target(target),
+            m_event(CreateEventW(nullptr, FALSE, FALSE, event_name)),
+            m_message(message)
+        {
+            if (m_event)
+            {
+                m_thread = std::jthread([this](std::stop_token token) {
+                    while (!token.stop_requested())
+                    {
+                        if (WaitForSingleObject(m_event, 200) == WAIT_OBJECT_0)
+                        {
+                            PostMessageW(m_target, m_message, 0, 0);
+                        }
+                    }
+                });
+            }
+        }
+
+        NamedEventWaiter(const NamedEventWaiter&) = delete;
+        NamedEventWaiter& operator=(const NamedEventWaiter&) = delete;
+
+        ~NamedEventWaiter()
+        {
+            if (m_thread.joinable())
+            {
+                m_thread.request_stop();
+                m_thread.join();
+            }
+
+            if (m_event)
+            {
+                CloseHandle(m_event);
+            }
+        }
+
+    private:
+        HWND m_target = nullptr;
+        HANDLE m_event = nullptr;
+        UINT m_message = 0;
+        std::jthread m_thread;
+    };
+
+    class RunnerWatcher
+    {
+    public:
+        RunnerWatcher(HWND target, DWORD process_id) :
+            m_target(target),
+            m_process(OpenProcess(SYNCHRONIZE, FALSE, process_id))
+        {
+            if (m_process)
+            {
+                m_thread = std::jthread([this](std::stop_token token) {
+                    while (!token.stop_requested())
+                    {
+                        if (WaitForSingleObject(m_process, 200) == WAIT_OBJECT_0)
+                        {
+                            PostMessageW(m_target, WM_APP_RUNNER_EXIT, 0, 0);
+                            return;
+                        }
+                    }
+                });
+            }
+        }
+
+        RunnerWatcher(const RunnerWatcher&) = delete;
+        RunnerWatcher& operator=(const RunnerWatcher&) = delete;
+
+        ~RunnerWatcher()
+        {
+            if (m_thread.joinable())
+            {
+                m_thread.request_stop();
+                m_thread.join();
+            }
+
+            if (m_process)
+            {
+                CloseHandle(m_process);
+            }
+        }
+
+        bool IsValid() const
+        {
+            return m_process != nullptr;
+        }
+
+    private:
+        HWND m_target = nullptr;
+        HANDLE m_process = nullptr;
+        std::jthread m_thread;
+    };
+
+    struct CommandLine
+    {
+        bool runner_mode = false;
+        DWORD runner_pid = 0;
+        std::vector<FileItem> items;
+    };
+
+    CommandLine ParseCommandLine()
+    {
+        CommandLine result;
+
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        if (!argv)
+        {
+            return result;
+        }
+
+        std::vector<std::wstring> arguments;
+        for (int index = 1; index < argc; ++index)
+        {
+            arguments.emplace_back(argv[index]);
+        }
+
+        LocalFree(argv);
+
+        if (arguments.size() == 2 && _wcsicmp(arguments[0].c_str(), L"--runner-pid") == 0)
+        {
+            wchar_t* end = nullptr;
+            const unsigned long pid = wcstoul(arguments[1].c_str(), &end, 10);
+            if (end && *end == L'\0' && pid != 0)
+            {
+                result.runner_mode = true;
+                result.runner_pid = static_cast<DWORD>(pid);
+                return result;
+            }
+
+            return result;
+        }
+
+        for (const auto& argument : arguments)
+        {
+            std::error_code ec;
+            const std::filesystem::path path = std::filesystem::absolute(argument, ec);
+            if (ec || !std::filesystem::exists(path, ec))
+            {
+                continue;
+            }
+
+            result.items.push_back(FileItem::FromPath(path));
+        }
+
+        return result;
+    }
+}
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
+{
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+    const HRESULT com_result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (FAILED(com_result))
+    {
+        return 1;
+    }
+
+    INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_WIN95_CLASSES | ICC_STANDARD_CLASSES };
+    InitCommonControlsEx(&controls);
+
+    _Module.Init(nullptr, instance);
+
+    const auto command_line = ParseCommandLine();
+    const bool cli_mode = !command_line.items.empty();
+    if (command_line.runner_mode == false && cli_mode == false && GetCommandLineW())
+    {
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        const bool has_arguments = argv && argc > 1;
+        if (argv)
+        {
+            LocalFree(argv);
+        }
+
+        if (has_arguments)
+        {
+            _Module.Term();
+            CoUninitialize();
+            return 2;
+        }
+    }
+
+    int result = 0;
+    {
+        PeekSettings settings = PeekSettings::Load();
+        PeekWindow window;
+        if (!window.Create(settings))
+        {
+            _Module.Term();
+            CoUninitialize();
+            return 1;
+        }
+
+        std::optional<NamedEventWaiter> show_waiter;
+        std::optional<NamedEventWaiter> terminate_waiter;
+        std::optional<RunnerWatcher> runner_watcher;
+
+        if (cli_mode)
+        {
+            window.ShowItems(command_line.items, 0, true);
+        }
+        else
+        {
+            show_waiter.emplace(window.m_hWnd, CommonSharedConstants::SHOW_PEEK_SHARED_EVENT, WM_APP_SHOW_PEEK);
+            terminate_waiter.emplace(window.m_hWnd, CommonSharedConstants::TERMINATE_PEEK_SHARED_EVENT, WM_APP_TERMINATE_PEEK);
+
+            if (command_line.runner_mode)
+            {
+                runner_watcher.emplace(window.m_hWnd, command_line.runner_pid);
+                if (!runner_watcher->IsValid())
+                {
+                    result = 2;
+                }
+            }
+        }
+
+        if (result == 0)
+        {
+            CMessageLoop loop;
+            _Module.AddMessageLoop(&loop);
+            result = loop.Run();
+            _Module.RemoveMessageLoop();
+        }
+
+        runner_watcher.reset();
+        terminate_waiter.reset();
+        show_waiter.reset();
+    }
+
+    _Module.Term();
+    CoUninitialize();
+    return result;
+}

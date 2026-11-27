@@ -4,31 +4,11 @@
     <Platform Name="x64" />
   </Configurations>
   <Folder Name="/common/">
-    <Project Path="src/common/Common.UI/Common.UI.csproj">
-      <Platform Solution="*|ARM64" Project="ARM64" />
-      <Platform Solution="*|x64" Project="x64" />
-    </Project>
     <Project Path="src/common/COMUtils/COMUtils.vcxproj" Id="7319089e-46d6-4400-bc65-e39bdf1416ee" />
     <Project Path="src/common/Display/Display.vcxproj" Id="caba8dfb-823b-4bf2-93ac-3f31984150d9" />
-    <Project Path="src/common/FilePreviewCommon/FilePreviewCommon.csproj">
-      <Platform Solution="*|ARM64" Project="ARM64" />
-      <Platform Solution="*|x64" Project="x64" />
-    </Project>
     <Project Path="src/common/GPOWrapper/GPOWrapper.vcxproj" Id="e599c30b-9dc8-4e5a-bf27-93d4ccede788" />
-    <Project Path="src/common/ManagedCommon/ManagedCommon.csproj">
-      <Platform Solution="*|ARM64" Project="ARM64" />
-      <Platform Solution="*|x64" Project="x64" />
-    </Project>
-    <Project Path="src/common/ManagedTelemetry/Telemetry/ManagedTelemetry.csproj">
-      <Platform Solution="*|ARM64" Project="ARM64" />
-      <Platform Solution="*|x64" Project="x64" />
-    </Project>
     <Project Path="src/common/SettingsAPI/SettingsAPI.vcxproj" Id="6955446d-23f7-4023-9bb3-8657f904af99" />
     <Project Path="src/common/Themes/Themes.vcxproj" Id="98537082-0fdb-40de-abd8-0dc5a4269bab" />
-    <Project Path="src/common/UITestAutomation.Next/UITestAutomation.Next.csproj">
-      <Platform Solution="*|ARM64" Project="ARM64" />
-      <Platform Solution="*|x64" Project="x64" />
-    </Project>
     <Project Path="src/common/updating/updating.vcxproj" Id="17da04df-e393-4397-9cf0-84dabe11032e" />
     <Project Path="src/common/version/version.vcxproj" Id="cc6e41ac-8174-4e8a-8d22-85dd7f4851df" />
   </Folder>
@@ -43,7 +23,6 @@
   </Folder>
   <Folder Name="/common/Telemetry/">
     <File Path="src/common/Telemetry/ProjectTelemetry.h" />
-    <File Path="src/common/Telemetry/TelemetryBase.cs" />
     <File Path="src/common/Telemetry/TraceBase.h" />
     <File Path="src/common/Telemetry/TraceLoggingDefines.h" />
     <Project Path="src/common/Telemetry/EtwTrace/EtwTrace.vcxproj" Id="8f021b46-362b-485c-bfba-ccf83e820cbd" />
@@ -86,42 +65,8 @@
     <File Path="src/modules/interface/powertoy_module_interface.h" />
   </Folder>
   <Folder Name="/modules/Peek/">
-    <Project Path="src/modules/peek/Peek.Common/Peek.Common.csproj">
-      <Platform Solution="*|ARM64" Project="ARM64" />
-      <Platform Solution="*|x64" Project="x64" />
-    </Project>
-    <Project Path="src/modules/peek/Peek.Common.UnitTests/Peek.Common.UnitTests.csproj">
-      <Platform Solution="*|ARM64" Project="ARM64" />
-      <Platform Solution="*|x64" Project="x64" />
-    </Project>
-    <Project Path="src/modules/peek/Peek.FilePreviewer/Peek.FilePreviewer.csproj">
-      <Platform Solution="*|ARM64" Project="ARM64" />
-      <Platform Solution="*|x64" Project="x64" />
-    </Project>
-    <Project Path="src/modules/peek/Peek.FilePreviewer.UnitTests/Peek.FilePreviewer.UnitTests.csproj">
-      <Platform Solution="*|ARM64" Project="ARM64" />
-      <Platform Solution="*|x64" Project="x64" />
-    </Project>
-    <Project Path="src/modules/peek/Peek.UI/Peek.UI.csproj">
-      <Platform Solution="*|ARM64" Project="ARM64" />
-      <Platform Solution="*|x64" Project="x64" />
-      <Deploy />
-    </Project>
-    <Project Path="src/modules/peek/Peek.UITests.Next/Peek.UITests.Next.csproj">
-      <Platform Solution="*|ARM64" Project="ARM64" />
-      <Platform Solution="*|x64" Project="x64" />
-    </Project>
+    <Project Path="src/modules/peek/Peek.UI.Native/Peek.UI.Native.vcxproj" Id="6f2f7f2e-3a4b-4c5d-8e9f-0a1b2c3d4e5f" />
     <Project Path="src/modules/peek/peek/peek.vcxproj" Id="a1425b53-3d61-4679-8623-e64a0d3d0a48" />
-  </Folder>
-  <Folder Name="/modules/Workspaces/WindowProperties/">
-    </Folder>
-  <Folder Name="/modules/Workspaces/workspaces-common/">
-    </Folder>
-  <Folder Name="/settings-ui/">
-    <Project Path="src/settings-ui/Settings.UI.Library/Settings.UI.Library.csproj">
-      <Platform Solution="*|ARM64" Project="ARM64" />
-      <Platform Solution="*|x64" Project="x64" />
-    </Project>
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".vsconfig" />
@@ -130,11 +75,6 @@
     <File Path="Directory.Build.targets" />
     <File Path="Directory.Packages.props" />
     <File Path="src/.editorconfig" />
-    <File Path="src/Common.Dotnet.AotCompatibility.props" />
-    <File Path="src/Common.Dotnet.CsWinRT.props" />
-    <File Path="src/Common.Dotnet.props" />
-    <File Path="src/Common.SelfContained.props" />
-    <File Path="src/Monaco.props" />
     <File Path="src/Solution.props" />
     <File Path="src/Version.props" />
   </Folder>
