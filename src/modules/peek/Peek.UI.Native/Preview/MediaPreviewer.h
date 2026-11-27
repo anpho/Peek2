@@ -1,6 +1,7 @@
 #pragma once
 
 #include "IPreviewer.h"
+#include "MediaControlBar.h"
 
 #include <atomic>
 #include <mutex>
@@ -15,7 +16,10 @@ struct IMFMediaEngineNotify;
 // that the Windows media player, Photos and the Movies & TV app use. It therefore uses the
 // system decoders - including the ones installed as media extensions (H.265/HEVC, AV1, VP9) -
 // and the system audio and video renderers.
-class MediaPreviewer : public IPreviewer
+//
+// While the pointer rests on the preview a floating control bar shows up above the video with a
+// play/pause button, the playback speed and a seek bar.
+class MediaPreviewer : public IPreviewer, public MediaControlBar::Delegate
 {
 public:
     MediaPreviewer();
@@ -34,6 +38,16 @@ public:
     void DestroyHost() override;
     void SetFocusToPreview() override;
     void OnSurfaceClick() override;
+    void OnPointerHover(bool hovered) override;
+
+    // MediaControlBar::Delegate
+    void OnTogglePlayPause() override;
+    void OnSeek(double seconds) override;
+    void OnSetPlaybackRate(double rate) override;
+    double CurrentTime() const override;
+    double Duration() const override;
+    bool IsPlaying() const override;
+    double PlaybackRate() const override;
 
     // Called by the engine notification object.
     void OnEngineEvent(DWORD event, DWORD_PTR param1);
@@ -46,17 +60,20 @@ private:
     void Play();
     void Pause();
     void PaintAudioCard(HDC dc, const RECT& client);
+    void CreateControlBar(HWND parent);
 
     std::filesystem::path m_path;
     std::wstring m_name;
     bool m_auto_play = true;
     bool m_audio_only = false;
     bool m_mf_started = false;
-    bool m_playing = false;
+    std::atomic_bool m_playing{ false };
     bool m_failed = false;
+    double m_rate = 1.0;
     SIZE m_size{ 560, 220 };
 
     std::unique_ptr<MediaHostWindow> m_host_window;
+    std::unique_ptr<MediaControlBar> m_control_bar;
     HWND m_host = nullptr;
     HWND m_parent = nullptr;
 

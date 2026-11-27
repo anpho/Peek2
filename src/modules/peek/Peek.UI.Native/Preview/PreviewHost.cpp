@@ -179,10 +179,12 @@ void PreviewHost::OnPaint(HDC)
 
 void PreviewHost::OnSize(UINT, CSize)
 {
-    if (m_host && m_previewer)
+    RECT client{};
+    GetClientRect(&client);
+
+    if (m_previewer)
     {
-        RECT client{};
-        GetClientRect(&client);
+        // The media previewer keeps its floating control bar in place as well.
         m_previewer->ResizeHost(client);
     }
 
@@ -234,4 +236,29 @@ BOOL PreviewHost::OnMouseWheel(UINT, short delta, CPoint)
 
     Invalidate(FALSE);
     return TRUE;
+}
+
+void PreviewHost::OnMouseMove(UINT, CPoint)
+{
+    if (!m_mouse_tracked)
+    {
+        TRACKMOUSEEVENT track{ sizeof(track), TME_LEAVE, m_hWnd, 0 };
+        TrackMouseEvent(&track);
+        m_mouse_tracked = true;
+    }
+
+    if (m_previewer)
+    {
+        m_previewer->OnPointerHover(true);
+    }
+}
+
+void PreviewHost::OnMouseLeave()
+{
+    m_mouse_tracked = false;
+
+    if (m_previewer)
+    {
+        m_previewer->OnPointerHover(false);
+    }
 }

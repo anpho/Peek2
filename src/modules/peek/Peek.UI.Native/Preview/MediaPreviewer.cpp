@@ -131,8 +131,13 @@ class MediaHostWindow : public CWindowImpl<MediaHostWindow>
 public:
     DECLARE_WND_CLASS_EX(L"Peek.MediaHost", CS_HREDRAW | CS_VREDRAW, BLACK_BRUSH)
 
+    void SetOwner(MediaPreviewer* owner) { m_owner = owner; }
+
     BEGIN_MSG_MAP(MediaHostWindow)
         MSG_WM_ERASEBKGND(OnEraseBackground)
+        MSG_WM_LBUTTONDOWN(OnLButtonDown)
+        MSG_WM_MOUSEMOVE(OnMouseMove)
+        MSG_WM_MOUSELEAVE(OnMouseLeave)
     END_MSG_MAP()
 
 private:
@@ -143,6 +148,43 @@ private:
         FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
         return TRUE;
     }
+
+    // Clicking the picture toggles the playback.
+    void OnLButtonDown(UINT, CPoint)
+    {
+        if (m_owner)
+        {
+            m_owner->OnSurfaceClick();
+        }
+    }
+
+    void OnMouseMove(UINT, CPoint)
+    {
+        if (!m_mouse_tracked)
+        {
+            TRACKMOUSEEVENT track{ sizeof(track), TME_LEAVE, m_hWnd, 0 };
+            TrackMouseEvent(&track);
+            m_mouse_tracked = true;
+        }
+
+        if (m_owner)
+        {
+            m_owner->OnPointerHover(true);
+        }
+    }
+
+    void OnMouseLeave()
+    {
+        m_mouse_tracked = false;
+
+        if (m_owner)
+        {
+            m_owner->OnPointerHover(false);
+        }
+    }
+
+    MediaPreviewer* m_owner = nullptr;
+    bool m_mouse_tracked = false;
 };
 
 // Receives the media engine events on the thread that created the engine.
@@ -287,34 +329,56 @@ HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
     {
         // Audio only files are shown as a card; the engine just renders the sound.
         StartEngine(nullptr);
-        return nullptr;
     }
-
-    // The media engine renders the video into this child window. The window object has to stay
-    // alive as long as the window exists, otherwise the ATL window wrapper destroys it.
-    m_host_window = std::make_unique<MediaHostWindow>();
-    RECT host_rect = bounds;
-    if (!m_host_window->Create(parent, host_rect, nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS))
+    else
     {
-        m_host_window.reset();
-        return nullptr;
-    }
-
-    m_host = m_host_window->m_hWnd;
-
-    if (!StartEngine(m_host))
-    {
-        if (m_host_window->IsWindow())
+        // The media engine renders the video into this child window. The window object has to stay
+        // alive as long as the window exists, otherwise the ATL window wrapper destroys it.
+        m_host_window = std::make_unique<MediaHostWindow>();
+        m_host_window->SetOwner(this);
+        RECT host_rect = bounds;
+        if (!m_host_window->Create(parent, host_rect, nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS))
         {
-            m_host_window->DestroyWindow();
+            m_host_window.reset();
+            return nullptr;
         }
 
-        m_host_window.reset();
-        m_host = nullptr;
-        return nullptr;
+        m_host = m_host_window->m_hWnd;
+
+        if (!StartEngine(m_host))
+        {
+            if (m_host_window->IsWindow())
+            {
+                m_host_window->DestroyWindow();
+            }
+
+            m_host_window.reset();
+            m_host = nullptr;
+            return nullptr;
+        }
     }
 
+    // The control bar floats above the preview surface.
+    CreateControlBar(parent);
+
     return m_host;
+}
+
+void MediaPreviewer::CreateControlBar(HWND parent)
+{
+    // The controls float above the picture. The media engine renders the video through
+    // DirectComposition, so they cannot live inside the preview window.
+    const HWND owner = GetAncestor(parent, GA_ROOT);
+
+    m_control_bar = std::make_unique<MediaControlBar>();
+    if (!m_control_bar->Create(owner, parent, this))
+    {
+        m_control_bar.reset();
+        return;
+    }
+
+    m_control_bar->Layout();
+    m_control_bar->Hide();
 }
 
 void MediaPreviewer::ResizeHost(const RECT& bounds)
@@ -329,11 +393,27 @@ void MediaPreviewer::ResizeHost(const RECT& bounds)
                      bounds.bottom - bounds.top,
                      SWP_NOZORDER | SWP_NOACTIVATE);
     }
+
+    if (m_control_bar)
+    {
+        // The controls are anchored to the preview area, so they follow the window.
+        m_control_bar->Layout();
+    }
 }
 
 void MediaPreviewer::DestroyHost()
 {
     StopEngine();
+
+    if (m_control_bar)
+    {
+        if (m_control_bar->IsWindow())
+        {
+            m_control_bar->DestroyWindow();
+        }
+
+        m_control_bar.reset();
+    }
 
     if (m_host_window)
     {
@@ -372,6 +452,96 @@ void MediaPreviewer::OnSurfaceClick()
     {
         Play();
     }
+}
+
+void MediaPreviewer::OnPointerHover(bool hovered)
+{
+    if (!m_control_bar)
+    {
+        return;
+    }
+
+    if (hovered)
+    {
+        m_control_bar->Show();
+    }
+    else
+    {
+        m_control_bar->ScheduleHide();
+    }
+}
+
+void MediaPreviewer::OnTogglePlayPause()
+{
+    OnSurfaceClick();
+}
+
+void MediaPreviewer::OnSeek(double seconds)
+{
+    if (!m_engine)
+    {
+        return;
+    }
+
+    const double duration = m_engine->GetDuration();
+    if (duration > 0)
+    {
+        seconds = std::clamp(seconds, 0.0, duration);
+    }
+    else if (seconds < 0)
+    {
+        return;
+    }
+
+    const HRESULT hr = m_engine->SetCurrentTime(seconds);
+    PEEK_TRACE("MediaEngine SetCurrentTime(%f) hr=0x%08X", seconds, static_cast<unsigned>(hr));
+}
+
+void MediaPreviewer::OnSetPlaybackRate(double rate)
+{
+    if (!m_engine)
+    {
+        return;
+    }
+
+    const HRESULT hr = m_engine->SetPlaybackRate(rate);
+    PEEK_TRACE("MediaEngine SetPlaybackRate(%f) hr=0x%08X", rate, static_cast<unsigned>(hr));
+    if (SUCCEEDED(hr))
+    {
+        m_rate = rate;
+    }
+}
+
+double MediaPreviewer::CurrentTime() const
+{
+    if (!m_engine)
+    {
+        return 0.0;
+    }
+
+    const double time = m_engine->GetCurrentTime();
+    return time > 0 ? time : 0.0;
+}
+
+double MediaPreviewer::Duration() const
+{
+    if (!m_engine)
+    {
+        return 0.0;
+    }
+
+    const double duration = m_engine->GetDuration();
+    return duration > 0 ? duration : 0.0;
+}
+
+bool MediaPreviewer::IsPlaying() const
+{
+    return m_playing.load(std::memory_order_relaxed);
+}
+
+double MediaPreviewer::PlaybackRate() const
+{
+    return m_rate;
 }
 
 bool MediaPreviewer::StartEngine(HWND video_window)
@@ -470,7 +640,7 @@ bool MediaPreviewer::StartEngine(HWND video_window)
     }
     else
     {
-        m_playing = true;
+        m_playing.store(true, std::memory_order_relaxed);
     }
 
     DWORD video_width = 0;
@@ -491,7 +661,7 @@ void MediaPreviewer::StopEngine()
 
     m_factory.Release();
     m_notify.Release();
-    m_playing = false;
+    m_playing.store(false, std::memory_order_relaxed);
 }
 
 void MediaPreviewer::Play()
@@ -503,7 +673,7 @@ void MediaPreviewer::Play()
 
     const HRESULT hr = m_engine->Play();
     PEEK_TRACE("MediaEngine Play hr=0x%08X", static_cast<unsigned>(hr));
-    m_playing = SUCCEEDED(hr);
+    m_playing.store(SUCCEEDED(hr), std::memory_order_relaxed);
 }
 
 void MediaPreviewer::Pause()
@@ -515,7 +685,7 @@ void MediaPreviewer::Pause()
 
     const HRESULT hr = m_engine->Pause();
     PEEK_TRACE("MediaEngine Pause hr=0x%08X", static_cast<unsigned>(hr));
-    m_playing = false;
+    m_playing.store(false, std::memory_order_relaxed);
 }
 
 void MediaPreviewer::OnEngineEvent(DWORD event, DWORD_PTR param1)

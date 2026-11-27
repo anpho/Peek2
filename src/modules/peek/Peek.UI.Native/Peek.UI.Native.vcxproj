@@ -44,6 +44,7 @@
     <ClInclude Include="Preview\IPreviewer.h" />
     <ClInclude Include="Preview\ImagePreviewer.h" />
     <ClInclude Include="Preview\InfoPreviewer.h" />
+    <ClInclude Include="Preview\MediaControlBar.h" />
     <ClInclude Include="Preview\MediaEngineApi.h" />
     <ClInclude Include="Preview\MediaPreviewer.h" />
     <ClInclude Include="Preview\PreviewHost.h" />
@@ -67,6 +68,7 @@
     <ClCompile Include="PeekWindow.cpp" />
     <ClCompile Include="Preview\ImagePreviewer.cpp" />
     <ClCompile Include="Preview\InfoPreviewer.cpp" />
+    <ClCompile Include="Preview\MediaControlBar.cpp" />
     <ClCompile Include="Preview\MediaPreviewer.cpp" />
     <ClCompile Include="Preview\PreviewHost.cpp" />
     <ClCompile Include="Preview\ShellPreviewHandlerPreviewer.cpp" />

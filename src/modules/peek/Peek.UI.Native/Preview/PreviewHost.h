@@ -24,6 +24,8 @@ public:
         MSG_WM_SIZE(OnSize)
         MSG_WM_KEYDOWN(OnKeyDown)
         MSG_WM_LBUTTONDOWN(OnLButtonDown)
+        MSG_WM_MOUSEMOVE(OnMouseMove)
+        MSG_WM_MOUSELEAVE(OnMouseLeave)
         MSG_WM_MOUSEWHEEL(OnMouseWheel)
     END_MSG_MAP()
 
@@ -32,6 +34,7 @@ private:
     std::unique_ptr<IPreviewer> m_previewer;
     HWND m_host = nullptr;
     bool m_auto_play_media = true;
+    bool m_mouse_tracked = false;
 
     int OnCreate(LPCREATESTRUCT);
     void OnDestroy();
@@ -40,6 +43,8 @@ private:
     void OnSize(UINT, CSize);
     void OnKeyDown(UINT, UINT, UINT);
     void OnLButtonDown(UINT, CPoint);
+    void OnMouseMove(UINT, CPoint);
+    void OnMouseLeave();
     BOOL OnMouseWheel(UINT, short, CPoint);
 
     void CreatePreviewer();

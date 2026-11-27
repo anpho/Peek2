@@ -25,4 +25,8 @@ public:
 
     // Fired when the preview surface is clicked (used to toggle media playback).
     virtual void OnSurfaceClick() {}
+
+    // Fired when the pointer enters or leaves the preview surface. Previewers that draw
+    // floating overlays (the media playback controls) use it to show and hide them.
+    virtual void OnPointerHover(bool /*hovered*/) {}
 };
