@@ -57,10 +57,9 @@ New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 # the metadata of the runtime libraries and the intermediate files of the compiler - is
 # left out.
 $portable = @{
-    'Peek2.exe'             = 'Peek2.exe'
-    'PowerToys.Interop.dll' = 'PowerToys.Interop.dll'
-    'svgs'                  = 'svgs'
-    'WinUI3Apps'            = 'WinUI3Apps'
+    'Peek2.exe'  = 'Peek2.exe'
+    'svgs'       = 'svgs'
+    'WinUI3Apps' = 'WinUI3Apps'
 }
 
 $stagingDirectory = Join-Path $env:TEMP ("peek2-package-" + [System.Guid]::NewGuid().ToString('N'))

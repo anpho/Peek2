@@ -259,7 +259,7 @@
 **提交**：`9893c2d` *Trim PowerToys to Peek-only module*
 
 删除其余 31 个模块及其 .NET 代码；`src/modules/` 只剩 `peek` 与 `interface`。
-`src/common/` 保留的是 native 程序真正用到的部分（interop、notifications、updating、logger 等）。
+`src/common/` 保留的是 native 程序真正用到的部分（notifications、updating、logger、共享 IPC 源码等）。
 
 ### 2.5 移除仓库里用不到的部分
 
@@ -294,6 +294,17 @@ CI 在该处因工程不存在而失败。改为只构建仓库实际持有的�
 
 `BaseApplications.wxs` 与 `generateAllFileComponents.ps1` 的描述仍提到已移除的运行时，
 改为列出实际会安装的库，避免安装器文案误导。
+
+### 2.9 删除无人使用的 Interop DLL
+
+删除上游遗留的 `PowerToys.Interop.vcxproj` 工程及其产物 `PowerToys.Interop.dll`。
+该 DLL 的 6 个 WinRT 类在 runner、Peek 模块、预览窗口与单测中均无引用，
+PE 导入表也没有任何发布二进制依赖它。
+
+`src/common/interop/` 目录不能整删：`two_way_pipe_message_ipc.*`、`pipe_caller_auth.*`、
+`async_message_queue.h`、`shared_constants.h` 与 `pch.h` 被 runner 与 Peek 直接编译或包含，
+必须保留。同步移除 `PowerToys.slnx` 的工程条目、`package-release.ps1` 的 `$portable` 项，
+并在 MSI 收获脚本中排除旧的 DLL 与 winmd，避免残留构建产物被打包。
 
 ---
 
@@ -333,6 +344,10 @@ bbc639a  feat: turn the pages of a document with the wheel      ← 1.14
 d74220b  fix: use the icon of the program in the installer      ← 2.1
 f28686f  chore: mention the libraries that are installed instead of the removed one ← 2.8
 7bcb6fa  docs: tell what the preview can show now               ← 2.6
+b270a60  fix: address review findings across preview, installer, CI and docs
+fd42c10  fix: restore upstream MSI constants used by the updater
+364375e  ci: move GitHub Actions to Node 24 compatible releases
+f578854  fix: satisfy native code analysis rules in media previewer
 ```
 
 **如果只想拿「窗口尺寸跟随内容」这一条**：取 `11916bd`。它依赖

@@ -46,7 +46,6 @@ CI 会从 `v*` tag 取版本号（去掉 `v`），用 `versionSetting.ps1 -DevEn
 x64/Release/Peek2.exe
 x64/Release/WinUI3Apps/PowerToys.Peek.UI.exe
 x64/Release/WinUI3Apps/PowerToys.Peek.dll
-x64/Release/PowerToys.Interop.dll
 ```
 
 ## 常见问题

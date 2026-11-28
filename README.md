@@ -172,7 +172,6 @@ CI 会从 `v*` tag 取版本号（去掉 `v`），用 `versionSetting.ps1 -DevEn
 x64/Release/Peek2.exe                         # 托盘图标与热键宿主
 x64/Release/WinUI3Apps/PowerToys.Peek.UI.exe  # 预览窗口（原生，无 WinAppSDK）
 x64/Release/WinUI3Apps/PowerToys.Peek.dll     # Shell 扩展（预览处理器）
-x64/Release/PowerToys.Interop.dll             # COM 接口
 ```
 
 > **提示**：如果 `cl.exe` 报 `MSB6001`，多半是环境里同时存在 `http_proxy` 与 `HTTP_PROXY`
@@ -224,25 +223,24 @@ doc/                       开发文档
 | └ C# | 703,103 | 0 |
 | └ XAML | 47,602 | 0 |
 | └ C++ | 570,136 | 88,318 |
-| 工程文件 | 400（267 个 C# + 133 个 C++） | 19（全部 C++；另有 2 个 WiX 安装器工程） |
+| 工程文件 | 400（267 个 C# + 133 个 C++） | 18（全部 C++；另有 2 个 WiX 安装器工程） |
 | 功能模块 | 32 | 1（Peek） |
 | NuGet 依赖 | 118 个包 | 9 个包 |
 | vcpkg 依赖 | libwebp、spdlog | libwebp、spdlog |
 | 源码级第三方 | 无（走 NuGet 与 vcpkg） | WTL 10.1（唯一的源码依赖） |
 | 运行时依赖 | .NET 运行时 + Windows App SDK + WebView2 | 仅系统自带组件 |
-| 发布包体积 | 约 309 MB | **2.9 MB**（安装包）/ **1.6 MB**（免安装 zip） |
+| 发布包体积 | 约 309 MB | **2.9 MB**（安装包）/ **1.5 MB**（免安装 zip） |
 
 > 文件数与源码体积不含第三方源码目录：上游把第三方库放在 NuGet 与 vcpkg 里，没有这个目录；
 > 本项目的 `3rd-party/wtl/` 是唯一的源码依赖，另有 22 个文件。
 
-Release 构建的运行时产物共 4 个二进制、约 2.4 MB：
+Release 构建的运行时产物共 3 个二进制、约 2.1 MB：
 
 | 文件 | 大小 | 说明 |
 | --- | --- | --- |
 | `Peek2.exe` | 1.11 MB | 托盘图标与热键宿主 |
 | `WinUI3Apps/PowerToys.Peek.UI.exe` | 0.51 MB | 预览窗口 |
 | `WinUI3Apps/PowerToys.Peek.dll` | 0.50 MB | Shell 扩展（预览处理器） |
-| `PowerToys.Interop.dll` | 0.31 MB | COM 接口 |
 
 去掉 .NET 与 Windows App SDK 之后，安装包比上游小了约 **99%**，并且不再需要用户机器上
 预装任何运行时。

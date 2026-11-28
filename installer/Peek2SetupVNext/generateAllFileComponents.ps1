@@ -42,7 +42,7 @@ Function Generate-FileList() {
 
     $fileWxs = Get-Content $wxsFilePath;
 
-    $fileExclusionList = @("*.pdb", "*.lastcodeanalysissucceeded", "createdump.exe", "peek2.exe")
+    $fileExclusionList = @("*.pdb", "*.lastcodeanalysissucceeded", "createdump.exe", "peek2.exe", "PowerToys.Interop.dll", "PowerToys.Interop.winmd")
 
     if ($null -ne $includeList -and $includeList.Count -gt 0) {
         $fileInclusionList = $includeList
@@ -138,8 +138,8 @@ if ($platform -ceq "arm64") {
     $platform = "ARM64"
 }
 
-# Root output (x64\<Configuration>): native support DLLs such as PowerToys.Interop.dll. The runner (Peek2.exe) is installed explicitly by Core.wxs and
-# excluded here.
+# Root output (x64\<Configuration>): native support DLLs and metadata. The runner (Peek2.exe) is installed explicitly by Core.wxs and excluded here.
+# Obsolete upstream artifacts are excluded even if a stale build output directory still contains them.
 Generate-FileList -fileDepsJson "" -fileListName BaseApplicationsFiles -wxsFilePath $PSScriptRoot\BaseApplications.wxs -depsPath "$PSScriptRoot\..\..\..\$platform\$Configuration"
 Generate-FileComponents -fileListName "BaseApplicationsFiles" -wxsFilePath $PSScriptRoot\BaseApplications.wxs
 
