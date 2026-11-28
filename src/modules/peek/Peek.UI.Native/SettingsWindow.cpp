@@ -75,6 +75,7 @@ void SettingsWindow::ApplyTexts()
     SetDlgItemTextW(IDC_PEEK_START_AT_LOGIN, i18n::Get(StringId::SettingStartAtLogin).c_str());
     SetDlgItemTextW(IDC_PEEK_VERSION_LABEL, i18n::Get(StringId::VersionLabel).c_str());
     SetDlgItemTextW(IDC_PEEK_SETTINGS_FILE_LABEL, i18n::Get(StringId::SettingsFileLabel).c_str());
+    SetDlgItemTextW(IDC_PEEK_BASED_ON, i18n::Get(StringId::BasedOnLabel).c_str());
     SetDlgItemTextW(IDC_PEEK_HOTKEY, i18n::Get(StringId::HotkeyHint).c_str());
     SetDlgItemTextW(IDOK, i18n::Get(StringId::CloseButton).c_str());
     ::SetWindowTextW(m_hWnd, i18n::Get(StringId::SettingsTitle).c_str());

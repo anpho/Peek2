@@ -30,11 +30,11 @@ namespace updating
         return arguments;
     }
 
-    // Build the full path to PowerToys.exe from the install directory.
+    // Build the full path to Peek2.exe from the install directory.
     // Used by Stage 2 to relaunch PT after a successful update.
     inline std::wstring BuildPowerToysExePath(const std::wstring& installDir)
     {
-        return (std::filesystem::path(installDir) / L"PowerToys.exe").wstring();
+        return (std::filesystem::path(installDir) / L"Peek2.exe").wstring();
     }
 
     // Determine whether Stage 2 has enough information to relaunch PT.

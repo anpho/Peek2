@@ -141,7 +141,7 @@
     <None Include="runner.base.rc" />
   </ItemGroup>
   <ItemGroup>
-    <Manifest Include="PowerToys.exe.manifest" />
+    <Manifest Include="Peek2.exe.manifest" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="Generated Files/runner.rc" />

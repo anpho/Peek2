@@ -15,15 +15,15 @@ IDI_PEEK_ICON ICON "Assets/Peek/Icon.ico"
 // title and the close button and can be used to move the dialog.
 ///////////////////////////////////////////////////////////////////////////
 
-IDD_PEEK_SETTINGS DIALOGEX 0, 0, 340, 300
+IDD_PEEK_SETTINGS DIALOGEX 0, 0, 340, 308
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP
 EXSTYLE WS_EX_APPWINDOW
-CAPTION "Peek settings"
+CAPTION "Peek2 settings"
 FONT 9, "Segoe UI", 400, 0, 0x1
 BEGIN
     LTEXT "", IDC_PEEK_HEADER, 16, 12, 260, 12
     PUSHBUTTON "×", IDC_PEEK_CLOSE_HEADER, 308, 9, 20, 16
-    LTEXT "Peek preview settings", IDC_PEEK_HEADING, 16, 36, 308, 10
+    LTEXT "Peek2 preview settings", IDC_PEEK_HEADING, 16, 36, 308, 10
     CONTROL "Always on top", IDC_PEEK_ALWAYS_ON_TOP, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 54, 308, 12
     CONTROL "Show taskbar icon", IDC_PEEK_TASKBAR_ICON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 72, 308, 12
     CONTROL "Close when the preview loses focus", IDC_PEEK_CLOSE_ON_FOCUS_LOSS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 90, 308, 12
@@ -32,10 +32,11 @@ BEGIN
     CONTROL "Start at login", IDC_PEEK_START_AT_LOGIN, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 144, 308, 12
     LTEXT "Version", IDC_PEEK_VERSION_LABEL, 16, 170, 308, 10
     LTEXT "", IDC_PEEK_VERSION, 16, 182, 308, 10
-    LTEXT "Press Space in File Explorer to preview the selected item; Space or Esc closes it. Left/Right or Alt+Left/Right moves between items, Delete sends the file to the Recycle Bin.", IDC_PEEK_HOTKEY, 16, 200, 308, 40
-    LTEXT "Settings file", IDC_PEEK_SETTINGS_FILE_LABEL, 16, 244, 308, 10
-    LTEXT "", IDC_PEEK_SETTINGS_PATH, 16, 256, 308, 10
-    DEFPUSHBUTTON "Close", IDOK, 252, 274, 72, 18
+    LTEXT "Based on PowerToys Peek", IDC_PEEK_BASED_ON, 16, 194, 308, 10
+    LTEXT "Press Space in File Explorer to preview the selected item; Space or Esc closes it. Left/Right or Alt+Left/Right moves between items, Delete sends the file to the Recycle Bin.", IDC_PEEK_HOTKEY, 16, 208, 308, 40
+    LTEXT "Settings file", IDC_PEEK_SETTINGS_FILE_LABEL, 16, 252, 308, 10
+    LTEXT "", IDC_PEEK_SETTINGS_PATH, 16, 264, 308, 10
+    DEFPUSHBUTTON "Close", IDOK, 252, 282, 72, 18
 END
 
 ///////////////////////////////////////////////////////////////////////////
@@ -47,9 +48,9 @@ END
 STRINGTABLE
 LANGUAGE 0x9, 0x1 // English (United States)
 BEGIN
-    1  "Peek"
-    2  "Peek settings"
-    3  "Peek preview settings"
+    1  "Peek2"
+    2  "Peek2 settings"
+    3  "Peek2 preview settings"
     4  "Always on top"
     5  "Show taskbar icon"
     6  "Close when the preview loses focus"
@@ -76,17 +77,18 @@ BEGIN
     27 "Don't ask me again"
     28 "The file could not be deleted."
     29 "({0}/{1})"
-    30 "Peek"
+    30 "Peek2"
     31 "Size: {0}"
     32 "Modified: {0}"
+    33 "Based on PowerToys Peek"
 END
 
 STRINGTABLE
 LANGUAGE 0x4, 0x2 // Chinese (Simplified, PRC)
 BEGIN
-    1  "Peek"
-    2  "Peek 设置"
-    3  "Peek 预览设置"
+    1  "Peek2"
+    2  "Peek2 设置"
+    3  "Peek2 预览设置"
     4  "总在最前"
     5  "显示任务栏图标"
     6  "失去焦点时关闭预览"
@@ -113,9 +115,10 @@ BEGIN
     27 "不再询问"
     28 "无法删除该文件。"
     29 "({0}/{1})"
-    30 "Peek"
+    30 "Peek2"
     31 "大小：{0}"
     32 "修改时间：{0}"
+    33 "基于 PowerToys Peek"
 END
 
 1 VERSIONINFO

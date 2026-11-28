@@ -17,7 +17,8 @@
 #define IDC_PEEK_HEADING 1012
 #define IDC_PEEK_VERSION_LABEL 1013
 #define IDC_PEEK_SETTINGS_FILE_LABEL 1014
+#define IDC_PEEK_BASED_ON 1015
 
-#define FILE_DESCRIPTION "PowerToys Peek"
+#define FILE_DESCRIPTION "Peek2"
 #define INTERNAL_NAME "PowerToys.Peek.UI"
 #define ORIGINAL_FILENAME "PowerToys.Peek.UI.exe"

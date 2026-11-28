@@ -1,13 +1,13 @@
-# Peek — 文件预览工具
+# Peek2 — 文件预览工具
 
-> 本仓库是 [Microsoft PowerToys](https://github.com/microsoft/PowerToys) 的 **Peek 专用分支**：
+> 本项目基于 [Microsoft PowerToys](https://github.com/microsoft/PowerToys) 的 **Peek**：
 > 只保留文件预览功能，并把界面部分完全重写为原生 **C++20 / WTL** 程序，不再依赖 .NET
 > Framework、Windows App SDK 或 WinUI。
 
 在资源管理器中选中文件，按一下空格键即可预览它；再按空格键或 `Esc` 关闭预览。
 
 <p align="center">
-  <img src="src/modules/peek/Peek.UI.Native/Assets/Peek/Icon.ico" alt="Peek" width="96" height="96">
+  <img src="src/modules/peek/Peek.UI.Native/Assets/Peek/Icon.ico" alt="Peek2" width="96" height="96">
 </p>
 
 ## 目录
@@ -134,7 +134,7 @@ $env:PEEK_LANG = "zh-CN"
 产物位于 `x64\<Configuration>\`：
 
 ```
-x64/Release/PowerToys.exe                     # 托盘图标与热键宿主
+x64/Release/Peek2.exe                         # 托盘图标与热键宿主
 x64/Release/WinUI3Apps/PowerToys.Peek.UI.exe  # 预览窗口（原生，无 WinAppSDK）
 x64/Release/WinUI3Apps/PowerToys.Peek.dll     # Shell 扩展（预览处理器）
 ```

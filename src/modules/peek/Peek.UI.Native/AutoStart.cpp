@@ -4,7 +4,7 @@
 namespace
 {
     constexpr wchar_t kRunKeyPath[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-    constexpr wchar_t kRunnerName[] = L"PowerToys.exe";
+    constexpr wchar_t kRunnerName[] = L"Peek2.exe";
 
     // Extracts the path of a command line like "\"C:\Program Files\Peek\Peek.exe\" --settings".
     std::wstring CommandPath(const std::wstring& command)

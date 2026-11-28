@@ -26,7 +26,7 @@
 产物：
 
 ```
-x64/<Configuration>/PowerToys.exe
+x64/<Configuration>/Peek2.exe
 x64/<Configuration>/WinUI3Apps/PowerToys.Peek.UI.exe
 x64/<Configuration>/WinUI3Apps/PowerToys.Peek.dll
 ```

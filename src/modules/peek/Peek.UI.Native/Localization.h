@@ -42,6 +42,7 @@ enum class StringId : int
     ErrorTitle = 30,
     SizeFormat = 31,
     ModifiedFormat = 32,
+    BasedOnLabel = 33,
 };
 
 namespace i18n

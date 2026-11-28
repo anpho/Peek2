@@ -5,9 +5,9 @@
 //////////////////////////////
 // Non-localizable
 
-#define FILE_DESCRIPTION "PowerToys.Runner"
-#define INTERNAL_NAME "PowerToys"
-#define ORIGINAL_FILENAME "PowerToys.exe"
+#define FILE_DESCRIPTION "Peek2.Runner"
+#define INTERNAL_NAME "Peek2"
+#define ORIGINAL_FILENAME "Peek2.exe"
 
 // Non-localizable
 //////////////////////////////

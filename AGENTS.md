@@ -1,11 +1,11 @@
 ---
-description: '面向 AI 助手的贡献指南：Peek 专用分支，只保留文件预览功能'
+description: '面向 AI 助手的贡献指南：Peek2，基于 PowerToys Peek，只保留文件预览功能'
 applyTo: '**'
 ---
 
-# Peek — AI 贡献指南
+# Peek2 — AI 贡献指南
 
-> 本仓库是 Microsoft PowerToys 的 **Peek 专用分支**。界面部分已重写为原生
+> 本项目基于 Microsoft PowerToys 的 **Peek**，只保留文件预览功能。界面部分已重写为原生
 > C++20 / WTL 程序，不依赖 .NET Framework、Windows App SDK 或 WinUI。
 
 ## 仓库结构
