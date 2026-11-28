@@ -20,7 +20,7 @@ applyTo: '**'
 | 构建脚本 | `tools/build/` | `build.ps1` / `build-essentials.cmd` |
 | 第三方 | `3rd-party/wtl/` | WTL 10.1 |
 
-文档见 [README.md](README.md) 与 [doc/](doc/)。
+文档见 [README.md](../README.md) 与本目录下的其他文档。
 
 ## 构建
 
@@ -46,7 +46,7 @@ applyTo: '**'
    `CWindow` 的成员会遮蔽同名全局函数，需要时加 `::` 前缀。
 5. **资源及时释放**：WIC 解码器、媒体会话、文件流在用完后立刻释放，
    切换文件时销毁旧的预览器。
-6. **不要新增第三方依赖**；确有必要时同步更新 `NOTICE.md`。
+6. **不要新增第三方依赖**；确有必要时同步更新 `LICENSE` 与第三方许可文件。
 
 ## 预览器
 

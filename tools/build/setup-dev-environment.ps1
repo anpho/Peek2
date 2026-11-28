@@ -1,14 +1,12 @@
-<#
+﻿<#
 .SYNOPSIS
-Sets up the development environment for building PowerToys.
+Sets up the development environment for building Peek2.
 
 .DESCRIPTION
-This script automates the setup of prerequisites needed to build PowerToys locally:
+This script automates the setup of prerequisites needed to build Peek2 locally:
 - Enables Windows long path support (requires elevation)
 - Enables Windows Developer Mode (requires elevation)
 - Installs required Visual Studio workloads from .vsconfig
-- Initializes git submodules
-- Installs Node.js LTS if missing (used to build the Monaco editor bundle)
 
 Run this script once after cloning the repository to prepare your development environment.
 
@@ -20,12 +18,6 @@ Skip enabling Windows Developer Mode.
 
 .PARAMETER SkipVSComponents
 Skip installing Visual Studio components from .vsconfig.
-
-.PARAMETER SkipSubmodules
-Skip initializing git submodules.
-
-.PARAMETER SkipNode
-Skip checking for Node.js.
 
 .PARAMETER VSInstallPath
 Path to Visual Studio installation. Default: auto-detected.
@@ -55,8 +47,6 @@ param (
     [switch]$SkipLongPaths,
     [switch]$SkipDevMode,
     [switch]$SkipVSComponents,
-    [switch]$SkipSubmodules,
-    [switch]$SkipNode,
     [string]$VSInstallPath = '',
     [switch]$Help
 )
@@ -171,7 +161,7 @@ Write-Host ""
 
 # Step 3: Install Visual Studio Components
 if (-not $SkipVSComponents) {
-    Write-Host "[3/5] Checking Visual Studio components"
+    Write-Host "[3/3] Checking Visual Studio components"
 
     $vsConfigPath = Join-Path $repoRoot ".vsconfig"
     if (-not (Test-Path $vsConfigPath)) {
@@ -271,84 +261,11 @@ if (-not $SkipVSComponents) {
     }
 }
 else {
-    Write-Host "[3/5] Skipping VS component check" -ForegroundColor DarkGray
+    Write-Host "[3/3] Skipping VS component check" -ForegroundColor DarkGray
 }
 
 Write-Host ""
 
-# Step 4: Initialize Git Submodules
-if (-not $SkipSubmodules) {
-    Write-Host "[4/5] Initializing git submodules"
-
-    Push-Location $repoRoot
-    try {
-        $submoduleStatus = git submodule status 2>&1
-        $uninitializedCount = ($submoduleStatus | Where-Object { $_ -match '^\-' }).Count
-
-        if ($uninitializedCount -eq 0 -and $submoduleStatus) {
-            Write-Host "  Submodules already initialized" -ForegroundColor Green
-        }
-        else {
-            Write-Host "  Running: git submodule update --init --recursive" -ForegroundColor DarkGray
-            git submodule update --init --recursive
-            if ($LASTEXITCODE -eq 0) {
-                Write-Host "  Submodules initialized" -ForegroundColor Green
-            }
-            else {
-                Write-Warning "  Submodule initialization may have encountered issues (exit code: $LASTEXITCODE)"
-            }
-        }
-    }
-    catch {
-        Write-Warning "  Failed to initialize submodules: $_"
-    }
-    finally {
-        Pop-Location
-    }
-}
-else {
-    Write-Host "[4/5] Skipping submodule initialization" -ForegroundColor DarkGray
-}
-
-Write-Host ""
-
-# Step 5: Node.js (src\Monaco.props builds the Monaco editor bundle with npm during the build)
-if (-not $SkipNode) {
-    Write-Host "[5/5] Checking Node.js"
-
-    $nodeMajor = 0
-    try {
-        $nodeVersion = & node --version 2>$null
-        if ($nodeVersion -match '^v(\d+)\.') {
-            $nodeMajor = [int]$Matches[1]
-        }
-    }
-    catch {
-        $nodeVersion = $null
-    }
-
-    if ($nodeMajor -ge 20) {
-        Write-Host "  Node.js $nodeVersion found" -ForegroundColor Green
-    }
-    elseif (Get-Command winget -ErrorAction SilentlyContinue) {
-        Write-Host "  Running: winget install --id OpenJS.NodeJS.LTS --exact --source winget" -ForegroundColor DarkGray
-        winget install --id OpenJS.NodeJS.LTS --exact --source winget --accept-package-agreements --accept-source-agreements
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host "  Node.js LTS installed. Open a new terminal so it is on PATH." -ForegroundColor Green
-        }
-        else {
-            Write-Warning "  Node.js installation may have encountered issues (exit code: $LASTEXITCODE)"
-        }
-    }
-    else {
-        Write-Warning "  Node.js 20 or later is required. Install the LTS release from https://nodejs.org"
-    }
-}
-else {
-    Write-Host "[5/5] Skipping Node.js check" -ForegroundColor DarkGray
-}
-
-Write-Host ""
 Write-Host "Setup complete" -ForegroundColor Green
 Write-Host ""
 Write-Host "Next steps:"
