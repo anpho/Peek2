@@ -157,7 +157,7 @@ bool ShellPreviewHandlerPreviewer::Load(const FileItem& item)
 
 SIZE ShellPreviewHandlerPreviewer::PreferredSize() const
 {
-    return { 880, 620 };
+    return { 1120, 760 };
 }
 
 bool ShellPreviewHandlerPreviewer::CreateHandler(const FileItem& item)

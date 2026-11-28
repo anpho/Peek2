@@ -4,8 +4,8 @@
 
 // The smallest client area a preview may have. Content that is smaller is enlarged to
 // it, so that the preview window stays usable.
-constexpr int kMinPreviewWidth = 480;
-constexpr int kMinPreviewHeight = 320;
+constexpr int kMinPreviewWidth = 720;
+constexpr int kMinPreviewHeight = 480;
 
 class IPreviewer
 {

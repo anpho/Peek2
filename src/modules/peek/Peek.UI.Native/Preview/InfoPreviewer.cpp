@@ -21,6 +21,26 @@ namespace
         return buffer;
     }
 
+    // Creates a font of the interface. The height is given at 96dpi and is turned into
+    // the resolution of the screen the preview is shown on.
+    HFONT CreateUiFont(UINT dpi, int height, int weight, const wchar_t* face)
+    {
+        return CreateFontW(-MulDiv(height, static_cast<int>(dpi), 96),
+                           0,
+                           0,
+                           0,
+                           weight,
+                           FALSE,
+                           FALSE,
+                           FALSE,
+                           DEFAULT_CHARSET,
+                           OUT_DEFAULT_PRECIS,
+                           CLIP_DEFAULT_PRECIS,
+                           CLEARTYPE_QUALITY,
+                           DEFAULT_PITCH | FF_DONTCARE,
+                           face);
+    }
+
     std::wstring FormatFileTime(const FILETIME& file_time)
     {
         FILETIME local{};
@@ -90,58 +110,88 @@ bool InfoPreviewer::Load(const FileItem& item)
 
 SIZE InfoPreviewer::PreferredSize() const
 {
-    return { 680, 420 };
+    return { 960, 600 };
 }
 
 void InfoPreviewer::Paint(HDC dc, const RECT& client)
 {
     FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
 
-    const int padding = 32;
+    // The preview is drawn into a memory device that carries no font of its own. Without
+    // one the text would be drawn with the bitmap font of the system, so the fonts of the
+    // interface are created here.
+    const UINT dpi = m_dpi == 0 ? 96 : m_dpi;
+    const int scale = static_cast<int>(dpi) / 96;
+
+    HFONT title_font = CreateUiFont(dpi, 20, FW_SEMIBOLD, L"Segoe UI");
+    HFONT body_font = CreateUiFont(dpi, 14, FW_NORMAL, L"Segoe UI");
+    const HGDIOBJ old_font = SelectObject(dc, title_font);
+
+    const int padding = 32 * scale;
+    const int icon_size = 64 * scale;
     int text_left = client.left + padding;
 
     if (m_icon)
     {
-        DrawIconEx(dc, text_left, client.top + padding, m_icon, 64, 64, 0, nullptr, DI_NORMAL);
-        text_left += 64 + 20;
+        DrawIconEx(dc, text_left, client.top + padding, m_icon, icon_size, icon_size, 0, nullptr, DI_NORMAL);
+        text_left += icon_size + 20 * scale;
     }
 
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(32, 32, 32));
 
-    RECT title{ text_left, client.top + padding, client.right - padding, client.top + padding + 40 };
+    RECT title{ text_left, client.top + padding, client.right - padding, client.top + padding + 28 * scale };
     DrawTextW(dc, m_item.name.c_str(), -1, &title, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
 
+    SelectObject(dc, body_font);
+
     SetTextColor(dc, RGB(90, 90, 90));
-    RECT message{ text_left, client.top + padding + 44, client.right - padding, client.top + padding + 80 };
+    RECT message{ text_left,
+                  client.top + padding + 34 * scale,
+                  client.right - padding,
+                  client.top + padding + 58 * scale };
     DrawTextW(dc,
               i18n::Get(m_message).c_str(),
               -1,
               &message,
               DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
 
-    int line = client.top + padding + 96;
+    int line = client.top + padding + 72 * scale;
     if (!m_size_text.empty())
     {
         const std::wstring text = i18n::Format(StringId::SizeFormat, m_size_text);
-        RECT line_rect{ text_left, line, client.right - padding, line + 24 };
+        RECT line_rect{ text_left, line, client.right - padding, line + 22 * scale };
         DrawTextW(dc, text.c_str(), -1, &line_rect, DT_LEFT | DT_TOP | DT_SINGLELINE);
-        line += 28;
+        line += 26 * scale;
     }
 
     if (!m_modified_text.empty())
     {
         const std::wstring text = i18n::Format(StringId::ModifiedFormat, m_modified_text);
-        RECT line_rect{ text_left, line, client.right - padding, line + 24 };
+        RECT line_rect{ text_left, line, client.right - padding, line + 22 * scale };
         DrawTextW(dc, text.c_str(), -1, &line_rect, DT_LEFT | DT_TOP | DT_SINGLELINE);
-        line += 28;
+        line += 26 * scale;
     }
 
     if (!m_item.path.empty())
     {
         SetTextColor(dc, RGB(120, 120, 120));
-        RECT path_rect{ client.left + padding, client.bottom - padding - 44, client.right - padding, client.bottom - padding };
+        RECT path_rect{ client.left + padding,
+                        client.bottom - padding - 40 * scale,
+                        client.right - padding,
+                        client.bottom - padding };
         DrawTextW(dc, m_item.path.c_str(), -1, &path_rect, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS);
+    }
+
+    SelectObject(dc, old_font);
+    if (title_font)
+    {
+        DeleteObject(title_font);
+    }
+
+    if (body_font)
+    {
+        DeleteObject(body_font);
     }
 }
 
