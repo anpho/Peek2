@@ -7,7 +7,6 @@
 #include "SettingsWindow.h"
 #include "Trace.h"
 
-#include <common/utils/gpo.h>
 
 #include <roapi.h>
 
@@ -197,12 +196,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     // The language of the user interface has to be set before the first window is created,
     // otherwise the system loads the strings of the wrong language.
     i18n::ApplyLanguage();
-
-    // Respect the "ConfigureEnabledUtilityPeek" group policy before touching COM or UI.
-    if (powertoys_gpo::getConfiguredPeekEnabledValue() == powertoys_gpo::gpo_rule_configured_disabled)
-    {
-        return 0;
-    }
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 

@@ -51,7 +51,6 @@
 #include <common/utils/window.h>
 #include <common/version/version.h>
 #include <common/utils/string_utils.h>
-#include <common/utils/gpo.h>
 
 // disabling warning 4458 - declaration of 'identifier' hides class member
 // to avoid warnings from GDI files - can't add winRT directory to external code
@@ -619,21 +618,12 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
         const bool run_elevated_setting = general_settings.GetNamedBoolean(L"run_elevated", false);
         const bool with_restartedElevated_arg = cmdLine.find("--restartedElevated") != std::string::npos;
 
-        // Update scoobe behavior based on setting and gpo
-        bool scoobeSettingDisabled = general_settings.GetNamedBoolean(L"show_whats_new_after_updates", true) == false;
-        bool scoobeDisabledByGpo = powertoys_gpo::getDisableShowWhatsNewAfterUpdatesValue() == powertoys_gpo::gpo_rule_configured_enabled;
-        if (openScoobe && (scoobeSettingDisabled || scoobeDisabledByGpo))
+        // Scoobe shows what is new after an update, unless the user turned it off.
+        const bool scoobeDisabled = general_settings.GetNamedBoolean(L"show_whats_new_after_updates", true) == false;
+        if (openScoobe && scoobeDisabled)
         {
-            // Scoobe should show after an update, but is disabled by policy or setting
-            Logger::info(L"Scoobe: Showing scoobe after updates is disabled by setting or by GPO.");
+            Logger::info(L"Scoobe: Showing scoobe after updates is disabled by the setting.");
             openScoobe = false;
-        }
-
-        bool dataDiagnosticsDisabledByGpo = powertoys_gpo::getAllowDataDiagnosticsValue() == powertoys_gpo::gpo_rule_configured_disabled;
-        if (dataDiagnosticsDisabledByGpo)
-        {
-            Logger::info(L"Data diagnostics: Data diagnostics is disabled by GPO.");
-            PTSettingsHelper::save_data_diagnostics(false);
         }
 
         if (elevated && with_dont_elevate_arg && !run_elevated_setting)

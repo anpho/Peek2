@@ -2,7 +2,6 @@ LIBRARY "Peek2SetupCustomActionsVNext"
 
 EXPORTS
 	LaunchPowerToysCA
-	CheckGPOCA
 	ApplyModulesRegistryChangeSetsCA
 	DetectPrevInstallPathCA
 	RemoveScheduledTasksCA
