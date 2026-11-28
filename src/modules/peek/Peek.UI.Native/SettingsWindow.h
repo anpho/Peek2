@@ -1,10 +1,10 @@
-#pragma once
+﻿#pragma once
 
 #include "Settings/PeekSettings.h"
 #include "resource.h"
 
 // The settings of the preview. It replaces the removed WinUI settings application and edits
-// %LOCALAPPDATA%\Microsoft\PowerToys\Peek\settings.json.
+// %LOCALAPPDATA%\anpho\Peek2\settings.json.
 //
 // The dialog has no title bar: its header carries the title and the close button and moves
 // the dialog around.

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <Windows.h>
 #include <optional>
@@ -17,7 +17,7 @@ namespace powertoys_gpo
     };
 
     // Registry path where gpo policy values are stored.
-    const std::wstring POLICIES_PATH = L"SOFTWARE\\Policies\\PowerToys";
+    const std::wstring POLICIES_PATH = L"SOFTWARE\\Policies\\anpho\\Peek2";
     const std::wstring POWER_LAUNCHER_INDIVIDUAL_PLUGIN_ENABLED_LIST_PATH = POLICIES_PATH + L"\\PowerLauncherIndividualPluginEnabledList";
 
     // Registry scope where gpo policy values are stored.

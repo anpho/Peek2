@@ -7,7 +7,7 @@
          placeholder so the Product.wxs ComponentGroupRef remains valid. -->
     <ComponentGroup Id="ToolComponentGroup">
       <Component Id="RemoveToolsFolder" Guid="0402A3E8-1B4F-4762-9CCF-2267BCF8B6EE" Directory="ToolsFolder">
-        <RegistryKey Root="$(var.RegistryScope)" Key="Software\Classes\powertoys\components">
+        <RegistryKey Root="$(var.RegistryScope)" Key="Software\Classes\peek2\components">
           <RegistryValue Type="string" Name="RemoveToolsFolder" Value="" KeyPath="yes" />
         </RegistryKey>
         <RemoveFolder Id="RemoveFolderToolsFolder" Directory="ToolsFolder" On="uninstall" />

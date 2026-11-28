@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <Windows.h>
 
@@ -59,7 +59,7 @@ namespace registry
 
     namespace install_scope
     {
-        const wchar_t INSTALL_SCOPE_REG_KEY[] = L"Software\\Classes\\powertoys\\";
+        const wchar_t INSTALL_SCOPE_REG_KEY[] = L"Software\\Classes\\peek2\\";
         const wchar_t UNINSTALL_REG_KEY[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
         
         // Bundle UpgradeCode from PowerToys.wxs (with braces as stored in registry)

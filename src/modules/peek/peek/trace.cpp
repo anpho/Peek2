@@ -1,13 +1,13 @@
-#include "pch.h"
+﻿#include "pch.h"
 #include "trace.h"
 
 #include <common/Telemetry/TraceBase.h>
 
 TRACELOGGING_DEFINE_PROVIDER(
     g_hProvider,
-    "Microsoft.PowerToys",
-    // {38e8889b-9731-53f5-e901-e8a7c1753074}
-    (0x38e8889b, 0x9731, 0x53f5, 0xe9, 0x01, 0xe8, 0xa7, 0xc1, 0x75, 0x30, 0x74),
+    "anpho.Peek2",
+    // {EAE10ED3-5349-40D0-A76F-A87440E4F2D1}
+    (0xeae10ed3, 0x5349, 0x40d0, 0xa7, 0x6f, 0xa8, 0x74, 0x40, 0xe4, 0xf2, 0xd1),
     TraceLoggingOptionProjectTelemetry());
 
 // Log if the user has Peek enabled or disabled

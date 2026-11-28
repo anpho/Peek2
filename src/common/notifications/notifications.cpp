@@ -1,4 +1,4 @@
-#include "pch.h"
+﻿#include "pch.h"
 
 #include "notifications.h"
 #include "utils/com_object_factory.h"
@@ -50,7 +50,7 @@ namespace // Strings in this namespace should not be localized
     constexpr std::wstring_view TASK_ENTRYPOINT = L"BackgroundActivator.BackgroundHandler";
     constexpr std::wstring_view PACKAGED_APPLICATION_ID = L"PowerToys";
 
-    std::wstring APPLICATION_ID = L"Microsoft.PowerToysWin32";
+    std::wstring APPLICATION_ID = L"anpho.Peek2";
     constexpr std::wstring_view DEFAULT_TOAST_GROUP = L"PowerToysToastTag";
 }
 

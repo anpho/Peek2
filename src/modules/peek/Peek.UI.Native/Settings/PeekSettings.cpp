@@ -1,4 +1,4 @@
-#include "pch.h"
+﻿#include "pch.h"
 #include "PeekSettings.h"
 #include "JsonValue.h"
 
@@ -144,7 +144,7 @@ std::wstring PeekSettings::FilePath()
     std::wstring path{ local_app_data };
     CoTaskMemFree(local_app_data);
 
-    path += L"\\Microsoft\\PowerToys\\Peek";
+    path += L"\\anpho\\Peek2";
 
     std::error_code ec;
     std::filesystem::create_directories(path, ec);

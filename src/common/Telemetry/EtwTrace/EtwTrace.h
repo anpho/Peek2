@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) Microsoft Corporation.  All rights reserved.
 //
 
@@ -17,7 +17,7 @@ namespace Shared
         class ETWTrace
         {
         public:
-            static inline const wchar_t* PowerToysProviderGUID = L"{38e8889b-9731-53f5-e901-e8a7c1753074}";
+            static inline const wchar_t* Peek2ProviderGUID = L"{EAE10ED3-5349-40D0-A76F-A87440E4F2D1}";
 
             ETWTrace();
             ETWTrace(const std::wstring& etlFileNameOverride);

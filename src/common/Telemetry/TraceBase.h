@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "ProjectTelemetry.h"
 
@@ -11,7 +11,7 @@
 namespace telemetry
 {
 
-constexpr inline const wchar_t* DataDiagnosticsRegKey = L"Software\\Classes\\PowerToys";
+constexpr inline const wchar_t* DataDiagnosticsRegKey = L"Software\\anpho\\Peek2";
 constexpr inline const wchar_t* DataDiagnosticsRegValueName = L"AllowDataDiagnostics";
 
 class TraceBase

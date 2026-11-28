@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) Microsoft Corporation.  All rights reserved.
 //
 
@@ -16,7 +16,7 @@ namespace fs = std::filesystem;
 
 namespace
 {
-    constexpr inline const wchar_t* DataDiagnosticsRegKey = L"Software\\Classes\\PowerToys";
+    constexpr inline const wchar_t* DataDiagnosticsRegKey = L"Software\\anpho\\Peek2";
     constexpr inline const wchar_t* DataDiagnosticsRegValueName = L"AllowDataDiagnostics";
     constexpr inline const wchar_t* ViewDataDiagnosticsRegValueName = L"DataDiagnosticsViewEnabled";
 
@@ -27,7 +27,7 @@ namespace
         std::wstring result{ local_app_path };
         CoTaskMemFree(local_app_path);
 
-        result += L"\\Microsoft\\PowerToys";
+        result += L"\\anpho\\Peek2";
         std::filesystem::path save_path(result);
         if (!std::filesystem::exists(save_path))
         {
@@ -109,7 +109,7 @@ namespace Shared
         ETWTrace::ETWTrace()
         {
             GUID id;
-            if (SUCCEEDED(CLSIDFromString(PowerToysProviderGUID, &id)))
+            if (SUCCEEDED(CLSIDFromString(Peek2ProviderGUID, &id)))
             {
                 m_providerGUID = id;
             }

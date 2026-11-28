@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <string>
 #include <optional>
@@ -12,7 +12,7 @@ namespace updating
     // chains to a trusted root AND that the signer is "Microsoft Corporation".
     //
     // The downloaded installer lives in a user-writable directory
-    // (%LOCALAPPDATA%\Microsoft\PowerToys\Updates), but it is executed elevated. This check
+    // (%LOCALAPPDATA%\anpho\Peek2\Updates), but it is executed elevated. This check
     // must therefore be performed in the elevated context immediately before launching the
     // installer to prevent a local attacker from swapping in a malicious installer (TOCTOU)
     // and gaining elevation.

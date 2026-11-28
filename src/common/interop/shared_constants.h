@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <cstdint>
 
@@ -10,7 +10,7 @@ namespace CommonSharedConstants
     // Fake key code to represent VK_WIN.
     inline const DWORD VK_WIN_BOTH = 0x104;
 
-    const wchar_t APPDATA_PATH[] = L"Microsoft\\PowerToys";
+    const wchar_t APPDATA_PATH[] = L"anpho\\Peek2";
 
     // Path to the event used by runner to terminate Settings app
     const wchar_t TERMINATE_SETTINGS_SHARED_EVENT[] = L"Local\\PowerToysRunnerTerminateSettingsEvent-c34cb661-2e69-4613-a1f8-4e39c25d7ef6";

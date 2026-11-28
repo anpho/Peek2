@@ -1,4 +1,4 @@
-// Shared runtime shell extension registration utility for PowerToys modules.
+﻿// Shared runtime shell extension registration utility for PowerToys modules.
 // Provides a generic EnsureRegistered function so individual modules only need
 // to supply a specification (CLSID, sentinel, handler key paths, etc.).
 
@@ -17,7 +17,7 @@ namespace runtime_shell_ext
     {
         // Mandatory
         std::wstring clsid;                 // e.g. {GUID}
-        std::wstring sentinelKey;           // e.g. Software\\Microsoft\\PowerToys\\ModuleName
+        std::wstring sentinelKey;           // e.g. Software\\anpho\\Peek2\\ModuleName
         std::wstring sentinelValue;         // e.g. ContextMenuRegistered
         std::vector<std::wstring> dllFileCandidates; // relative filenames (pick first existing)
         std::vector<std::wstring> contextMenuHandlerKeyPaths; // full HKCU relative paths where default value = CLSID

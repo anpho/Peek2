@@ -1,4 +1,4 @@
-#include "pch.h"
+﻿#include "pch.h"
 
 #include "Generated Files/resource.h"
 
@@ -83,11 +83,11 @@ void ShowNewVersionAvailable(const new_version_download_info& info)
                                 GET_RESOURCE_STRING(IDS_TOAST_TITLE),
                                 {},
                                 { link_button{ GET_RESOURCE_STRING(IDS_GITHUB_NEW_VERSION_UPDATE_NOW),
-                                               L"powertoys://update_now/" },
+                                               L"peek2://update_now/" },
                                   link_button{ GET_RESOURCE_STRING(IDS_GITHUB_NEW_VERSION_MORE_INFO),
-                                               L"powertoys://open_overview/" } },
+                                               L"peek2://open_overview/" } },
                                 std::move(toast_params),
-                                L"powertoys://open_overview/");
+                                L"peek2://open_overview/");
 }
 
 void ShowOpenSettingsForUpdate(const new_version_download_info& info)
@@ -98,7 +98,7 @@ void ShowOpenSettingsForUpdate(const new_version_download_info& info)
 
     std::vector<action_t> actions = {
         link_button{ GET_RESOURCE_STRING(IDS_GITHUB_NEW_VERSION_MORE_INFO),
-                     L"powertoys://open_overview/" },
+                     L"peek2://open_overview/" },
     };
     auto contents = UpdateAvailableMessage(info);
     contents += L'\n';
@@ -108,7 +108,7 @@ void ShowOpenSettingsForUpdate(const new_version_download_info& info)
                                 {},
                                 std::move(actions),
                                 std::move(toast_params),
-                                L"powertoys://open_overview/");
+                                L"peek2://open_overview/");
 }
 
 SHELLEXECUTEINFOW LaunchPowerToysUpdate(const wchar_t* cmdline)

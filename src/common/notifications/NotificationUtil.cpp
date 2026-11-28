@@ -1,4 +1,4 @@
-#include "pch.h"
+﻿#include "pch.h"
 #include "NotificationUtil.h"
 
 #include <common/notifications/notifications.h>
@@ -10,7 +10,7 @@
 namespace NonLocalizable
 {
     const wchar_t RunAsAdminInfoPage[] = L"https://aka.ms/powertoysDetectedElevatedHelp";
-    const wchar_t ToastNotificationButtonUrl[] = L"powertoys://cant_drag_elevated_disable/";
+    const wchar_t ToastNotificationButtonUrl[] = L"peek2://cant_drag_elevated_disable/";
 }
 
 namespace notifications

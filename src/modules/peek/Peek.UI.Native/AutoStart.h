@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <string>
 
@@ -9,7 +9,7 @@
 namespace autostart
 {
     // The name of the registry value under HKEY_CURRENT_USER\...\Run.
-    inline constexpr wchar_t kValueName[] = L"PowerToys.Peek";
+    inline constexpr wchar_t kValueName[] = L"anpho.Peek2";
 
     // The executable that is started when the user logs on.
     //

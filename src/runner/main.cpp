@@ -1,4 +1,4 @@
-#include "pch.h"
+﻿#include "pch.h"
 #include <ShellScalingApi.h>
 #include <lmcons.h>
 #include <filesystem>
@@ -63,11 +63,11 @@
 
 namespace
 {
-    const wchar_t PT_URI_PROTOCOL_SCHEME[] = L"powertoys://";
+    const wchar_t PT_URI_PROTOCOL_SCHEME[] = L"peek2://";
     const wchar_t POWER_TOYS_MODULE_LOAD_FAIL[] = L"Failed to load "; // Module name will be appended on this message and it is not localized.
 
     // "Local Settings" is the non-roaming part of HKCU, so the marker stays with the machine whose registrations were removed.
-    const wchar_t VIDEO_CONFERENCE_CLEANUP_MARKER_KEY[] = L"Software\\Classes\\Local Settings\\Software\\Microsoft\\PowerToys";
+    const wchar_t VIDEO_CONFERENCE_CLEANUP_MARKER_KEY[] = L"Software\\Classes\\Local Settings\\Software\\anpho\\Peek2";
     const wchar_t VIDEO_CONFERENCE_CLEANUP_DONE_VALUE[] = L"VideoConferenceMuteCleanupDone";
 
     bool is_video_conference_cleanup_done()
