@@ -78,7 +78,7 @@ try {
 
     # The symbols and the files of the compiler are not needed to run the program.
     $unneeded = Get-ChildItem -Path $stagingDirectory -Recurse -File |
-        Where-Object { $_.Extension -in '.pdb', '.lastcodeanalysissucceeded', '.winmd' }
+        Where-Object { $_.Extension -in '.pdb', '.lastcodeanalysissucceeded', '.winmd', '.exp', '.lib' }
     foreach ($file in $unneeded) {
         Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
     }
