@@ -8,6 +8,7 @@
 #include "PdfPreviewer.h"
 #include "ShellPreviewHandlerPreviewer.h"
 #include "ShellThumbnailPreviewer.h"
+#include "HtmlPreviewer.h"
 #include "TextPreviewer.h"
 #include "TiffPreviewer.h"
 
@@ -48,7 +49,7 @@ SIZE PreviewHost::FitToArea(SIZE available) const
         return m_previewer->FitToArea(available);
     }
 
-    SIZE size{ 680, 420 };
+    SIZE size{ 960, 600 };
     size.cx = std::min(size.cx, available.cx);
     size.cy = std::min(size.cy, available.cy);
     return size;
@@ -161,6 +162,18 @@ void PreviewHost::CreatePreviewer()
         PEEK_TRACE("CreatePreviewer: tiff preview failed");
     }
 
+    // The documents written in markdown and the web pages are drawn by the
+    // renderer of the program.
+    if (HtmlPreviewer::IsSupported(*m_item))
+    {
+        auto previewer = std::make_unique<HtmlPreviewer>();
+        if (previewer->Load(*m_item))
+        {
+            SetPreviewer(std::move(previewer));
+            return;
+        }
+    }
+
     if (TextPreviewer::IsSupported(*m_item))
     {
         auto previewer = std::make_unique<TextPreviewer>();
@@ -213,7 +226,9 @@ void PreviewHost::OnPaint(HDC)
         return;
     }
 
-    if (!m_host)
+    // When the preview has a window of its own, it is only drawn when that window
+    // is not shown yet.
+    if (!m_host || !::IsWindowVisible(m_host))
     {
         RECT client{};
         GetClientRect(&client);

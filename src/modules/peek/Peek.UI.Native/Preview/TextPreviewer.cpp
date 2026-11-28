@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "TextPreviewer.h"
+#include "TextFile.h"
 
 #include <fstream>
 
@@ -37,68 +38,6 @@ namespace
         return kZoomLevels[index];
     }
 
-    std::wstring ReadTextFile(const std::filesystem::path& path, std::wstring& status)
-    {
-        std::wstring text;
-        {
-            std::ifstream file(path, std::ios::binary);
-            if (!file)
-            {
-                status = L"Unable to read file";
-                return {};
-            }
-
-            file.seekg(0, std::ios::end);
-            const auto size = static_cast<unsigned long long>(file.tellg());
-            file.seekg(0, std::ios::beg);
-            if (size > kMaxTextBytes)
-            {
-                status = L"File is too large to preview as text";
-                return {};
-            }
-
-            std::string bytes(static_cast<size_t>(size), '\0');
-            if (size > 0)
-            {
-                file.read(bytes.data(), static_cast<std::streamsize>(size));
-            }
-
-            // Close the handle before any decoding work so the file is never held longer than needed.
-            file.close();
-
-            if (bytes.size() >= 3 &&
-                static_cast<unsigned char>(bytes[0]) == 0xEF &&
-                static_cast<unsigned char>(bytes[1]) == 0xBB &&
-                static_cast<unsigned char>(bytes[2]) == 0xBF)
-            {
-                bytes.erase(0, 3);
-            }
-
-            if (bytes.empty())
-            {
-                return {};
-            }
-
-            int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
-            UINT code_page = CP_UTF8;
-            if (length <= 0)
-            {
-                code_page = CP_ACP;
-                length = MultiByteToWideChar(code_page, 0, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
-            }
-
-            if (length <= 0)
-            {
-                status = L"Unable to decode text";
-                return {};
-            }
-
-            text.resize(static_cast<size_t>(length));
-            MultiByteToWideChar(code_page, 0, bytes.data(), static_cast<int>(bytes.size()), text.data(), length);
-        }
-
-        return text;
-    }
 }
 
 bool TextPreviewer::IsSupported(const FileItem& item)
@@ -127,13 +66,13 @@ bool TextPreviewer::Load(const FileItem& item)
     m_content_height = 0;
     m_view_height = 0;
     m_zoom = 1.0;
-    m_text = ReadTextFile(item.path, m_status);
+    m_text = preview::ReadTextFile(item.path, &m_status);
     return true;
 }
 
 SIZE TextPreviewer::PreferredSize() const
 {
-    return { 760, 520 };
+    return { 1040, 680 };
 }
 
 void TextPreviewer::Paint(HDC dc, const RECT& client)

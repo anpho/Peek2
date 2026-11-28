@@ -1,0 +1,556 @@
+#include "pch.h"
+#include "MarkdownToHtml.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cwctype>
+#include <sstream>
+#include <vector>
+
+namespace
+{
+    constexpr wchar_t kPageStart[] =
+        L"<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+        L"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        L"<title>";
+    constexpr wchar_t kStyle[] =
+        L"<style>"
+        L"body{font-family:'Segoe UI','Microsoft YaHei UI',sans-serif;font-size:15px;"
+        L"line-height:1.65;color:#24292f;margin:0;padding:28px 34px;background:#fff;"
+        L"word-wrap:break-word;}"
+        L"h1,h2,h3,h4,h5,h6{font-weight:600;line-height:1.25;margin:24px 0 16px;}"
+        L"h1{font-size:2em;border-bottom:1px solid #d0d7de;padding-bottom:8px;}"
+        L"h2{font-size:1.5em;border-bottom:1px solid #d0d7de;padding-bottom:6px;}"
+        L"h3{font-size:1.25em;}h4{font-size:1em;}"
+        L"p{margin:0 0 16px;}a{color:#0969da;text-decoration:none;}a:hover{text-decoration:underline;}"
+        L"code{background:#eff1f3;padding:.2em .4em;border-radius:6px;font-size:85%;"
+        L"font-family:'Cascadia Code',Consolas,monospace;}"
+        L"pre{background:#f6f8fa;padding:16px;border-radius:6px;overflow:auto;}"
+        L"pre code{background:none;padding:0;font-size:85%;}"
+        L"blockquote{margin:0 0 16px;padding:0 1em;color:#59636e;border-left:.25em solid #d0d7de;}"
+        L"ul,ol{margin:0 0 16px;padding-left:2em;}li{margin:4px 0;}"
+        L"table{border-collapse:collapse;margin:0 0 16px;display:block;overflow:auto;max-width:100%;}"
+        L"th,td{border:1px solid #d0d7de;padding:6px 13px;}"
+        L"tr:nth-child(2n){background:#f6f8fa;}"
+        L"img{max-width:100%;}"
+        L"hr{border:none;border-top:1px solid #d0d7de;margin:24px 0;}"
+        L"</style></head><body>";
+
+    constexpr bool IsSpace(wchar_t c)
+    {
+        return c == L' ' || c == L'\t';
+    }
+
+    std::wstring Trim(const std::wstring& text)
+    {
+        size_t first = 0;
+        while (first < text.size() && IsSpace(text[first]))
+        {
+            ++first;
+        }
+
+        size_t last = text.size();
+        while (last > first && IsSpace(text[last - 1]))
+        {
+            --last;
+        }
+
+        return text.substr(first, last - first);
+    }
+
+    std::wstring Escape(const std::wstring& text)
+    {
+        std::wstring result;
+        result.reserve(text.size());
+        for (const wchar_t c : text)
+        {
+            switch (c)
+            {
+            case L'&': result += L"&amp;"; break;
+            case L'<': result += L"&lt;"; break;
+            case L'>': result += L"&gt;"; break;
+            case L'"': result += L"&quot;"; break;
+            default: result += c; break;
+            }
+        }
+
+        return result;
+    }
+
+    // The text of a link has to be marked up as well.
+    std::wstring Inline(const std::wstring& text);
+
+    std::wstring InlineCode(const std::wstring& text)
+    {
+        return L"<code>" + Escape(text) + L"</code>";
+    }
+
+    std::wstring Emphasis(const std::wstring& text)
+    {
+        // The markers are looked for from the end, so that a marker inside a word
+        // does not start a new piece of markup.
+        const size_t bold = text.find(L"**");
+        if (bold != std::wstring::npos && text.size() > bold + 2)
+        {
+            const size_t end = text.find(L"**", bold + 2);
+            if (end != std::wstring::npos)
+            {
+                std::wstring result = text.substr(0, bold);
+                result += L"<strong>" + Inline(text.substr(bold + 2, end - bold - 2)) + L"</strong>";
+                result += Inline(text.substr(end + 2));
+                return result;
+            }
+        }
+
+        const size_t italic = text.find(L'*');
+        if (italic != std::wstring::npos && text.size() > italic + 1)
+        {
+            const size_t end = text.find(L'*', italic + 1);
+            if (end != std::wstring::npos)
+            {
+                std::wstring result = text.substr(0, italic);
+                result += L"<em>" + Inline(text.substr(italic + 1, end - italic - 1)) + L"</em>";
+                result += Inline(text.substr(end + 1));
+                return result;
+            }
+        }
+
+        const size_t strike = text.find(L"~~");
+        if (strike != std::wstring::npos)
+        {
+            const size_t end = text.find(L"~~", strike + 2);
+            if (end != std::wstring::npos)
+            {
+                std::wstring result = text.substr(0, strike);
+                result += L"<del>" + Inline(text.substr(strike + 2, end - strike - 2)) + L"</del>";
+                result += Inline(text.substr(end + 2));
+                return result;
+            }
+        }
+
+        return text;
+    }
+
+    std::wstring Inline(const std::wstring& text)
+    {
+        std::wstring result;
+        size_t index = 0;
+
+        while (index < text.size())
+        {
+            const wchar_t c = text[index];
+
+            // A piece of code.
+            if (c == L'`')
+            {
+                const size_t end = text.find(L'`', index + 1);
+                if (end != std::wstring::npos)
+                {
+                    result += InlineCode(text.substr(index + 1, end - index - 1));
+                    index = end + 1;
+                    continue;
+                }
+            }
+
+            // A picture.
+            if (c == L'!' && index + 1 < text.size() && text[index + 1] == L'[')
+            {
+                const size_t label_end = text.find(L']', index + 2);
+                if (label_end != std::wstring::npos && label_end + 1 < text.size() &&
+                    text[label_end + 1] == L'(')
+                {
+                    const size_t url_end = text.find(L')', label_end + 2);
+                    if (url_end != std::wstring::npos)
+                    {
+                        result += L"<img src=\"" + Escape(text.substr(label_end + 2, url_end - label_end - 2)) +
+                                  L"\" alt=\"" + Escape(text.substr(index + 2, label_end - index - 2)) + L"\">";
+                        index = url_end + 1;
+                        continue;
+                    }
+                }
+            }
+
+            // A link.
+            if (c == L'[')
+            {
+                const size_t label_end = text.find(L']', index + 1);
+                if (label_end != std::wstring::npos && label_end + 1 < text.size() &&
+                    text[label_end + 1] == L'(')
+                {
+                    const size_t url_end = text.find(L')', label_end + 2);
+                    if (url_end != std::wstring::npos)
+                    {
+                        result += L"<a href=\"" + Escape(text.substr(label_end + 2, url_end - label_end - 2)) + L"\">" +
+                                  Inline(text.substr(index + 1, label_end - index - 1)) + L"</a>";
+                        index = url_end + 1;
+                        continue;
+                    }
+                }
+            }
+
+            // The emphasis.
+            if (c == L'*' || c == L'~')
+            {
+                const size_t rest = text.size() - index;
+                if (c == L'~' && rest > 3 && text.compare(index, 2, L"~~") == 0)
+                {
+                    const size_t end = text.find(L"~~", index + 2);
+                    if (end != std::wstring::npos)
+                    {
+                        result += L"<del>" + Inline(text.substr(index + 2, end - index - 2)) + L"</del>";
+                        index = end + 2;
+                        continue;
+                    }
+                }
+                else if (c == L'*')
+                {
+                    const bool strong = rest > 3 && text.compare(index, 2, L"**") == 0;
+                    const std::wstring marker = strong ? L"**" : L"*";
+                    const size_t end = text.find(marker, index + static_cast<size_t>(marker.size()));
+                    if (end != std::wstring::npos && end > index + static_cast<size_t>(marker.size()))
+                    {
+                        const std::wstring inner = text.substr(index + static_cast<size_t>(marker.size()),
+                                                               end - index - static_cast<size_t>(marker.size()));
+                        result += strong ? L"<strong>" + Inline(inner) + L"</strong>"
+                                         : L"<em>" + Inline(inner) + L"</em>";
+                        index = end + static_cast<size_t>(marker.size());
+                        continue;
+                    }
+                }
+            }
+
+            // A line that ends in two spaces makes a break.
+            if (c == L'\\' && index + 1 < text.size() && text[index + 1] == L'\n')
+            {
+                result += L"<br>\n";
+                index += 2;
+                continue;
+            }
+
+            result += c;
+            ++index;
+        }
+
+        return result;
+    }
+
+    bool IsRule(const std::wstring& line)
+    {
+        const std::wstring trimmed = Trim(line);
+        if (trimmed.size() < 3)
+        {
+            return false;
+        }
+
+        const wchar_t c = trimmed[0];
+        if (c != L'-' && c != L'*' && c != L'_')
+        {
+            return false;
+        }
+
+        for (size_t i = 0; i < trimmed.size(); ++i)
+        {
+            if (trimmed[i] != c && !IsSpace(trimmed[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    bool IsTableRow(const std::wstring& line)
+    {
+        return line.find(L'|') != std::wstring::npos && Trim(line).size() > 2;
+    }
+
+    bool IsTableSeparator(const std::wstring& line)
+    {
+        const std::wstring trimmed = Trim(line);
+        if (trimmed.find(L'|') == std::wstring::npos)
+        {
+            return false;
+        }
+
+        for (size_t i = 0; i < trimmed.size(); ++i)
+        {
+            const wchar_t c = trimmed[i];
+            if (c != L'|' && c != L'-' && c != L':' && !IsSpace(c))
+            {
+                return false;
+            }
+        }
+
+        return trimmed.find(L'-') != std::wstring::npos;
+    }
+
+    std::vector<std::wstring> SplitRow(const std::wstring& line)
+    {
+        std::wstring trimmed = Trim(line);
+        if (!trimmed.empty() && trimmed.front() == L'|')
+        {
+            trimmed = trimmed.substr(1);
+        }
+
+        if (!trimmed.empty() && trimmed.back() == L'|')
+        {
+            trimmed.pop_back();
+        }
+
+        std::vector<std::wstring> cells;
+        std::wstring cell;
+        for (const wchar_t c : trimmed)
+        {
+            if (c == L'|')
+            {
+                cells.push_back(Trim(cell));
+                cell.clear();
+                continue;
+            }
+
+            cell += c;
+        }
+
+        cells.push_back(Trim(cell));
+        return cells;
+    }
+
+    std::wstring NumberedList(const std::vector<std::wstring>& items, bool ordered)
+    {
+        std::wstring result = ordered ? L"<ol>\n" : L"<ul>\n";
+        for (const auto& item : items)
+        {
+            result += L"<li>" + Inline(item) + L"</li>\n";
+        }
+
+        result += ordered ? L"</ol>\n" : L"</ul>\n";
+        return result;
+    }
+}
+
+namespace markdown
+{
+    std::wstring ToHtml(const std::wstring& text, const std::wstring& title)
+    {
+        std::wstring result = kPageStart;
+        result += Escape(title);
+        result += L"</title>";
+        result += kStyle;
+        result += L"<h1>" + Escape(title) + L"</h1>\n";
+
+        std::vector<std::wstring> lines;
+        {
+            std::wstring current;
+            std::wistringstream stream(text);
+            while (std::getline(stream, current))
+            {
+                if (!current.empty() && current.back() == L'\r')
+                {
+                    current.pop_back();
+                }
+
+                lines.push_back(current);
+            }
+        }
+
+        size_t index = 0;
+        std::wstring paragraph;
+
+        auto flush_paragraph = [&]() {
+            if (!paragraph.empty())
+            {
+                result += L"<p>" + Inline(paragraph) + L"</p>\n";
+                paragraph.clear();
+            }
+        };
+
+        while (index < lines.size())
+        {
+            const std::wstring& line = lines[index];
+            const std::wstring trimmed = Trim(line);
+
+            // An empty line ends the paragraph.
+            if (trimmed.empty())
+            {
+                flush_paragraph();
+                ++index;
+                continue;
+            }
+
+            // A rule.
+            if (IsRule(line))
+            {
+                flush_paragraph();
+                result += L"<hr>\n";
+                ++index;
+                continue;
+            }
+
+            // A heading.
+            if (trimmed.front() == L'#')
+            {
+                flush_paragraph();
+                size_t level = 0;
+                while (level < trimmed.size() && trimmed[level] == L'#')
+                {
+                    ++level;
+                }
+
+                if (level <= 6 && level < trimmed.size() && IsSpace(trimmed[level]))
+                {
+                    const std::wstring heading = Trim(trimmed.substr(level));
+                    result += L"<h" + std::to_wstring(level) + L">" + Inline(heading) + L"</h" +
+                              std::to_wstring(level) + L">\n";
+                    ++index;
+                    continue;
+                }
+            }
+
+            // A block of code.
+            if (trimmed.size() >= 3 && (trimmed.compare(0, 3, L"```") == 0 || trimmed.compare(0, 3, L"~~~") == 0))
+            {
+                flush_paragraph();
+                const std::wstring fence = trimmed.substr(0, 3);
+                ++index;
+                result += L"<pre><code>";
+                while (index < lines.size())
+                {
+                    const std::wstring code_line = Trim(lines[index]);
+                    if (code_line.size() >= 3 && code_line.compare(0, 3, fence) == 0)
+                    {
+                        ++index;
+                        break;
+                    }
+
+                    result += Escape(lines[index]) + L"\n";
+                    ++index;
+                }
+
+                result += L"</code></pre>\n";
+                continue;
+            }
+
+            // A quote.
+            if (trimmed.front() == L'>')
+            {
+                flush_paragraph();
+                std::wstring quote;
+                while (index < lines.size() && !Trim(lines[index]).empty() &&
+                       Trim(lines[index]).front() == L'>')
+                {
+                    std::wstring content = Trim(lines[index]);
+                    content = content.substr(1);
+                    if (!content.empty() && IsSpace(content.front()))
+                    {
+                        content = content.substr(1);
+                    }
+
+                    quote += content + L"\n";
+                    ++index;
+                }
+
+                result += L"<blockquote>" + ToHtml(quote, L"") + L"</blockquote>\n";
+                continue;
+            }
+
+            // A table.
+            if (IsTableRow(line) && index + 1 < lines.size() && IsTableSeparator(lines[index + 1]))
+            {
+                flush_paragraph();
+                const auto headers = SplitRow(line);
+                index += 2;
+
+                result += L"<table>\n<thead>\n<tr>";
+                for (const auto& cell : headers)
+                {
+                    result += L"<th>" + Inline(cell) + L"</th>";
+                }
+
+                result += L"</tr>\n</thead>\n<tbody>\n";
+                while (index < lines.size() && IsTableRow(lines[index]))
+                {
+                    const auto cells = SplitRow(lines[index]);
+                    result += L"<tr>";
+                    for (size_t cell = 0; cell < headers.size(); ++cell)
+                    {
+                        const std::wstring content = cell < cells.size() ? cells[cell] : L"";
+                        result += L"<td>" + Inline(content) + L"</td>";
+                    }
+
+                    result += L"</tr>\n";
+                    ++index;
+                }
+
+                result += L"</tbody>\n</table>\n";
+                continue;
+            }
+
+            // A list.
+            if (trimmed.front() == L'-' || trimmed.front() == L'*' || trimmed.front() == L'+' ||
+                (std::iswdigit(trimmed.front()) != 0 && trimmed.find(L". ") != std::wstring::npos))
+            {
+                flush_paragraph();
+                const bool ordered = std::iswdigit(trimmed.front()) != 0;
+                std::vector<std::wstring> items;
+
+                while (index < lines.size())
+                {
+                    const std::wstring item_line = Trim(lines[index]);
+                    if (item_line.empty())
+                    {
+                        break;
+                    }
+
+                    size_t marker = 0;
+                    if (ordered)
+                    {
+                        while (marker < item_line.size() && std::iswdigit(item_line[marker]) != 0)
+                        {
+                            ++marker;
+                        }
+
+                        if (marker == 0 || marker + 1 >= item_line.size() || item_line[marker] != L'.')
+                        {
+                            break;
+                        }
+
+                        ++marker;
+                    }
+                    else
+                    {
+                        if (item_line.front() != L'-' && item_line.front() != L'*' && item_line.front() != L'+')
+                        {
+                            break;
+                        }
+
+                        marker = 1;
+                    }
+
+                    if (marker < item_line.size() && !IsSpace(item_line[marker]))
+                    {
+                        break;
+                    }
+
+                    items.push_back(Trim(item_line.substr(marker)));
+                    ++index;
+                }
+
+                result += NumberedList(items, ordered);
+                continue;
+            }
+
+            // Everything else belongs to the paragraph.
+            if (!paragraph.empty())
+            {
+                paragraph += L"\n";
+            }
+
+            paragraph += trimmed;
+            ++index;
+        }
+
+        flush_paragraph();
+        result += L"</body></html>";
+        return result;
+    }
+}
