@@ -11,6 +11,12 @@
 
 namespace // Strings in this namespace should not be localized
 {
+    // Identity of the upstream product: still used by the updater's installer
+    // verification, which intentionally only trusts official PowerToys installers.
+    const inline wchar_t POWER_TOYS_UPGRADE_CODE[] = L"{42B84BF7-5FBF-473B-9C8B-049DC16F7708}";
+    const inline wchar_t POWER_TOYS_UPGRADE_CODE_USER[] = L"{D8B559DB-4C98-487A-A33F-50A8EEE42726}";
+
+    // Identity of Peek2, used to locate the previous install folder during upgrade.
     const inline wchar_t PEEK2_UPGRADE_CODE[] = L"{90B8CDFD-F855-4DA8-8655-44A255DC7F4F}";
     const inline wchar_t PEEK2_UPGRADE_CODE_USER[] = L"{2D10E72F-977B-4C39-B6EC-849C195678A1}";
     const inline wchar_t PEEK2_EXE_COMPONENT[] = L"{30261594-41A6-4509-AD09-FBC4E692F441}";
