@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peek2 — 基于 PowerToys Peek 的原生文件预览工具</title>
+<meta name="description" content="Peek2 是一个原生 Windows 文件预览工具：窗口大小跟随内容，支持 PDF、TIFF、图片与音视频播放，界面用 C++20 与 WTL 重写，不依赖 .NET、Windows App SDK 或 WinUI。">
+<meta property="og:title" content="Peek2 — 基于 PowerToys Peek 的原生文件预览工具">
+<meta property="og:description" content="在资源管理器中按一下空格键即可预览文件。原生 Win32 实现，安装包只有 2.9 MB。">
+<meta property="og:image" content="icon.png">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+:root {
+    color-scheme: light dark;
+    --bg: #ffffff;
+    --bg-soft: #f6f7f9;
+    --bg-card: #ffffff;
+    --fg: #16191d;
+    --fg-soft: #5a6270;
+    --line: #e4e7ec;
+    --accent: #2f6fd0;
+    --accent-soft: #eaf1fc;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 8px 24px rgba(16, 24, 40, .07);
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #0d1117;
+        --bg-soft: #161b22;
+        --bg-card: #151a21;
+        --fg: #e6edf3;
+        --fg-soft: #9aa4b2;
+        --line: #262d36;
+        --accent: #6ea8fe;
+        --accent-soft: #17233a;
+        --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .35);
+    }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, sans-serif;
+    font-size: 16px;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code {
+    font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+    font-size: .92em;
+    background: var(--bg-soft);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: .1em .38em;
+}
+.wrap { width: min(1060px, 100% - 3rem); margin: 0 auto; }
+
+/* ------------------------------------------------------------------ header */
+header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--line);
+}
+.bar { display: flex; align-items: center; gap: .9rem; height: 60px; }
+.brand { display: flex; align-items: center; gap: .55rem; font-weight: 600; font-size: 1.06rem; color: var(--fg); }
+.brand:hover { text-decoration: none; }
+.brand img { width: 28px; height: 28px; border-radius: 6px; }
+nav { margin-left: auto; display: flex; gap: 1.35rem; font-size: .94rem; }
+nav a { color: var(--fg-soft); }
+nav a:hover { color: var(--fg); text-decoration: none; }
+
+/* -------------------------------------------------------------------- hero */
+.hero { padding: 4.2rem 0 3.4rem; }
+.hero-grid { display: grid; grid-template-columns: 1fr 300px; gap: 3.5rem; align-items: center; }
+.hero h1 {
+    margin: 0 0 .5rem;
+    font-size: clamp(2.4rem, 5.2vw, 3.4rem);
+    line-height: 1.12;
+    letter-spacing: -.02em;
+}
+.hero .lead { margin: 0 0 1.6rem; font-size: 1.12rem; color: var(--fg-soft); max-width: 34em; }
+.buttons { display: flex; flex-wrap: wrap; gap: .7rem; }
+.button {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    padding: .62rem 1.15rem;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    background: var(--bg-card);
+    color: var(--fg);
+    font-weight: 500;
+    font-size: .96rem;
+    transition: transform .12s ease, border-color .12s ease;
+}
+.button:hover { text-decoration: none; transform: translateY(-1px); border-color: var(--accent); }
+.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.button.primary:hover { filter: brightness(1.06); }
+.shot {
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    background: var(--bg-soft);
+}
+.shot img { display: block; width: 100%; height: auto; }
+
+/* ------------------------------------------------------------------- stats */
+.stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    margin-top: 3rem;
+}
+.stat { background: var(--bg-card); padding: 1.1rem 1.3rem; }
+.stat b { display: block; font-size: 1.5rem; letter-spacing: -.01em; }
+.stat span { font-size: .88rem; color: var(--fg-soft); }
+
+/* ---------------------------------------------------------------- sections */
+section { padding: 3.4rem 0; }
+section + section { border-top: 1px solid var(--line); }
+h2 { margin: 0 0 .35rem; font-size: 1.6rem; letter-spacing: -.01em; }
+h2 + p { margin: 0 0 1.8rem; color: var(--fg-soft); }
+
+.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+.card {
+    background: var(--bg-card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 1.25rem 1.35rem;
+}
+.card h3 { margin: 0 0 .4rem; font-size: 1.04rem; display: flex; align-items: center; gap: .5rem; }
+.card p { margin: 0; color: var(--fg-soft); font-size: .95rem; }
+.card .ico { width: 20px; height: 20px; flex: none; color: var(--accent); }
+
+/* ------------------------------------------------------------------ tables */
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+th, td { padding: .7rem 1rem; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { background: var(--bg-soft); font-weight: 600; font-size: .88rem; color: var(--fg-soft); }
+tbody tr:last-child td { border-bottom: none; }
+td:first-child { color: var(--fg-soft); white-space: nowrap; }
+td strong { color: var(--fg); font-weight: 600; }
+.right { text-align: right; }
+
+/* ------------------------------------------------------------------- steps */
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1.2rem; counter-reset: step; }
+.step { position: relative; padding-left: 2.6rem; }
+.step::before {
+    counter-increment: step;
+    content: counter(step);
+    position: absolute;
+    left: 0; top: .1rem;
+    width: 1.7rem; height: 1.7rem;
+    display: grid; place-items: center;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+    font-size: .9rem;
+}
+.step h3 { margin: 0 0 .25rem; font-size: 1rem; }
+.step p { margin: 0; color: var(--fg-soft); font-size: .95rem; }
+
+.keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .55rem 1.6rem; margin-top: 1.6rem; }
+.keyrow { display: flex; align-items: baseline; gap: .7rem; font-size: .94rem; }
+.keyrow kbd {
+    font-family: inherit;
+    font-size: .82rem;
+    padding: .12rem .45rem;
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    background: var(--bg-soft);
+    white-space: nowrap;
+}
+.keyrow span { color: var(--fg-soft); }
+
+pre {
+    background: var(--bg-soft);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: .9rem 1.1rem;
+    overflow-x: auto;
+    font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+    font-size: .88rem;
+    line-height: 1.6;
+}
+pre code { background: none; border: none; padding: 0; }
+
+/* ------------------------------------------------------------------ footer */
+footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(--fg-soft); font-size: .92rem; }
+.foot { display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: center; }
+.foot .sep { margin-left: auto; }
+
+@media (max-width: 760px) {
+    .hero-grid { grid-template-columns: 1fr; }
+    .shot { max-width: 320px; }
+    nav { gap: .9rem; font-size: .88rem; }
+}
+</style>
+</head>
+<body>
+
+<header>
+    <div class="wrap bar">
+        <a class="brand" href="#top"><img src="icon.png" alt="Peek2 图标">Peek2</a>
+        <nav>
+            <a href="#features">特性</a>
+            <a href="#compare">对比</a>
+            <a href="#usage">使用</a>
+            <a href="#build">构建</a>
+            <a href="https://github.com/anpho/Peek2">GitHub</a>
+        </nav>
+    </div>
+</header>
+
+<main id="top">
+
+<div class="wrap hero">
+    <div class="hero-grid">
+        <div>
+            <h1>Peek2</h1>
+            <p class="lead">
+                基于 <a href="https://github.com/microsoft/PowerToys">PowerToys Peek</a> 的原生文件预览工具。
+                在资源管理器里选中文件，按一下空格键就能看它；窗口大小跟着内容走，页面铺满，不留黑边。
+            </p>
+            <div class="buttons">
+                <a class="button primary" href="https://github.com/anpho/Peek2/releases/latest/download/peek2_setup.exe">下载安装包</a>
+                <a class="button" href="https://github.com/anpho/Peek2/releases/latest/download/peek2.zip">免安装版</a>
+                <a class="button" href="https://github.com/anpho/Peek2">查看源码</a>
+            </div>
+        </div>
+        <div class="shot">
+            <img src="icon.png" alt="Peek2 的图标：文件上的放大镜">
+        </div>
+    </div>
+
+    <div class="stats">
+        <div class="stat"><b>2.9 MB</b><span>安装包体积</span></div>
+        <div class="stat"><b>0</b><span>运行时依赖（仅系统自带组件）</span></div>
+        <div class="stat"><b>C++20</b><span>原生 Win32 + WTL 实现</span></div>
+        <div class="stat"><b>90,682</b><span>行代码</span></div>
+    </div>
+</div>
+
+<section id="features">
+    <div class="wrap">
+        <h2>特性</h2>
+        <p>界面的每个部分都是重新写的原生代码，而不是套在旧壳子上的。</p>
+        <div class="features">
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+                    窗口跟随内容
+                </h3>
+                <p>预览器报告内容的真实尺寸，窗口按它等比缩放后的大小来开。页面铺满整个区域，四周没有黑边，也不会超出屏幕。</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+                    自己的文档渲染
+                </h3>
+                <p>PDF 与 TIFF 用系统的 PDF 引擎渲染，多页文档在左侧带缩略图条，可以直接跳页。渲染用双倍位图，缩放后依然清晰。</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    缩放与平移
+                </h3>
+                <p>Ctrl + 滚轮缩放，普通滚轮翻页。放大时画面不闪烁，窗口顶部也没有多余的边框。</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 4 20 12 6 20"/></svg>
+                    音视频播放
+                </h3>
+                <p>用系统的媒体引擎播放，视频与音频都支持，播放控件悬浮在画面下方，不占地方。</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                    逐张浏览
+                </h3>
+                <p>左右方向键在选中的文件之间移动，窗口会按新文件的内容重新计算大小。空格或 Esc 关闭预览。</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    不碰上游的注册表
+                </h3>
+                <p>设置、策略与标识都写在 <code>anpho\Peek2</code> 下面，与系统里的 PowerToys 完全分开，可以与它同时安装。</p>
+            </div>
+
+        </div>
+    </div>
+</section>
+
+<section id="compare">
+    <div class="wrap">
+        <h2>与上游 PowerToys 的对比</h2>
+        <p>上游是一个由三十多个工具组成的套件；本项目只保留其中的 Peek，并把界面换成了原生程序。</p>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>指标</th><th>上游 PowerToys</th><th class="right">Peek2</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td>定位</td><td>三十多个 Windows 工具的集合</td><td class="right"><strong>只做文件预览</strong></td></tr>
+                    <tr><td>界面技术栈</td><td>WinUI 3 + Windows App SDK + .NET</td><td class="right"><strong>原生 Win32 + WTL（C++20）</strong></td></tr>
+                    <tr><td>仓库文件数</td><td>9,868</td><td class="right"><strong>416</strong></td></tr>
+                    <tr><td>源码体积</td><td>228.4 MB</td><td class="right"><strong>3.6 MB</strong></td></tr>
+                    <tr><td>代码行数</td><td>1,424,697</td><td class="right"><strong>90,682</strong></td></tr>
+                    <tr><td>C# / XAML 行数</td><td>703,103 / 47,602</td><td class="right"><strong>0 / 0</strong></td></tr>
+                    <tr><td>功能模块</td><td>32</td><td class="right"><strong>1（Peek）</strong></td></tr>
+                    <tr><td>运行时依赖</td><td>.NET 运行时 + Windows App SDK + WebView2</td><td class="right"><strong>仅系统自带组件</strong></td></tr>
+                    <tr><td>发布包体积</td><td>约 309 MB</td><td class="right"><strong>2.9 MB / 1.6 MB</strong></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p style="margin-top:1rem;color:var(--fg-soft);font-size:.9rem">
+            统计脚本在 <a href="https://github.com/anpho/Peek2/blob/main/tools/analysis/compare_upstream.py">tools/analysis/compare_upstream.py</a>，
+            上游数据取自分叉前的最后一个提交。
+        </p>
+    </div>
+</section>
+
+<section id="usage">
+    <div class="wrap">
+        <h2>使用</h2>
+        <p>安装后在资源管理器里选中文件，按一下空格键。</p>
+        <div class="steps">
+            <div class="step">
+                <h3>选中文件</h3>
+                <p>在资源管理器里选中一个或多个文件，Peek2 会把它们排成一队。</p>
+            </div>
+            <div class="step">
+                <h3>按空格预览</h3>
+                <p>按下空格键弹出预览窗口。再按空格键或 Esc 关闭它。</p>
+            </div>
+            <div class="step">
+                <h3>左右切换</h3>
+                <p>用左右方向键在文件之间移动，窗口大小会跟着新内容一起变。</p>
+            </div>
+            <div class="step">
+                <h3>随时设置</h3>
+                <p>托盘图标里有设置窗口，可以开关置顶、任务栏图标与开机自启。</p>
+            </div>
+        </div>
+
+        <div class="keys">
+            <div class="keyrow"><kbd>空格</kbd><span>打开 / 关闭预览</span></div>
+            <div class="keyrow"><kbd>Esc</kbd><span>关闭预览</span></div>
+            <div class="keyrow"><kbd>← →</kbd><span>上一个 / 下一个文件</span></div>
+            <div class="keyrow"><kbd>Ctrl + 滚轮</kbd><span>缩放</span></div>
+            <div class="keyrow"><kbd>Ctrl + 0</kbd><span>恢复原始大小</span></div>
+            <div class="keyrow"><kbd>Delete</kbd><span>把文件移到回收站</span></div>
+        </div>
+    </div>
+</section>
+
+<section id="build">
+    <div class="wrap">
+        <h2>构建</h2>
+        <p>需要 Visual Studio 2022 或更新版本与 Windows SDK。构建脚本会自己还原依赖。</p>
+<pre><code>git clone https://github.com/anpho/Peek2.git
+cd Peek2
+
+# 还原依赖
+.\tools\build\build.ps1 -Platform x64 -Configuration Release -RestoreOnly
+
+# 构建预览窗口与托盘程序
+.\tools\build\build.ps1 -Platform x64 -Configuration Release -Path src\modules\peek\Peek.UI.Native
+.\tools\build\build.ps1 -Platform x64 -Configuration Release -Path src\runner
+
+# 打包发布文件
+.\tools\build\package-release.ps1 -Platform x64 -Configuration Release</code></pre>
+        <p style="margin-top:1rem;color:var(--fg-soft);font-size:.92rem">
+            产物会落在 <code>x64\Release</code>，打包脚本写出 <code>peek2.zip</code> 与 <code>peek2_setup.exe</code>。
+            详细的构建说明见 <a href="https://github.com/anpho/Peek2/blob/main/doc/building.md">doc/building.md</a>。
+        </p>
+    </div>
+</section>
+
+</main>
+
+<footer>
+    <div class="wrap foot">
+        <span>Peek2 · 基于 PowerToys Peek</span>
+        <a href="https://github.com/anpho/Peek2">源码</a>
+        <a href="https://github.com/anpho/Peek2/issues">反馈问题</a>
+        <a href="https://github.com/anpho/Peek2/blob/main/doc/architecture.md">架构文档</a>
+        <span class="sep">MIT 许可证 · WTL 遵循 MS-PL</span>
+    </div>
+</footer>
+
+</body>
+</html>

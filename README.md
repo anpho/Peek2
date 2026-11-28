@@ -4,7 +4,7 @@
 > 只保留文件预览功能，并把界面部分完全重写为原生 **C++20 / WTL** 程序，不再依赖 .NET
 > Framework、Windows App SDK 或 WinUI。
 
-项目主页：<https://github.com/anpho/Peek2>
+项目主页：<https://github.com/anpho/Peek2> · 项目介绍页：<https://anpho.github.io/Peek2>
 
 在资源管理器中选中文件，按一下空格键即可预览它；再按空格键或 `Esc` 关闭预览。
 
@@ -18,6 +18,7 @@
 - [界面](#界面)
 - [快捷键](#快捷键)
 - [设置](#设置)
+- [与系统里的 PowerToys 并存](#与系统里的-powertoys-并存)
 - [国际化](#国际化)
 - [构建](#构建)
 - [项目结构](#项目结构)
@@ -91,7 +92,22 @@ x64\Release\WinUI3Apps\PowerToys.Peek.UI.exe --settings
 | **开机时自动启动** | 登录 Windows 后自动启动，写入当前用户的 `HKCU\...\Run`，无需管理员权限 |
 
 除“开机时自动启动”外，其余设置保存在
-`%LOCALAPPDATA%\Microsoft\PowerToys\Peek\settings.json`。
+`%LOCALAPPDATA%\anpho\Peek2\settings.json`。
+
+## 与系统里的 PowerToys 并存
+
+本项目不使用上游 PowerToys 的注册表区域，两者可以同时安装，互不影响：
+
+| 用途 | 位置 |
+| --- | --- |
+| 设置文件 | `%LOCALAPPDATA%\anpho\Peek2\settings.json` |
+| 程序自身的注册表 | `HKCU\Software\anpho\Peek2` |
+| 链接协议 | `HKCR\peek2`（`peek2://`） |
+| 开机自启 | `HKCU\...\CurrentVersion\Run` 的 `anpho.Peek2` 值 |
+| 组策略 | `HKLM/HKCU\Software\Policies\anpho\Peek2` |
+| 事件提供程序 | `anpho.Peek2`（GUID `{EAE10ED3-5349-40D0-A76F-A87440E4F2D1}`） |
+
+安装器也不会注册或清理上游的 MSIX 包（PowerToys 与命令面板）与上游模块的注册表项。
 
 ## 国际化
 
