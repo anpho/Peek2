@@ -1,9 +1,9 @@
-<#
+﻿<#
 .SYNOPSIS
-Build essential native PowerToys projects (runner and settings), restoring NuGet packages first.
+Build essential native Peek2 projects (runner and preview window), restoring NuGet packages first.
 
 .DESCRIPTION
-Lightweight script to build a small set of essential C++ projects used by PowerToys' runner and native modules. This script first restores NuGet packages for the full solution (`PowerToys.slnx`) and then builds the runner and settings projects. Intended for fast local builds during development.
+Lightweight script to build a small set of essential C++ projects used by the runner and the preview window. This script first restores NuGet packages for the full solution (`PowerToys.slnx`) and then builds the runner and the preview window. Intended for fast local builds during development.
 
 .PARAMETER Platform
 Target platform for the build (for example: 'x64', 'arm64'). If omitted the script will attempt to auto-detect the host platform.
@@ -65,8 +65,8 @@ if (-not $Platform -or $Platform -eq '') {
 # Ensure solution packages are restored
 RestoreThenBuild 'PowerToys.slnx' '' $Platform $Configuration $true
 
-# Build both runner and settings
-$ProjectsToBuild = @(".\src\runner\runner.vcxproj", ".\src\settings-ui\Settings.UI\PowerToys.Settings.csproj")
+# Build the runner and the preview window
+$ProjectsToBuild = @(".\src\runner\runner.vcxproj", ".\src\modules\peek\Peek.UI.Native\Peek.UI.Native.vcxproj")
 $ExtraArgs = "/p:SolutionDir=$repoRoot\"
 foreach ($proj in $ProjectsToBuild) {
     Write-Host ("[BUILD-ESSENTIALS] Building {0}" -f $proj)
