@@ -4,6 +4,8 @@
 > 只保留文件预览功能，并把界面部分完全重写为原生 **C++20 / WTL** 程序，不再依赖 .NET
 > Framework、Windows App SDK 或 WinUI。
 
+项目主页：<https://github.com/anpho/Peek2>
+
 在资源管理器中选中文件，按一下空格键即可预览它；再按空格键或 `Esc` 关闭预览。
 
 <p align="center">
@@ -172,5 +174,5 @@ doc/                       开发文档
 
 ## 许可证
 
-本项目基于 [Microsoft PowerToys](https://github.com/microsoft/PowerToys)，
+本项目基于 [Microsoft PowerToys](https://github.com/microsoft/PowerToys) 的 Peek 模块，
 遵循 [MIT 许可证](LICENSE)。WTL 的许可见 `3rd-party/wtl/MS-PL.txt`。

@@ -103,7 +103,7 @@ struct IPreviewer
 - 托盘图标与右键菜单（设置、**项目主页**、关闭）；
 - 加载 `PowerToys.Peek.dll` 模块并注册热键；
 - 收到热键后启动 `PowerToys.Peek.UI.exe`，两者通过命名事件通信；
-- 托盘菜单中的“项目主页”会打开 <https://github.com/MerrickZ/PowerToys>。
+- 托盘菜单中的“项目主页”会打开 <https://github.com/anpho/Peek2>。
 
 ## Shell 扩展（peek）
 

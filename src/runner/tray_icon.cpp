@@ -24,6 +24,10 @@ namespace
 {
     HWND tray_icon_hwnd = NULL;
 
+    // The address of the project. The menu of the tray icon opens it and the about box
+    // shows it.
+    constexpr const wchar_t* kProjectUrl = L"https://github.com/anpho/Peek2";
+
     enum
     {
         wm_icon_notify = WM_APP,
@@ -157,10 +161,10 @@ void handle_tray_command(HWND window, const WPARAM command_id, LPARAM lparam)
         {
             about_box_shown = true;
             // The about box names the project it is based on, so that the origin of the
-            // program stays visible.
+            // program stays visible, and it shows where the sources are.
             const std::wstring about_msg = std::wstring(GET_RESOURCE_STRING(IDS_APP_NAME)) + L"\nVersion " +
                                            get_product_version() + L"\n\n" +
-                                           GET_RESOURCE_STRING(IDS_ABOUT_BOX_BODY);
+                                           GET_RESOURCE_STRING(IDS_ABOUT_BOX_BODY) + L"\n\n" + kProjectUrl;
             MessageBoxW(nullptr,
                         about_msg.c_str(),
                         GET_RESOURCE_STRING(IDS_ABOUT_BOX_TITLE).c_str(),
@@ -176,7 +180,7 @@ void handle_tray_command(HWND window, const WPARAM command_id, LPARAM lparam)
 
     case ID_PROJECT_HOMEPAGE_MENU_COMMAND:
     {
-        RunNonElevatedEx(L"https://github.com/MerrickZ/PowerToys", L"", L"");
+        RunNonElevatedEx(kProjectUrl, L"", L"");
         break;
     }
     case ID_QUICK_ACCESS_MENU_COMMAND:
