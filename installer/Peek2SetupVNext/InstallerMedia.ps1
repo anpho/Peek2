@@ -23,9 +23,23 @@ function Get-InstallerMediaLayout {
 
             $source = Get-Item -LiteralPath $file.SourcePath -ErrorAction Stop
             if (-not $sources.ContainsKey($source.FullName)) {
+                # Use the .NET SHA256 API instead of the Get-FileHash cmdlet: the
+                # installer build runs under Windows PowerShell 5.1, where Get-FileHash
+                # is not always available in the runner's limited module environment.
+                $sha = [System.Security.Cryptography.SHA256]::Create()
+                try {
+                    $stream = [System.IO.File]::OpenRead($source.FullName)
+                    try {
+                        $hash = [System.BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '')
+                    } finally {
+                        $stream.Dispose()
+                    }
+                } finally {
+                    $sha.Dispose()
+                }
                 $sources[$source.FullName] = @{
                     Size = $source.Length
-                    Hash = (Get-FileHash -LiteralPath $source.FullName -Algorithm SHA256 -ErrorAction Stop).Hash
+                    Hash = $hash
                 }
             }
             $content = $sources[$source.FullName]
