@@ -90,7 +90,7 @@ Function Generate-FileComponents() {
     $componentDefs = "`r`n"
     $componentDefs +=
     @"
-            <Component Id="$($componentId)" Guid="$((New-Guid).ToString().ToUpper())">
+            <Component Id="$($componentId)" Guid="$([guid]::NewGuid().ToString().ToUpperInvariant())">
               <RegistryKey Root="`$(var.RegistryScope)" Key="Software\Classes\peek2\components">
                 <RegistryValue Type="string" Name="$($componentId)" Value="" KeyPath="yes"/>
               </RegistryKey>`r`n
