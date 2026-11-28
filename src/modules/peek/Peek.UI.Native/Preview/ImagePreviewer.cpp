@@ -157,8 +157,20 @@ RECT ImagePreviewer::PictureRect() const
         static_cast<double>(client_width) / m_size.cx,
         static_cast<double>(client_height) / m_size.cy);
     const double scale = fit * m_zoom;
-    const int width = std::max(1, static_cast<int>(m_size.cx * scale));
-    const int height = std::max(1, static_cast<int>(m_size.cy * scale));
+    int width = std::max(1, static_cast<int>(m_size.cx * scale));
+    int height = std::max(1, static_cast<int>(m_size.cy * scale));
+
+    // The window is sized after the picture, so the picture fills the whole area.
+    // Rounding may leave a pixel or two, which is taken up here so that no border shows.
+    if (width <= client_width && client_width - width <= 2)
+    {
+        width = client_width;
+    }
+
+    if (height <= client_height && client_height - height <= 2)
+    {
+        height = client_height;
+    }
 
     // A picture that fits is centered, a bigger one is panned.
     rect.left = width <= client_width ? m_view.left + (client_width - width) / 2 : m_view.left - m_pan_x;

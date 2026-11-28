@@ -25,6 +25,9 @@ private:
     HBITMAP DecodeImage(const std::vector<uint8_t>& bytes);
 
     winrt::Windows::Data::Pdf::PdfDocument m_document{ nullptr };
+
+    // The size of every page in device independent pixels (1/96 inch), the unit the PDF
+    // runtime reports.
     std::vector<SIZE> m_page_sizes;
     CComPtr<IWICImagingFactory> m_factory;
 };

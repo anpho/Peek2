@@ -18,23 +18,17 @@ namespace
     constexpr UINT_PTR kPointerTimerId = 1;
     constexpr UINT kPointerIntervalMs = 200;
 
-    SIZE ClampToMonitor(HWND reference, SIZE preferred)
+    SIZE WorkAreaOf(HWND reference)
     {
         const HMONITOR monitor = MonitorFromWindow(reference, MONITOR_DEFAULTTONEAREST);
         MONITORINFO info{};
         info.cbSize = sizeof(info);
-        if (!GetMonitorInfoW(monitor, &info))
+        if (GetMonitorInfoW(monitor, &info))
         {
-            return preferred;
+            return { info.rcWork.right - info.rcWork.left, info.rcWork.bottom - info.rcWork.top };
         }
 
-        const int max_width = static_cast<int>((info.rcWork.right - info.rcWork.left) * 0.80);
-        const int max_height = static_cast<int>((info.rcWork.bottom - info.rcWork.top) * 0.80);
-
-        SIZE result{};
-        result.cx = std::clamp(static_cast<int>(preferred.cx), kMinWidth, std::max(kMinWidth, max_width));
-        result.cy = std::clamp(static_cast<int>(preferred.cy), kMinHeight, std::max(kMinHeight, max_height));
-        return result;
+        return { GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
     }
 
     bool IsDarkModeEnabled()
@@ -273,8 +267,25 @@ void PeekWindow::OnKeyDown(UINT key, UINT repeat, UINT flags)
 void PeekWindow::OnGetMinMaxInfo(LPMINMAXINFO info)
 {
     const UINT dpi = WindowDpi(m_hWnd);
-    info->ptMinTrackSize.x = MulDiv(kMinWidth, static_cast<int>(dpi), 96);
-    info->ptMinTrackSize.y = MulDiv(kMinHeight, static_cast<int>(dpi), 96);
+
+    LONG min_width = MulDiv(kMinWidth, static_cast<int>(dpi), 96);
+    LONG min_height = MulDiv(kMinHeight, static_cast<int>(dpi), 96);
+
+    // The window follows the size of its content. When the content is smaller than the
+    // smallest usable preview, the minimum follows the content, otherwise Windows would
+    // make the window larger than the content and an empty border would show up.
+    if (m_content_window_size.cx > 0)
+    {
+        min_width = std::min(min_width, m_content_window_size.cx);
+    }
+
+    if (m_content_window_size.cy > 0)
+    {
+        min_height = std::min(min_height, m_content_window_size.cy);
+    }
+
+    info->ptMinTrackSize.x = min_width;
+    info->ptMinTrackSize.y = min_height;
 }
 
 LRESULT PeekWindow::OnMouseWheel(UINT, WPARAM wparam, LPARAM lparam, BOOL& handled)
@@ -348,8 +359,15 @@ LRESULT PeekWindow::OnNcHitTest(UINT, WPARAM, LPARAM lparam, BOOL&)
     return HTCLIENT;
 }
 
-LRESULT PeekWindow::OnDpiChanged(UINT, WPARAM, LPARAM lparam, BOOL&)
+LRESULT PeekWindow::OnDpiChanged(UINT, WPARAM wparam, LPARAM lparam, BOOL&)
 {
+    const UINT dpi = LOWORD(wparam);
+    if (dpi != 0)
+    {
+        // The content is drawn at the new resolution, so the preview has to know about it.
+        m_preview.SetDpi(dpi);
+    }
+
     const auto* suggested = reinterpret_cast<const RECT*>(lparam);
     if (suggested)
     {
@@ -439,6 +457,10 @@ void PeekWindow::Hide()
 
 void PeekWindow::RefreshPreview()
 {
+    // The resolution of the monitor the preview appears on decides the size of a
+    // document page, so it is passed on before the preview is created.
+    m_preview.SetDpi(TargetDpi());
+
     if (m_items.empty() || m_index >= m_items.size())
     {
         m_preview.Clear();
@@ -451,12 +473,27 @@ void PeekWindow::RefreshPreview()
     UpdateToolbar();
 }
 
+UINT PeekWindow::TargetDpi() const
+{
+    const HWND foreground = GetForegroundWindow();
+    if (foreground)
+    {
+        const UINT dpi = GetDpiForWindow(foreground);
+        if (dpi != 0)
+        {
+            return dpi;
+        }
+    }
+
+    return WindowDpi(m_hWnd);
+}
+
 void PeekWindow::UpdateToolbar()
 {
     const FileItem* item = m_items.empty() ? nullptr : &m_items[m_index];
     m_toolbar.SetItem(item, m_index, m_items.size());
     m_toolbar.SetMaximized(IsZoomed() != FALSE);
-    ::SetWindowTextW(m_hWnd, item ? item->name.c_str() : L"Peek");
+    ::SetWindowTextW(m_hWnd, item ? item->name.c_str() : i18n::Get(StringId::AppName).c_str());
 }
 
 void PeekWindow::Navigate(int delta)
@@ -671,19 +708,39 @@ void PeekWindow::ResizeToPreview()
         ShowWindow(SW_RESTORE);
     }
 
-    SIZE preferred = m_preview.PreferredSize();
-    preferred = ClampToMonitor(GetForegroundWindow(), preferred);
+    const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(GWL_STYLE));
+    const DWORD exstyle = static_cast<DWORD>(GetWindowLongPtrW(GWL_EXSTYLE));
 
-    const UINT dpi = WindowDpi(m_hWnd);
-    RECT rect{ 0, 0, preferred.cx, preferred.cy };
-    AdjustWindowRectExForDpi(&rect,
-                             static_cast<DWORD>(GetWindowLongPtrW(GWL_STYLE)),
-                             FALSE,
-                             static_cast<DWORD>(GetWindowLongPtrW(GWL_EXSTYLE)),
-                             dpi);
+    // The preview is shown on the monitor of the window that currently has the focus.
+    // The resolution of that monitor decides the size of a document page, so it is
+    // handed to the preview before the content is measured.
+    const HWND foreground = GetForegroundWindow();
+    const UINT dpi = TargetDpi();
+    m_preview.SetDpi(dpi);
+
+    // The area the content may use: the work area of the monitor without the frame of
+    // the window. The content is scaled into it, so the window never reaches beyond the
+    // screen.
+    const SIZE work_area = WorkAreaOf(foreground ? foreground : m_hWnd);
+
+    RECT frame{ 0, 0, 0, 0 };
+    AdjustWindowRectExForDpi(&frame, style, FALSE, exstyle, dpi);
+
+    SIZE available{};
+    available.cx = std::max<LONG>(1, work_area.cx - (frame.right - frame.left));
+    available.cy = std::max<LONG>(1, work_area.cy - (frame.bottom - frame.top));
+
+    const SIZE client = m_preview.FitToArea(available);
+
+    RECT rect{ 0, 0, client.cx, client.cy };
+    AdjustWindowRectExForDpi(&rect, style, FALSE, exstyle, dpi);
 
     const int width = rect.right - rect.left;
     const int height = rect.bottom - rect.top;
+
+    // The window must not be made smaller than the content needs: an empty border would
+    // show up around the content in that case.
+    m_content_window_size = { width, height };
 
     if (m_pinned)
     {

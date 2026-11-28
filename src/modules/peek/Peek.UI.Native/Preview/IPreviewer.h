@@ -2,13 +2,78 @@
 
 #include "Model/FileItem.h"
 
+// The smallest client area a preview may have. Content that is smaller is enlarged to
+// it, so that the preview window stays usable.
+constexpr int kMinPreviewWidth = 480;
+constexpr int kMinPreviewHeight = 320;
+
 class IPreviewer
 {
 public:
     virtual ~IPreviewer() = default;
 
     virtual bool Load(const FileItem& item) = 0;
+
+    // The size the preview would like to have. It is used for previews that show no
+    // content of a fixed size, for example text or file information.
     virtual SIZE PreferredSize() const = 0;
+
+    // The natural size of the shown content in device pixels at 100 %. A size of zero
+    // means that the preview shows no content of a fixed size.
+    virtual SIZE ContentSize() const { return { 0, 0 }; }
+
+    // The space the preview needs in addition to the scaled content, for example the
+    // column with the page thumbnails. It is not scaled with the content.
+    virtual SIZE ChromeSize() const { return { 0, 0 }; }
+
+    // Computes the size of the client area for the given available area. The content is
+    // scaled so that it fills the area completely and no empty border is left around it.
+    virtual SIZE FitToArea(SIZE available) const
+    {
+        const SIZE content = ContentSize();
+        if (content.cx <= 0 || content.cy <= 0)
+        {
+            // No content of a fixed size: keep the preferred size, but never grow
+            // beyond the screen.
+            SIZE size = PreferredSize();
+            size.cx = std::min(size.cx, available.cx);
+            size.cy = std::min(size.cy, available.cy);
+            return size;
+        }
+
+        const SIZE chrome = ChromeSize();
+        const LONG room_width = std::max<LONG>(1, available.cx - chrome.cx);
+        const LONG room_height = std::max<LONG>(1, available.cy - chrome.cy);
+
+        // The scale that fits the content into the available area.
+        const double fit = std::min(static_cast<double>(room_width) / content.cx,
+                                    static_cast<double>(room_height) / content.cy);
+
+        // The content is enlarged until the preview is at least as big as the smallest
+        // usable preview. It is never enlarged beyond the size of the screen.
+        const double wanted_width = std::max(
+            0.0,
+            (static_cast<double>(kMinPreviewWidth) - static_cast<double>(chrome.cx)) / static_cast<double>(content.cx));
+        const double wanted_height = std::max(
+            0.0,
+            (static_cast<double>(kMinPreviewHeight) - static_cast<double>(chrome.cy)) / static_cast<double>(content.cy));
+        const double wanted = std::max(wanted_width, wanted_height);
+
+        // Content that is larger than the screen is shrunk, content that is smaller is
+        // enlarged up to the usable minimum. The scale is the same for the width and the
+        // height, so the content keeps its proportions.
+        const double scale = std::min(fit, std::max(1.0, wanted));
+
+        SIZE result{};
+        result.cx = chrome.cx + static_cast<int>(std::lround(content.cx * scale));
+        result.cy = chrome.cy + static_cast<int>(std::lround(content.cy * scale));
+        return result;
+    }
+
+    // The resolution the preview is rendered at. Documents use it to turn their
+    // physical size into pixels.
+    virtual void SetDpi(UINT dpi) { m_dpi = dpi == 0 ? 96 : dpi; }
+
     virtual void Paint(HDC, const RECT&) {}
 
     // Previewers that host a foreign window (shell preview handlers, media, web views)
@@ -19,8 +84,9 @@ public:
     virtual void DestroyHost() {}
     virtual void SetFocusToPreview() {}
 
-    // Vertical-only scrolling. PreferredSize() keeps returning the natural size, so the
-    // window never grows a horizontal scrollbar. The cursor is given in client coordinates.
+    // Vertical-only scrolling. The client area keeps the size it was given, so the
+    // window never grows a horizontal scrollbar. The cursor is given in client
+    // coordinates.
     virtual bool Scroll(int /*steps*/, POINT /*cursor*/) { return false; }
 
     // Fired when the preview surface is clicked (used to toggle media playback).
@@ -43,4 +109,7 @@ public:
     virtual bool OnPointerDown(POINT /*point*/) { return false; }
     virtual void OnPointerMove(POINT /*point*/) {}
     virtual void OnPointerUp() {}
+
+protected:
+    UINT m_dpi = 96;
 };

@@ -41,14 +41,26 @@ void PreviewHost::Clear()
     Invalidate(FALSE);
 }
 
-SIZE PreviewHost::PreferredSize() const
+SIZE PreviewHost::FitToArea(SIZE available) const
 {
     if (m_previewer)
     {
-        return m_previewer->PreferredSize();
+        return m_previewer->FitToArea(available);
     }
 
-    return { 680, 420 };
+    SIZE size{ 680, 420 };
+    size.cx = std::min(size.cx, available.cx);
+    size.cy = std::min(size.cy, available.cy);
+    return size;
+}
+
+void PreviewHost::SetDpi(UINT dpi)
+{
+    m_dpi = dpi == 0 ? 96 : dpi;
+    if (m_previewer)
+    {
+        m_previewer->SetDpi(m_dpi);
+    }
 }
 
 void PreviewHost::DestroyPreviewer()
@@ -60,6 +72,17 @@ void PreviewHost::DestroyPreviewer()
     }
 
     m_host = nullptr;
+}
+
+void PreviewHost::SetPreviewer(std::unique_ptr<IPreviewer> previewer)
+{
+    m_previewer = std::move(previewer);
+    if (m_previewer)
+    {
+        // The previewer needs the resolution before it can report the size of its
+        // content, so it is set as soon as the previewer is known.
+        m_previewer->SetDpi(m_dpi);
+    }
 }
 
 void PreviewHost::CreatePreviewer()
@@ -83,7 +106,7 @@ void PreviewHost::CreatePreviewer()
         auto previewer = std::make_unique<ImagePreviewer>();
         if (previewer->Load(*m_item))
         {
-            m_previewer = std::move(previewer);
+            SetPreviewer(std::move(previewer));
             return;
         }
     }
@@ -100,7 +123,7 @@ void PreviewHost::CreatePreviewer()
             if (!previewer->RequiresHost() || host)
             {
                 m_host = host;
-                m_previewer = std::move(previewer);
+                SetPreviewer(std::move(previewer));
                 return;
             }
 
@@ -119,7 +142,7 @@ void PreviewHost::CreatePreviewer()
         auto previewer = std::make_unique<PdfPreviewer>();
         if (previewer->Load(*m_item))
         {
-            m_previewer = std::move(previewer);
+            SetPreviewer(std::move(previewer));
             return;
         }
 
@@ -131,7 +154,7 @@ void PreviewHost::CreatePreviewer()
         auto previewer = std::make_unique<TiffPreviewer>();
         if (previewer->Load(*m_item))
         {
-            m_previewer = std::move(previewer);
+            SetPreviewer(std::move(previewer));
             return;
         }
 
@@ -143,7 +166,7 @@ void PreviewHost::CreatePreviewer()
         auto previewer = std::make_unique<TextPreviewer>();
         if (previewer->Load(*m_item))
         {
-            m_previewer = std::move(previewer);
+            SetPreviewer(std::move(previewer));
             return;
         }
     }
@@ -159,7 +182,7 @@ void PreviewHost::CreatePreviewer()
             if (HWND host = previewer->CreateHost(m_hWnd, client))
             {
                 m_host = host;
-                m_previewer = std::move(previewer);
+                SetPreviewer(std::move(previewer));
                 return;
             }
         }
@@ -170,7 +193,7 @@ void PreviewHost::CreatePreviewer()
         auto previewer = std::make_unique<ShellThumbnailPreviewer>();
         if (previewer->Load(*m_item))
         {
-            m_previewer = std::move(previewer);
+            SetPreviewer(std::move(previewer));
             return;
         }
     }
@@ -178,7 +201,7 @@ void PreviewHost::CreatePreviewer()
     auto info = std::make_unique<InfoPreviewer>(m_item->is_folder ? StringId::FolderPreview
                                                                   : StringId::PreviewUnavailable);
     info->Load(*m_item);
-    m_previewer = std::move(info);
+    SetPreviewer(std::move(info));
 }
 
 void PreviewHost::OnPaint(HDC)

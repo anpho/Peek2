@@ -24,8 +24,14 @@ public:
     void Clear();
     void SetMediaAutoPlay(bool auto_play) { m_auto_play_media = auto_play; }
 
+    // The resolution the preview is rendered at.
+    void SetDpi(UINT dpi);
+
     const FileItem* CurrentItem() const { return m_item ? &*m_item : nullptr; }
-    SIZE PreferredSize() const;
+
+    // The size of the client area the preview would like to have. The preview fits its
+    // content into the given area, so that the content fills the area completely.
+    SIZE FitToArea(SIZE available) const;
 
     BEGIN_MSG_MAP(PreviewHost)
         MSG_WM_CREATE(OnCreate)
@@ -50,6 +56,7 @@ private:
     bool m_auto_play_media = true;
     bool m_mouse_tracked = false;
     bool m_dragging = false;
+    UINT m_dpi = 96;
 
     // Offscreen surface the preview is drawn on. The finished frame is copied over the
     // window in one step, so that the window keeps showing the previous frame while a
@@ -75,6 +82,7 @@ private:
 
     void CreatePreviewer();
     void DestroyPreviewer();
+    void SetPreviewer(std::unique_ptr<IPreviewer> previewer);
     bool EnsureBuffer(int width, int height);
     void ReleaseBuffer();
 };

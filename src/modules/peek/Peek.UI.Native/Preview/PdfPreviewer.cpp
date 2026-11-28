@@ -96,9 +96,11 @@ size_t PdfPreviewer::OpenDocument(const FileItem& item)
             const auto page = m_document.GetPage(index);
             const auto size = page.Size();
 
-            // The page size is given in points, the preview works in pixels at 96 dpi.
-            m_page_sizes[index] = { static_cast<LONG>(size.Width * 96.0 / 72.0 + 0.5),
-                                    static_cast<LONG>(size.Height * 96.0 / 72.0 + 0.5) };
+            // The page size is kept in device independent pixels (1/96 inch), the unit
+            // the PDF runtime reports. It is turned into pixels when the page is shown,
+            // so that the page keeps its physical size on the screen.
+            m_page_sizes[index] = { static_cast<LONG>(std::lround(size.Width)),
+                                    static_cast<LONG>(std::lround(size.Height)) };
         }
 
         return count;
@@ -265,5 +267,9 @@ SIZE PdfPreviewer::PageNaturalSize(size_t index) const
         return { 1, 1 };
     }
 
-    return m_page_sizes[index];
+    // The size is measured in device independent pixels (1/96 inch), so it is turned
+    // into pixels with the resolution of the screen the page is shown on.
+    const double scale = static_cast<double>(m_dpi) / 96.0;
+    return { static_cast<LONG>(std::lround(m_page_sizes[index].cx * scale)),
+             static_cast<LONG>(std::lround(m_page_sizes[index].cy * scale)) };
 }

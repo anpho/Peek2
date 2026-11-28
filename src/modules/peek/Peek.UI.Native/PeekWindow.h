@@ -73,6 +73,10 @@ private:
     bool m_pinned = false;
     bool m_pointer_inside = false;
 
+    // The size of the window the current content needs. The window must not become
+    // smaller than this, otherwise an empty border would show up around the content.
+    SIZE m_content_window_size{};
+
     int OnCreate(LPCREATESTRUCT);
     void OnDestroy();
     void OnSize(UINT, CSize);
@@ -97,6 +101,7 @@ private:
     void UpdateToolbar();
     void UpdatePointerState();
     void RefreshPreview();
+    UINT TargetDpi() const;
     void Navigate(int delta);
     void DeleteCurrentItem();
     bool ConfirmDelete(const FileItem& item);

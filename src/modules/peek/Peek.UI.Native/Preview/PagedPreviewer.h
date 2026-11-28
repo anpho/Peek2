@@ -6,14 +6,17 @@
 
 // Base class for previews of documents that consist of pages (PDF, multi page TIFF).
 //
-// The layout shows a strip of page thumbnails on the left and the current page on the right.
-// Documents with a single page only show the page itself. Ctrl + wheel zooms the page, the
-// wheel scrolls it and dragging pans it.
+// The layout shows a strip of page thumbnails on the left and the current page on the
+// right. Documents with a single page only show the page itself. The window is sized
+// after the page, so that the page fills it completely and no border is left around it.
+// Ctrl + wheel zooms the page, the wheel scrolls it and dragging pans it.
 class PagedPreviewer : public IPreviewer
 {
 public:
     bool Load(const FileItem& item) override;
     SIZE PreferredSize() const override { return { 1040, 720 }; }
+    SIZE ContentSize() const override;
+    SIZE ChromeSize() const override;
     void Paint(HDC dc, const RECT& client) override;
     bool Scroll(int steps, POINT cursor) override;
     bool Zoom(int steps, POINT cursor) override;
@@ -54,6 +57,10 @@ private:
     int ThumbnailHeight(size_t index) const;
     void ClampPan();
     void ClampThumbScroll();
+
+    // Turns a length that was measured at 96dpi into a length at the resolution of the
+    // screen the preview is shown on.
+    int Scale(int value) const;
 
     size_t m_page_count = 0;
     size_t m_current_page = 0;

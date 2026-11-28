@@ -27,6 +27,7 @@ extern CAppModule _Module;
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <filesystem>
 #include <memory>
 #include <optional>

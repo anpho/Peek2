@@ -3,10 +3,16 @@
 
 namespace
 {
+    // The column with the page thumbnails. The thumbnails are centered in it, so there
+    // is a gap on the left and on the right.
     constexpr int kStripWidth = 132;
     constexpr int kThumbnailWidth = 100;
+
+    // The gap above the first and below the last thumbnail.
+    constexpr int kStripPadding = 12;
+
+    // The gap between two thumbnails.
     constexpr int kThumbnailMargin = 8;
-    constexpr int kPageMargin = 16;
     constexpr int kPanStep = 48;
 
     constexpr COLORREF kCanvasColor = RGB(46, 46, 50);
@@ -64,12 +70,44 @@ void PagedPreviewer::ReleasePage()
     m_page_render_height = 0;
 }
 
+int PagedPreviewer::Scale(int value) const
+{
+    return MulDiv(value, static_cast<int>(m_dpi), 96);
+}
+
+SIZE PagedPreviewer::ContentSize() const
+{
+    if (m_page_count == 0)
+    {
+        return { 0, 0 };
+    }
+
+    const SIZE natural = PageNaturalSize(m_current_page);
+    if (natural.cx <= 0 || natural.cy <= 0)
+    {
+        return { 0, 0 };
+    }
+
+    return natural;
+}
+
+SIZE PagedPreviewer::ChromeSize() const
+{
+    if (m_page_count <= 1)
+    {
+        return { 0, 0 };
+    }
+
+    // The strip with the page thumbnails sits next to the page and is not scaled.
+    return { Scale(kStripWidth), 0 };
+}
+
 RECT PagedPreviewer::StripRect() const
 {
     RECT rect = m_view;
     if (m_page_count > 1)
     {
-        rect.right = rect.left + kStripWidth;
+        rect.right = rect.left + Scale(kStripWidth);
     }
     else
     {
@@ -91,10 +129,11 @@ int PagedPreviewer::ThumbnailHeight(size_t index) const
     const SIZE natural = PageNaturalSize(index);
     if (natural.cx <= 0)
     {
-        return kThumbnailWidth;
+        return Scale(kThumbnailWidth);
     }
 
-    return std::max(1, static_cast<int>(static_cast<double>(kThumbnailWidth) * natural.cy / natural.cx));
+    const int width = Scale(kThumbnailWidth);
+    return std::max(1, static_cast<int>(static_cast<double>(width) * natural.cy / natural.cx));
 }
 
 RECT PagedPreviewer::PageRect() const
@@ -106,8 +145,8 @@ RECT PagedPreviewer::PageRect() const
         return {};
     }
 
-    const int view_width = view.right - view.left - 2 * kPageMargin;
-    const int view_height = view.bottom - view.top - 2 * kPageMargin;
+    const int view_width = view.right - view.left;
+    const int view_height = view.bottom - view.top;
     if (view_width <= 0 || view_height <= 0)
     {
         return {};
@@ -116,14 +155,25 @@ RECT PagedPreviewer::PageRect() const
     const double fit = std::min(static_cast<double>(view_width) / natural.cx,
                                 static_cast<double>(view_height) / natural.cy);
     const double scale = fit * m_zoom;
-    const int width = std::max(1, static_cast<int>(natural.cx * scale));
-    const int height = std::max(1, static_cast<int>(natural.cy * scale));
+
+    int width = std::max(1, static_cast<int>(std::lround(natural.cx * scale)));
+    int height = std::max(1, static_cast<int>(std::lround(natural.cy * scale)));
+
+    // The window is sized after the page, so the page fills the whole area. Rounding
+    // may leave a pixel or two, which is taken up here so that no border shows.
+    if (width <= view_width && view_width - width <= 2)
+    {
+        width = view_width;
+    }
+
+    if (height <= view_height && view_height - height <= 2)
+    {
+        height = view_height;
+    }
 
     RECT rect{};
-    rect.left = width <= view_width ? view.left + kPageMargin + (view_width - width) / 2
-                                     : view.left + kPageMargin - m_pan_x;
-    rect.top = height <= view_height ? view.top + kPageMargin + (view_height - height) / 2
-                                     : view.top + kPageMargin - m_pan_y;
+    rect.left = width <= view_width ? view.left + (view_width - width) / 2 : view.left - m_pan_x;
+    rect.top = height <= view_height ? view.top + (view_height - height) / 2 : view.top - m_pan_y;
     rect.right = rect.left + width;
     rect.bottom = rect.top + height;
     return rect;
@@ -133,8 +183,8 @@ void PagedPreviewer::ClampPan()
 {
     const RECT rect = PageRect();
     const RECT view = ViewRect();
-    const int view_width = view.right - view.left - 2 * kPageMargin;
-    const int view_height = view.bottom - view.top - 2 * kPageMargin;
+    const int view_width = view.right - view.left;
+    const int view_height = view.bottom - view.top;
     const int width = rect.right - rect.left;
     const int height = rect.bottom - rect.top;
 
@@ -144,10 +194,19 @@ void PagedPreviewer::ClampPan()
 
 void PagedPreviewer::ClampThumbScroll()
 {
-    int content = 0;
+    // The content of the strip is the thumbnails with the gap between them and the
+    // padding above the first and below the last one.
+    const int padding = Scale(kStripPadding);
+    const int margin = Scale(kThumbnailMargin);
+
+    int content = padding * 2;
     for (size_t index = 0; index < m_page_count; ++index)
     {
-        content += ThumbnailHeight(index) + kThumbnailMargin;
+        content += ThumbnailHeight(index);
+        if (index + 1 < m_page_count)
+        {
+            content += margin;
+        }
     }
 
     const int visible = (m_view.bottom - m_view.top);
@@ -161,7 +220,7 @@ void PagedPreviewer::EnsureThumbnail(size_t index)
         return;
     }
 
-    const int width = kThumbnailWidth;
+    const int width = Scale(kThumbnailWidth);
     const int height = ThumbnailHeight(index);
     HBITMAP bitmap = RenderPage(index, width, height);
     if (!bitmap)
@@ -189,8 +248,8 @@ void PagedPreviewer::EnsurePageBitmap()
     }
 
     const RECT view = ViewRect();
-    const int view_width = view.right - view.left - 2 * kPageMargin;
-    const int view_height = view.bottom - view.top - 2 * kPageMargin;
+    const int view_width = view.right - view.left;
+    const int view_height = view.bottom - view.top;
     if (view_width <= 0 || view_height <= 0)
     {
         return;
@@ -207,8 +266,8 @@ void PagedPreviewer::EnsurePageBitmap()
     const double scale = fit * m_zoom;
 
     // The page is rendered twice as large as it is shown, so that it stays sharp.
-    int render_width = static_cast<int>(natural.cx * scale * 2.0);
-    int render_height = static_cast<int>(natural.cy * scale * 2.0);
+    int render_width = static_cast<int>(std::lround(natural.cx * scale * 2.0));
+    int render_height = static_cast<int>(std::lround(natural.cy * scale * 2.0));
     render_width = std::clamp(render_width, 16, 4096);
     render_height = std::clamp(render_height, 16, 4096);
 
@@ -281,12 +340,15 @@ void PagedPreviewer::Paint(HDC dc, const RECT& client)
 
         ClampThumbScroll();
 
-        int y = strip.top - m_thumb_scroll;
+        const int thumbnail_width = Scale(kThumbnailWidth);
+        const int margin = Scale(kThumbnailMargin);
+        const int padding = Scale(kStripPadding);
+        int y = strip.top + padding - m_thumb_scroll;
         for (size_t index = 0; index < m_page_count; ++index)
         {
             const int height = ThumbnailHeight(index);
-            const RECT slot{ strip.left + (kStripWidth - kThumbnailWidth) / 2, y,
-                             strip.left + (kStripWidth + kThumbnailWidth) / 2, y + height };
+            const RECT slot{ strip.left + (strip.right - strip.left - thumbnail_width) / 2, y,
+                             strip.left + (strip.right - strip.left + thumbnail_width) / 2, y + height };
 
             if (slot.bottom >= strip.top && slot.top <= strip.bottom)
             {
@@ -318,7 +380,11 @@ void PagedPreviewer::Paint(HDC dc, const RECT& client)
                 }
             }
 
-            y += height + kThumbnailMargin;
+            y += height;
+            if (index + 1 < m_page_count)
+            {
+                y += margin;
+            }
         }
     }
 
@@ -353,13 +419,13 @@ bool PagedPreviewer::Scroll(int steps, POINT cursor)
     if (strip.right > strip.left && cursor.x >= strip.left && cursor.x < strip.right)
     {
         const int previous = m_thumb_scroll;
-        m_thumb_scroll -= steps * kPanStep;
+        m_thumb_scroll -= steps * Scale(kPanStep);
         ClampThumbScroll();
         return m_thumb_scroll != previous;
     }
 
     const int previous = m_pan_y;
-    m_pan_y += steps * kPanStep;
+    m_pan_y += steps * Scale(kPanStep);
     ClampPan();
     return m_pan_y != previous;
 }
@@ -402,8 +468,8 @@ bool PagedPreviewer::Zoom(int steps, POINT cursor)
         const double relative_y = (static_cast<double>(cursor.y) - before.top) / height;
 
         const RECT view = ViewRect();
-        const int view_width = view.right - view.left - 2 * kPageMargin;
-        const int view_height = view.bottom - view.top - 2 * kPageMargin;
+        const int view_width = view.right - view.left;
+        const int view_height = view.bottom - view.top;
         const SIZE natural = PageNaturalSize(m_current_page);
         const double fit = std::min(static_cast<double>(view_width) / natural.cx,
                                     static_cast<double>(view_height) / natural.cy);
@@ -414,7 +480,7 @@ bool PagedPreviewer::Zoom(int steps, POINT cursor)
         if (new_width > view_width)
         {
             const double left = static_cast<double>(cursor.x) - relative_x * new_width;
-            m_pan_x = static_cast<int>(std::clamp(static_cast<double>(view.left) + kPageMargin - left,
+            m_pan_x = static_cast<int>(std::clamp(static_cast<double>(view.left) - left,
                                                   0.0,
                                                   new_width - view_width));
         }
@@ -426,7 +492,7 @@ bool PagedPreviewer::Zoom(int steps, POINT cursor)
         if (new_height > view_height)
         {
             const double top = static_cast<double>(cursor.y) - relative_y * new_height;
-            m_pan_y = static_cast<int>(std::clamp(static_cast<double>(view.top) + kPageMargin - top,
+            m_pan_y = static_cast<int>(std::clamp(static_cast<double>(view.top) - top,
                                                   0.0,
                                                   new_height - view_height));
         }
@@ -464,7 +530,9 @@ bool PagedPreviewer::OnPointerDown(POINT point)
     const RECT strip = StripRect();
     if (strip.right > strip.left && point.x >= strip.left && point.x < strip.right)
     {
-        int y = strip.top - m_thumb_scroll;
+        const int margin = Scale(kThumbnailMargin);
+        const int padding = Scale(kStripPadding);
+        int y = strip.top + padding - m_thumb_scroll;
         for (size_t index = 0; index < m_page_count; ++index)
         {
             const int height = ThumbnailHeight(index);
@@ -482,7 +550,11 @@ bool PagedPreviewer::OnPointerDown(POINT point)
                 return true;
             }
 
-            y += height + kThumbnailMargin;
+            y += height;
+            if (index + 1 < m_page_count)
+            {
+                y += margin;
+            }
         }
 
         return true;
