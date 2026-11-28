@@ -137,8 +137,7 @@ if ($platform -ceq "arm64") {
     $platform = "ARM64"
 }
 
-# Root output (x64\Release): native support DLLs such as PowerToys.GPOWrapper.dll and
-# PowerToys.Interop.dll. The runner (Peek2.exe) is installed explicitly by Core.wxs and
+# Root output (x64\Release): native support DLLs such as PowerToys.Interop.dll. The runner (Peek2.exe) is installed explicitly by Core.wxs and
 # excluded here.
 Generate-FileList -fileDepsJson "" -fileListName BaseApplicationsFiles -wxsFilePath $PSScriptRoot\BaseApplications.wxs -depsPath "$PSScriptRoot..\..\..\$platform\Release"
 Generate-FileComponents -fileListName "BaseApplicationsFiles" -wxsFilePath $PSScriptRoot\BaseApplications.wxs

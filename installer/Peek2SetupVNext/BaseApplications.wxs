@@ -7,7 +7,7 @@
 
   <Fragment>
     <!-- Runner (Peek2.exe) is installed explicitly by Core.wxs; the remaining native
-         support DLLs (GPOWrapper, Interop) are harvested from the root build output into
+         support DLLs (Interop) are harvested from the root build output into
          this DirectoryRef by generateAllFileComponents.ps1. Peek binaries are harvested
          into WinUI3Apps by Peek.wxs. -->
     <DirectoryRef Id="INSTALLFOLDER">
