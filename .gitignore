@@ -361,8 +361,9 @@ src/common/Telemetry/*.etl
 # PowerToys Settings generated search index (legacy location) and obj outputs
 /src/settings-ui/Settings.UI/Assets/Settings/search.index.json
 
-# PowerToysInstaller Build Temp Files
+# Peek2 installer build temp files
 installer/*/*.wxs.bk
+installer/Peek2SetupCustomActionsVNext/DepsFilesLists.h.bk
 /src/modules/awake/.claude
 
 # Claude AI local settings - local-only, not committed

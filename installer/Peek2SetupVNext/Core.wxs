@@ -81,7 +81,7 @@
       <Component Id="DesktopShortcut" Condition="INSTALLDESKTOPSHORTCUT">
         
         <!-- DesktopShortcutId is implicitly installed in HKCU, so WIX won't allow changing this reg value to HKLM. -->
-        <RegistryValue Root="HKCU" Key="Software\[Manufacturer]\[ProductName]" Name="desktopshorcutinstalled" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKCU" Key="Software\anpho\Peek2" Name="desktopshorcutinstalled" Type="integer" Value="1" KeyPath="yes" />
         <Shortcut Id="DesktopShortcutId" Name="Peek2" Description="Peek2 - file preview tool based on PowerToys Peek" Target="[!Peek2.exe]" WorkingDirectory="INSTALLFOLDER" Icon="Peek2.exe" Directory="DesktopFolder" />
       </Component>
     </StandardDirectory>

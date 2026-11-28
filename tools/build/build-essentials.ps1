@@ -36,7 +36,7 @@ $repoRoot = $ScriptDir
 while ($repoRoot -and -not (Test-Path (Join-Path $repoRoot "PowerToys.slnx"))) {
     $parent = Split-Path -Parent $repoRoot
     if ($parent -eq $repoRoot) {
-        Write-Error "Could not find PowerToys repository root."
+        Write-Error "Could not find the Peek2 repository root."
         exit 1
     }
     $repoRoot = $parent

@@ -11,24 +11,42 @@
 
 ## 编译
 
+下面是一条与发布工作流一致、可在本地直接复制的 Release 构建路径（PowerShell，在仓库根目录执行）：
+
 ```powershell
-# 首次编译：还原 NuGet 与 vcpkg 依赖
+# 1. 还原依赖，并构建托盘程序（runner）与预览窗口（Peek.UI.Native）
 .\tools\build\build-essentials.cmd
 
-# 编译整个解决方案
-.\tools\build\build.ps1 -Platform x64 -Configuration Debug
+# 2.（可选）指定版本；不执行则用 src\Version.props 中的当前值
+.\tools\build\versionSetting.ps1 -versionNumber 0.1.0 -DevEnvironment 'Local'
+
+# 3. 构建整个解决方案（含 Shell 扩展）
 .\tools\build\build.ps1 -Platform x64 -Configuration Release
 
-# 只编译某一个工程
-.\tools\build\build.ps1 -Platform x64 -Configuration Debug -Path src\modules\peek\Peek.UI.Native
+# 4. 构建安装器（若第 2 步设了版本，这里传同一个值；否则去掉 -Version）
+.\tools\build\build-installer.ps1 -Platform x64 -Configuration Release -Version 0.1.0 -Force -SkipBuild
+
+# 5. 打包发布文件（peek2.zip 与 peek2_setup.exe，输出到 artifacts\release）
+.\tools\build\package-release.ps1 -Platform x64 -Configuration Release
 ```
 
-产物：
+CI 会从 `v*` tag 取版本号（去掉 `v`），用 `versionSetting.ps1 -DevEnvironment 'CI'` 写入，
+再把同一个版本传给 `build-installer.ps1 -Version`，保证 exe 与安装包内部版本与 tag 一致。
+跳过第 2 步时，第 4 步也要去掉 `-Version 0.1.0`。
+
+只编译某一个工程时可以单独指定 `-Path`，例如：
+
+```powershell
+.\tools\build\build.ps1 -Platform x64 -Configuration Release -Path src\modules\peek\Peek.UI.Native
+```
+
+产物位于 `x64\Release\`：
 
 ```
-x64/<Configuration>/Peek2.exe
-x64/<Configuration>/WinUI3Apps/PowerToys.Peek.UI.exe
-x64/<Configuration>/WinUI3Apps/PowerToys.Peek.dll
+x64/Release/Peek2.exe
+x64/Release/WinUI3Apps/PowerToys.Peek.UI.exe
+x64/Release/WinUI3Apps/PowerToys.Peek.dll
+x64/Release/PowerToys.Interop.dll
 ```
 
 ## 常见问题
@@ -57,7 +75,9 @@ $env:https_proxy = "http://localhost:1080"
 
 ### 长时间路径
 
-源码路径超过 260 个字符时编译会失败。以管理员身份运行一次：
+构建脚本已在公共 MSBuild 参数里统一传入 `/p:SkipLongPathsCheck=true`，正常构建不需要
+再设置注册表。若直接在 Visual Studio 里编译仍被该守卫拦住，可以传入
+`/p:SkipLongPathsCheck=true`，或以管理员身份运行一次：
 
 ```powershell
 .\tools\build\setup-dev-environment.ps1
@@ -65,10 +85,7 @@ $env:https_proxy = "http://localhost:1080"
 
 ## 打包安装器
 
-```powershell
-.\tools\build\build-installer.ps1 -Platform x64 -Configuration Release
-```
-
+上面的第 3、4 步已经完成安装器构建与发布包打包，无需重复执行。
 安装器（WiX）位于 `installer/`，只收集原生产物，不再包含 WinAppSDK 与 WinUI3 组件。
 
 ## 代码规范

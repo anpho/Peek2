@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
-  "name": "powertoys",
-  "description": "Native dependencies for PowerToys consumed via vcpkg manifest mode.",
+  "name": "peek2",
+  "description": "Native dependencies for Peek2 consumed via vcpkg manifest mode.",
   "homepage": "https://github.com/anpho/Peek2",
   "license": "MIT",
   "dependencies": [

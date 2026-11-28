@@ -317,16 +317,17 @@ namespace
             if (name == L"script" || name == L"style" || name == L"head")
             {
                 // The content of these is not shown, so the text of the element is
-                // jumped over.
-                const std::wstring closing_tag = L"</" + name;
-                const size_t end = m_page.find(closing_tag, m_position);
+                // jumped over. The tag name is normalized but the page is not, so
+                // look for the closing tag in a lower-cased copy of the remainder.
+                const std::wstring lower = ToLower(m_page.substr(m_position));
+                const size_t end = lower.find(L"</" + name);
                 if (end == std::wstring::npos)
                 {
                     m_position = m_page.size();
                 }
                 else
                 {
-                    const size_t tag_end = m_page.find(L'>', end);
+                    const size_t tag_end = m_page.find(L'>', m_position + end);
                     m_position = tag_end == std::wstring::npos ? m_page.size() : tag_end + 1;
                 }
 
@@ -1006,11 +1007,15 @@ namespace html
         Parser parser(page);
         const std::vector<Node> nodes = parser.Parse();
 
-        // Only the part of the page that is shown is drawn.
+        // Only the part of the page that is shown is drawn. The DC belongs to the
+        // preview host and is reused, so the clipping has to be undone afterwards.
+        const int saved = SaveDC(dc);
         IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
 
         Painter painter(dc, area, dpi, offset);
         painter.Render(nodes);
-        return painter.Height();
+        const int height = painter.Height();
+        RestoreDC(dc, saved);
+        return height;
     }
 }

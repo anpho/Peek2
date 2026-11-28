@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Shared build helper functions for PowerToys build scripts.
+Shared build helper functions for the Peek2 build scripts.
 
 .DESCRIPTION
 This file provides reusable helper functions used by the build scripts:
@@ -19,9 +19,11 @@ Dot-source this file from a script to load helpers:
 . "$PSScriptRoot\build-common.ps1"
 
 ERROR DETAILS
-When a build fails, check the logs in <repo>\artifacts\logs\<project name>\, where <repo> is the repo/worktree
-containing the project being built (first parent folder with PowerToys.slnx) and <project name> is the
-solution or project file name without its extension:
+On GitHub Actions (GITHUB_ACTIONS=true), all MSBuild output goes to STDOUT/STDERR so it appears
+directly in the Actions log; no log files or binary logs are written.
+For local builds, text and binary logs are written to <repo>\artifacts\logs\<project name>\, where
+<repo> is the repo/worktree containing the project being built and <project name> is the solution or
+project file name without its extension:
 - build.<configuration>.<platform>.all.log — full MSBuild text log
 - build.<configuration>.<platform>.errors.log — extracted errors only
 - build.<configuration>.<platform>.warnings.log — extracted warnings only
@@ -73,35 +75,51 @@ function RunMSBuild {
         [string]$Configuration
     )
 
-    # Logs go to <repo>\artifacts\logs\<project name>\, not the project folder: the context-menu
-    # projects run MakeAppx on their own folder before compiling, and MSBuild's open log files
-    # there make it fail with 0x80070020 (file in use).
-    $projectName = [System.IO.Path]::GetFileNameWithoutExtension($Solution)
-    $logRoot = Join-Path (Get-ProjectRepoRoot $Solution) "artifacts\logs\$projectName"
-    New-Item -ItemType Directory -Path $logRoot -Force | Out-Null
+    # GitHub Actions shows console output in the job log. Keep everything on STDOUT/STDERR
+    # there: no text logs, no binary log, and no console logger that hides normal messages.
+    $inCI = $env:GITHUB_ACTIONS -eq 'true'
 
-    $cfg = $null
-    if ($Configuration) { $cfg = $Configuration.ToLower() } else { $cfg = 'unknown' }
-    $plat = $null
-    if ($Platform) { $plat = $Platform.ToLower() } else { $plat = 'unknown' }
-
-    $allLog = Join-Path $logRoot ("build.{0}.{1}.all.log" -f $cfg, $plat)
-    $warningLog = Join-Path $logRoot ("build.{0}.{1}.warnings.log" -f $cfg, $plat)
-    $errorsLog = Join-Path $logRoot ("build.{0}.{1}.errors.log" -f $cfg, $plat)
-    $binLog = Join-Path $logRoot ("build.{0}.{1}.trace.binlog" -f $cfg, $plat)
+    $allLog = $null
+    $errorsLog = $null
+    $binLog = $null
 
     $base = @(
         $Solution
         "/p:Platform=$Platform"
         "/p:Configuration=$Configuration"
+        # CI runners are clean machines and do not necessarily have the developer
+        # long-path registry setting. The Peek2 tree has no MAX_PATH-exceeding paths,
+        # so bypass the onboarding guard here; it must not block a clean build.
+        '/p:SkipLongPathsCheck=true'
         "/verbosity:normal"
-        '/clp:Summary;PerformanceSummary;ErrorsOnly;WarningsOnly'
-        "/fileLoggerParameters:LogFile=$allLog;Verbosity=detailed"
-        "/fileLoggerParameters1:LogFile=$warningLog;WarningsOnly"
-        "/fileLoggerParameters2:LogFile=$errorsLog;ErrorsOnly"
-        "/bl:$binLog"
-        '/nologo'
     )
+
+    if ($inCI) {
+        $base += '/clp:Summary;PerformanceSummary'
+    } else {
+        # Local logs go to <repo>\artifacts\logs\<project name>\, not the project folder:
+        # the context-menu projects run MakeAppx on their own folder before compiling, and
+        # MSBuild's open log files there make it fail with 0x80070020 (file in use).
+        $projectName = [System.IO.Path]::GetFileNameWithoutExtension($Solution)
+        $logRoot = Join-Path (Get-ProjectRepoRoot $Solution) "artifacts\logs\$projectName"
+        New-Item -ItemType Directory -Path $logRoot -Force | Out-Null
+
+        $cfg = if ($Configuration) { $Configuration.ToLower() } else { 'unknown' }
+        $plat = if ($Platform) { $Platform.ToLower() } else { 'unknown' }
+
+        $allLog = Join-Path $logRoot ("build.{0}.{1}.all.log" -f $cfg, $plat)
+        $warningLog = Join-Path $logRoot ("build.{0}.{1}.warnings.log" -f $cfg, $plat)
+        $errorsLog = Join-Path $logRoot ("build.{0}.{1}.errors.log" -f $cfg, $plat)
+        $binLog = Join-Path $logRoot ("build.{0}.{1}.trace.binlog" -f $cfg, $plat)
+
+        $base += '/clp:Summary;PerformanceSummary;ErrorsOnly;WarningsOnly'
+        $base += "/fileLoggerParameters:LogFile=$allLog;Verbosity=detailed"
+        $base += "/fileLoggerParameters1:LogFile=$warningLog;WarningsOnly"
+        $base += "/fileLoggerParameters2:LogFile=$errorsLog;ErrorsOnly"
+        $base += "/bl:$binLog"
+    }
+
+    $base += '/nologo'
 
     $cmd = $base + ($ExtraArgs -split ' ')
     Write-Host (("[MSBUILD] {0}" -f ($cmd -join ' ')))
@@ -110,7 +128,11 @@ function RunMSBuild {
     try {
         & msbuild.exe @cmd
         if ($LASTEXITCODE -ne 0) {
-            Write-Error (("Build failed: {0}  {1}`nSee logs:`n  All: {2}`n  Errors: {3}`n  Binlog: {4}" -f $Solution, $ExtraArgs, $allLog, $errorsLog, $binLog))
+            if ($inCI) {
+                Write-Error ("Build failed: {0}  {1}" -f $Solution, $ExtraArgs)
+            } else {
+                Write-Error (("Build failed: {0}  {1}`nSee logs:`n  All: {2}`n  Errors: {3}`n  Binlog: {4}" -f $Solution, $ExtraArgs, $allLog, $errorsLog, $binLog))
+            }
             exit $LASTEXITCODE
         }
     } finally {
@@ -144,7 +166,7 @@ function Get-ProjectSolutionDir {
     )
 
     # Returns the $(SolutionDir) (with a trailing '\') that a solution build gives this project, or $null
-    # when the project is outside a PowerToys repo/worktree. Checks PowerToys.slnx first, then the nearest
+    # when the project is outside a Peek2 repo/worktree. Checks PowerToys.slnx first, then the nearest
     # parent folder whose .sln/.slnx lists the project (e.g. installer\Peek2Setup.slnx), then falls
     # back to the repo root.
     $projectFull = [System.IO.Path]::GetFullPath($ProjectPath)

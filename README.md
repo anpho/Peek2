@@ -9,7 +9,7 @@
 在资源管理器中选中文件，按一下空格键即可预览它；再按空格键或 `Esc` 关闭预览。
 
 <p align="center">
-  <img src="src/modules/peek/Peek.UI.Native/Assets/Peek/Icon.ico" alt="Peek2" width="96" height="96">
+  <img src="docs/icon.png" alt="Peek2" width="96" height="96">
 </p>
 
 ## 目录
@@ -35,8 +35,8 @@
 | PDF | 使用系统 `Windows.Data.Pdf` 渲染，多页文档左侧显示缩略图、右侧显示整页 |
 | TIFF | WIC 多帧解码，多页文档左侧显示缩略图、右侧显示整页 |
 | 视频 / 音频 | 使用系统媒体引擎（`IMFMediaEngine`）播放，自动支持系统媒体扩展（H.265 / AV1 / VP9 等）；画面保持原始比例，窗口放大缩小时等比缩放 |
-| Markdown | 由内置渲染器排版：标题、列表、表格、代码块、引用与链接；`Ctrl + 滚轮` 不可用时按原样显示 |
-| 网页 | 同上，按标题、段落、列表、表格与代码块排版，不显示源码 |
+| Markdown | `.md` 等由内置渲染器排版：标题、列表、表格、代码块、引用与链接；内容超出窗口时可滚轮滚动，也可用 `Ctrl + 滚轮` 缩放，显示的是排版后的文档而不是源码 |
+| 网页 | `.html` / `.htm` 同上，按标题、段落、列表、表格与代码块排版；不是完整的浏览器引擎，不执行 JavaScript、不加载外部资源（`script` / `style` / `head` 会被跳过） |
 | 其他类型 | 回退到资源管理器使用的 Shell 预览处理器，其次为图标与文件信息卡片 |
 | 文件管理 | 置顶预览、打开方式、删除到回收站（可二次确认） |
 
@@ -108,7 +108,6 @@ x64\Release\WinUI3Apps\PowerToys.Peek.UI.exe --settings
 | 程序自身的注册表 | `HKCU\Software\anpho\Peek2` |
 | 链接协议 | `HKCR\peek2`（`peek2://`） |
 | 开机自启 | `HKCU\...\CurrentVersion\Run` 的 `anpho.Peek2` 值 |
-| 组策略 | `HKLM/HKCU\Software\Policies\anpho\Peek2` |
 | 事件提供程序 | `anpho.Peek2`（GUID `{EAE10ED3-5349-40D0-A76F-A87440E4F2D1}`） |
 
 安装器也不会注册或清理上游的 MSIX 包（PowerToys 与命令面板）与上游模块的注册表项。
@@ -145,21 +144,35 @@ $env:PEEK_LANG = "zh-CN"
 
 ### 编译
 
+下面是一条与发布工作流一致、可在本地直接复制的 Release 构建路径（PowerShell，在仓库根目录执行）：
+
 ```powershell
-# 首次编译前还原依赖
+# 1. 还原依赖，并构建托盘程序（runner）与预览窗口（Peek.UI.Native）
 .\tools\build\build-essentials.cmd
 
-# 编译整个解决方案
-.\tools\build\build.ps1 -Platform x64 -Configuration Debug
+# 2.（可选）指定版本；不执行则用 src\Version.props 中的当前值
+.\tools\build\versionSetting.ps1 -versionNumber 0.1.0 -DevEnvironment 'Local'
+
+# 3. 构建整个解决方案（含 Shell 扩展）
 .\tools\build\build.ps1 -Platform x64 -Configuration Release
+
+# 4. 构建安装器（若第 2 步设了版本，这里传同一个值；否则去掉 -Version）
+.\tools\build\build-installer.ps1 -Platform x64 -Configuration Release -Version 0.1.0 -Force -SkipBuild
+
+# 5. 打包发布文件（peek2.zip 与 peek2_setup.exe，输出到 artifacts\release）
+.\tools\build\package-release.ps1 -Platform x64 -Configuration Release
 ```
 
-产物位于 `x64\<Configuration>\`：
+CI 会从 `v*` tag 取版本号（去掉 `v`），用 `versionSetting.ps1 -DevEnvironment 'CI'` 写入，
+再把同一个版本传给 `build-installer.ps1 -Version`，保证 exe 与安装包内部版本与 tag 一致。
+跳过第 2 步时，第 4 步也要去掉 `-Version 0.1.0`。需要 Debug 构建时，把上面命令中的
+`Release` 统一换成 `Debug`。产物位于 `x64\Release\`：
 
 ```
 x64/Release/Peek2.exe                         # 托盘图标与热键宿主
 x64/Release/WinUI3Apps/PowerToys.Peek.UI.exe  # 预览窗口（原生，无 WinAppSDK）
 x64/Release/WinUI3Apps/PowerToys.Peek.dll     # Shell 扩展（预览处理器）
+x64/Release/PowerToys.Interop.dll             # COM 接口
 ```
 
 > **提示**：如果 `cl.exe` 报 `MSB6001`，多半是环境里同时存在 `http_proxy` 与 `HTTP_PROXY`
@@ -205,13 +218,13 @@ doc/                       开发文档
 | --- | --- | --- |
 | 定位 | 三十多个 Windows 工具的集合 | 只做文件预览 |
 | 界面技术栈 | WinUI 3 + Windows App SDK + .NET | 原生 Win32 + WTL（C++20），**不依赖 .NET** |
-| 仓库文件数 | 9,868 | 416 |
-| 源码体积 | 228.4 MB | 3.6 MB |
-| 代码行数 | 1,424,697 | 90,682 |
+| 仓库文件数 | 9,868 | 422 |
+| 源码体积 | 228.4 MB | 3.9 MB |
+| 代码行数 | 1,424,697 | 92,100 |
 | └ C# | 703,103 | 0 |
 | └ XAML | 47,602 | 0 |
-| └ C++ | 570,136 | 87,604 |
-| 工程文件 | 400（267 个 C# + 133 个 C++） | 20（全部 C++） |
+| └ C++ | 570,136 | 88,318 |
+| 工程文件 | 400（267 个 C# + 133 个 C++） | 19（全部 C++；另有 2 个 WiX 安装器工程） |
 | 功能模块 | 32 | 1（Peek） |
 | NuGet 依赖 | 118 个包 | 9 个包 |
 | vcpkg 依赖 | libwebp、spdlog | libwebp、spdlog |
@@ -222,15 +235,14 @@ doc/                       开发文档
 > 文件数与源码体积不含第三方源码目录：上游把第三方库放在 NuGet 与 vcpkg 里，没有这个目录；
 > 本项目的 `3rd-party/wtl/` 是唯一的源码依赖，另有 22 个文件。
 
-Release 构建的运行时产物共 5 个二进制、4.8 MB：
+Release 构建的运行时产物共 4 个二进制、约 2.4 MB：
 
 | 文件 | 大小 | 说明 |
 | --- | --- | --- |
-| `Peek2.exe` | 1.34 MB | 托盘图标与热键宿主 |
-| `WinUI3Apps/PowerToys.Peek.UI.exe` | 0.45 MB | 预览窗口 |
+| `Peek2.exe` | 1.11 MB | 托盘图标与热键宿主 |
+| `WinUI3Apps/PowerToys.Peek.UI.exe` | 0.51 MB | 预览窗口 |
 | `WinUI3Apps/PowerToys.Peek.dll` | 0.50 MB | Shell 扩展（预览处理器） |
 | `PowerToys.Interop.dll` | 0.31 MB | COM 接口 |
-| `PowerToys.GPOWrapper.dll` | 2.00 MB | 组策略读取 |
 
 去掉 .NET 与 Windows App SDK 之后，安装包比上游小了约 **99%**，并且不再需要用户机器上
 预装任何运行时。
@@ -238,6 +250,8 @@ Release 构建的运行时产物共 5 个二进制、4.8 MB：
 ## 已知限制
 
 - 自研 PDF 预览目前只支持浏览与缩放，暂不支持文本选择、复制、搜索与打印。
+- Markdown / 网页预览使用程序自带的渲染器，不是完整的浏览器引擎：不执行 JavaScript，也不加载外部资源，
+  `HtmlRenderer` 会跳过 `script`、`style`、`head` 标签的内容；超出窗口时可滚轮滚动。
 - 预览处理器只能显示“当前文件夹中的文件列表”这一段内容，这是 Shell 的限制。
 
 ## 许可证

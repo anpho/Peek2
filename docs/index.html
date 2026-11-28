@@ -7,7 +7,7 @@
 <meta name="description" content="Peek2 是一个原生 Windows 文件预览工具：窗口大小跟随内容，支持 PDF、TIFF、图片与音视频播放，界面用 C++20 与 WTL 重写，不依赖 .NET、Windows App SDK 或 WinUI。">
 <meta property="og:title" content="Peek2 — 基于 PowerToys Peek 的原生文件预览工具">
 <meta property="og:description" content="在资源管理器中按一下空格键即可预览文件。原生 Win32 实现，安装包只有 2.9 MB。">
-<meta property="og:image" content="icon.png">
+<meta property="og:image" content="https://anpho.github.io/Peek2/icon.png">
 <meta property="og:type" content="website">
 <link rel="icon" type="image/png" href="favicon.png">
 <style>
@@ -237,10 +237,14 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                 在资源管理器里选中文件，按一下空格键就能看它；窗口大小跟着内容走，页面铺满，不留黑边。
             </p>
             <div class="buttons">
-                <a class="button primary" href="https://github.com/anpho/Peek2/releases/latest/download/peek2_setup.exe">下载安装包</a>
-                <a class="button" href="https://github.com/anpho/Peek2/releases/latest/download/peek2.zip">免安装版</a>
+                <a class="button primary" href="https://github.com/anpho/Peek2/releases">下载安装包</a>
+                <a class="button" href="https://github.com/anpho/Peek2/releases">免安装版</a>
+                <a class="button" href="https://github.com/anpho/Peek2/blob/main/doc/building.md">从源码构建</a>
                 <a class="button" href="https://github.com/anpho/Peek2">查看源码</a>
             </div>
+            <p style="margin:.8rem 0 0;color:var(--fg-soft);font-size:.9rem">
+                发布包将在首个 <code>v*</code> tag 推送后提供；在此之前可从源码构建。
+            </p>
         </div>
         <div class="shot">
             <img src="icon.png" alt="Peek2 的图标：文件上的放大镜">
@@ -251,7 +255,7 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
         <div class="stat"><b>2.9 MB</b><span>安装包体积</span></div>
         <div class="stat"><b>0</b><span>运行时依赖（仅系统自带组件）</span></div>
         <div class="stat"><b>C++20</b><span>原生 Win32 + WTL 实现</span></div>
-        <div class="stat"><b>90,682</b><span>行代码</span></div>
+        <div class="stat"><b>92,100</b><span>行代码</span></div>
     </div>
 </div>
 
@@ -275,6 +279,14 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                     自己的文档渲染
                 </h3>
                 <p>PDF 与 TIFF 用系统的 PDF 引擎渲染，多页文档在左侧带缩略图条，可以直接跳页。渲染用双倍位图，缩放后依然清晰。</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+                    Markdown 与网页预览
+                </h3>
+                <p>内置渲染器把 Markdown 与网页按排版后的文档显示：标题、列表、表格、代码块与引用都用界面字体绘制，超出窗口可滚轮滚动。它不是完整的浏览器引擎，不执行 JavaScript，也不加载外部资源。</p>
             </div>
 
             <div class="card">
@@ -306,7 +318,7 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                     <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     不碰上游的注册表
                 </h3>
-                <p>设置、策略与标识都写在 <code>anpho\Peek2</code> 下面，与系统里的 PowerToys 完全分开，可以与它同时安装。</p>
+                <p>设置与标识都写在 <code>anpho\Peek2</code> 下面，与系统里的 PowerToys 完全分开，可以与它同时安装；组策略支持已移除。</p>
             </div>
 
         </div>
@@ -325,9 +337,9 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                 <tbody>
                     <tr><td>定位</td><td>三十多个 Windows 工具的集合</td><td class="right"><strong>只做文件预览</strong></td></tr>
                     <tr><td>界面技术栈</td><td>WinUI 3 + Windows App SDK + .NET</td><td class="right"><strong>原生 Win32 + WTL（C++20）</strong></td></tr>
-                    <tr><td>仓库文件数</td><td>9,868</td><td class="right"><strong>416</strong></td></tr>
-                    <tr><td>源码体积</td><td>228.4 MB</td><td class="right"><strong>3.6 MB</strong></td></tr>
-                    <tr><td>代码行数</td><td>1,424,697</td><td class="right"><strong>90,682</strong></td></tr>
+                    <tr><td>仓库文件数</td><td>9,868</td><td class="right"><strong>422</strong></td></tr>
+                    <tr><td>源码体积</td><td>228.4 MB</td><td class="right"><strong>3.9 MB</strong></td></tr>
+                    <tr><td>代码行数</td><td>1,424,697</td><td class="right"><strong>92,100</strong></td></tr>
                     <tr><td>C# / XAML 行数</td><td>703,103 / 47,602</td><td class="right"><strong>0 / 0</strong></td></tr>
                     <tr><td>功能模块</td><td>32</td><td class="right"><strong>1（Peek）</strong></td></tr>
                     <tr><td>运行时依赖</td><td>.NET 运行时 + Windows App SDK + WebView2</td><td class="right"><strong>仅系统自带组件</strong></td></tr>
@@ -383,14 +395,19 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
 <pre><code>git clone https://github.com/anpho/Peek2.git
 cd Peek2
 
-# 还原依赖
-.\tools\build\build.ps1 -Platform x64 -Configuration Release -RestoreOnly
+# 还原依赖，并构建托盘程序（runner）与预览窗口（Peek.UI.Native）
+.\tools\build\build-essentials.cmd
 
-# 构建预览窗口与托盘程序
-.\tools\build\build.ps1 -Platform x64 -Configuration Release -Path src\modules\peek\Peek.UI.Native
-.\tools\build\build.ps1 -Platform x64 -Configuration Release -Path src\runner
+#（可选）指定版本；不执行则用 src\Version.props 中的当前值
+.\tools\build\versionSetting.ps1 -versionNumber 0.1.0 -DevEnvironment 'Local'
 
-# 打包发布文件
+# 构建整个解决方案（含 Shell 扩展）
+.\tools\build\build.ps1 -Platform x64 -Configuration Release
+
+# 构建安装器（若上面设了版本，这里传同一个值；否则去掉 -Version）
+.\tools\build\build-installer.ps1 -Platform x64 -Configuration Release -Version 0.1.0 -Force -SkipBuild
+
+# 打包发布文件（peek2.zip 与 peek2_setup.exe）
 .\tools\build\package-release.ps1 -Platform x64 -Configuration Release</code></pre>
         <p style="margin-top:1rem;color:var(--fg-soft);font-size:.92rem">
             产物会落在 <code>x64\Release</code>，打包脚本写出 <code>peek2.zip</code> 与 <code>peek2_setup.exe</code>。

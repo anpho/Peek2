@@ -8,8 +8,9 @@ namespace
 {
     constexpr unsigned long long kMaxBytes = 8ull * 1024ull * 1024ull;
 
-    // The code page of utf-16. The constant of the headers is not always there.
-    constexpr UINT kUtf16CodePage = 1200;
+    // The code pages of utf-16. The constants of the headers are not always there.
+    constexpr UINT kUtf16LeCodePage = 1200;
+    constexpr UINT kUtf16BeCodePage = 1201;
 }
 
 namespace preview
@@ -55,14 +56,27 @@ namespace preview
             return {};
         }
 
-        // A file in utf-16 starts with the mark of the byte order.
+        // A file in utf-16 starts with the mark of the byte order, which tells
+        // whether the code units are stored little or big endian first.
+        UINT utf16_code_page = 0;
         if (bytes.size() >= 2 &&
             static_cast<unsigned char>(bytes[0]) == 0xFF &&
             static_cast<unsigned char>(bytes[1]) == 0xFE)
         {
+            utf16_code_page = kUtf16LeCodePage;
+        }
+        else if (bytes.size() >= 2 &&
+                 static_cast<unsigned char>(bytes[0]) == 0xFE &&
+                 static_cast<unsigned char>(bytes[1]) == 0xFF)
+        {
+            utf16_code_page = kUtf16BeCodePage;
+        }
+
+        if (utf16_code_page != 0)
+        {
             const int count = static_cast<int>(bytes.size() / 2);
             std::wstring text(static_cast<size_t>(count), L'\0');
-            const int length = MultiByteToWideChar(kUtf16CodePage, 0, bytes.data(), count * 2, text.data(), count);
+            const int length = MultiByteToWideChar(utf16_code_page, 0, bytes.data(), count * 2, text.data(), count);
             if (length <= 0)
             {
                 if (status)
@@ -74,6 +88,12 @@ namespace preview
             }
 
             text.resize(static_cast<size_t>(length));
+            // The mark itself is not part of the text.
+            if (!text.empty() && text.front() == L'\xFEFF')
+            {
+                text.erase(text.begin());
+            }
+
             return text;
         }
 

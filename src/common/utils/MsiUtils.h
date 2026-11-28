@@ -11,16 +11,16 @@
 
 namespace // Strings in this namespace should not be localized
 {
-    const inline wchar_t POWER_TOYS_UPGRADE_CODE[] = L"{42B84BF7-5FBF-473B-9C8B-049DC16F7708}";
-    const inline wchar_t POWER_TOYS_UPGRADE_CODE_USER[] = L"{D8B559DB-4C98-487A-A33F-50A8EEE42726}";
-    const inline wchar_t POWERTOYS_EXE_COMPONENT[] = L"{A2C66D91-3485-4D00-B04D-91844E6B345B}";
+    const inline wchar_t PEEK2_UPGRADE_CODE[] = L"{90B8CDFD-F855-4DA8-8655-44A255DC7F4F}";
+    const inline wchar_t PEEK2_UPGRADE_CODE_USER[] = L"{2D10E72F-977B-4C39-B6EC-849C195678A1}";
+    const inline wchar_t PEEK2_EXE_COMPONENT[] = L"{30261594-41A6-4509-AD09-FBC4E692F441}";
 }
 
 std::optional<std::wstring> GetMsiPackageInstalledPath(bool perUser)
 {
     constexpr size_t guid_length = 39;
     wchar_t product_ID[guid_length];
-    std::wstring upgradeCode = (perUser ? POWER_TOYS_UPGRADE_CODE_USER : POWER_TOYS_UPGRADE_CODE);
+    std::wstring upgradeCode = (perUser ? PEEK2_UPGRADE_CODE_USER : PEEK2_UPGRADE_CODE);
     if (const bool found = ERROR_SUCCESS == MsiEnumRelatedProductsW(upgradeCode.c_str(), 0, 0, product_ID); !found)
     {
         return std::nullopt;
@@ -54,7 +54,7 @@ std::optional<std::wstring> GetMsiPackageInstalledPath(bool perUser)
 
     wchar_t path[MAX_PATH];
     DWORD path_size = MAX_PATH;
-    MsiGetComponentPathW(product_ID, POWERTOYS_EXE_COMPONENT, path, &path_size);
+    MsiGetComponentPathW(product_ID, PEEK2_EXE_COMPONENT, path, &path_size);
     if (!path_size)
     {
         return std::nullopt;

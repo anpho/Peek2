@@ -67,6 +67,11 @@ public:
     // The message that tells the render window that the first frame is ready.
     static constexpr UINT FirstFrameMessage() { return WM_APP + 0x2A; }
 
+    // Media engine events are delivered on the engine thread. They are posted to a
+    // message-only window so that they are handled on the UI thread that owns the
+    // previewer.
+    static constexpr UINT EngineEventMessage() { return WM_APP + 0x2B; }
+
 private:
     class EngineNotify;
 

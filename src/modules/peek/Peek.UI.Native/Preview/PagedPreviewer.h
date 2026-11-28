@@ -49,6 +49,7 @@ private:
 
     void ReleaseThumbnails();
     void ReleasePage();
+    void ResetAttemptState();
     void EnsurePageBitmap();
     void EnsureThumbnail(size_t index);
     RECT PageRect() const;

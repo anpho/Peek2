@@ -4,16 +4,16 @@
   </PropertyGroup>
   <Import Project="$(RepoRoot)src\Version.props" />
   <PropertyGroup>
-    <Copyright>Copyright (C) Microsoft Corporation. All rights reserved.</Copyright>
-    <AssemblyCopyright>Copyright (C) Microsoft Corporation. All rights reserved.</AssemblyCopyright>
-    <AssemblyProduct>PowerToys</AssemblyProduct>
-    <AssemblyCompany>Microsoft Corp.</AssemblyCompany>
-    <Company>Microsoft Corporation</Company>
-    <Authors>Microsoft Corporation</Authors>
-    <Product>PowerToys</Product>
+    <Copyright>Copyright (C) anpho. All rights reserved.</Copyright>
+    <AssemblyCopyright>Copyright (C) anpho. All rights reserved.</AssemblyCopyright>
+    <AssemblyProduct>Peek2</AssemblyProduct>
+    <AssemblyCompany>anpho</AssemblyCompany>
+    <Company>anpho</Company>
+    <Authors>anpho</Authors>
+    <Product>Peek2</Product>
     <NeutralLanguage>en-US</NeutralLanguage>
     <Platforms>x64;ARM64</Platforms>
-    <PackageTags>PowerToys</PackageTags>
+    <PackageTags>Peek2</PackageTags>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisMode>Recommended</AnalysisMode>
     <_SkipUpgradeNetAnalyzersNuGetWarning>true</_SkipUpgradeNetAnalyzersNuGetWarning>
@@ -83,7 +83,7 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <_PropertySheetDisplayName>PowerToys.Root.Props</_PropertySheetDisplayName>
+    <_PropertySheetDisplayName>Peek2.Root.Props</_PropertySheetDisplayName>
     <ForceImportBeforeCppProps>$(RepoRoot)Cpp.Build.props</ForceImportBeforeCppProps>
   </PropertyGroup>
 

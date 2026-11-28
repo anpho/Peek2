@@ -1,10 +1,10 @@
-﻿<?define UpgradeCode="6341382d-c0a9-4238-9188-be9607e3fab2"?>
+﻿<?define UpgradeCode="D0FE8F8C-826B-41B6-AB0F-89C23B2E76EB"?>
 
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util" xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
 
     <?include $(sys.CURRENTDIR)\Common.wxi?>
 
-    <Bundle Name="Peek2 $(var.Peek2Platform)" Version="$(var.Version)" Manufacturer="Microsoft Corporation" IconSourceFile="$(var.BinDir)svgs\icon.ico" UpgradeCode="$(var.UpgradeCode)">
+    <Bundle Name="Peek2 $(var.Peek2Platform)" Version="$(var.Version)" Manufacturer="anpho" IconSourceFile="$(var.BinDir)svgs\icon.ico" UpgradeCode="$(var.UpgradeCode)">
         <BootstrapperApplication>
             <bal:WixStandardBootstrapperApplication 
                 LicenseFile="$(var.RepoDir)\installer\License.rtf" 
@@ -19,9 +19,9 @@
 
 
         <?if $(var.PerUser) = "true" ?>
-            <Variable Name="InstallFolder" Type="formatted" Value="[LocalAppDataFolder]PowerToys" bal:Overridable="yes" />
+            <Variable Name="InstallFolder" Type="formatted" Value="[LocalAppDataFolder]Peek2" bal:Overridable="yes" />
         <?else?>
-            <Variable Name="InstallFolder" Type="formatted" Value="$(var.PlatformProgramFiles)PowerToys" bal:Overridable="yes" />
+            <Variable Name="InstallFolder" Type="formatted" Value="$(var.PlatformProgramFiles)Peek2" bal:Overridable="yes" />
         <?endif?>
 
         <Log Disable="no" Prefix="peek2-bootstrapper-msi-$(var.Version)" Extension=".log" />
@@ -36,8 +36,8 @@
       <Variable Name="DetectedPeek2Version" Type="version" Value="0.0.0.0" />
       <Variable Name="DetectedPeek2UserVersion" Type="version" Value="0.0.0.0" />
 
-      <util:ProductSearch Id="SearchInstalledPeek2Version" Variable="DetectedPeek2Version" UpgradeCode="42B84BF7-5FBF-473B-9C8B-049DC16F7708" Result="version" />
-      <util:ProductSearch Id="SearchInstalledPeek2UserVersion" Variable="DetectedPeek2UserVersion" UpgradeCode="D8B559DB-4C98-487A-A33F-50A8EEE42726" Result="version" />
+      <util:ProductSearch Id="SearchInstalledPeek2Version" Variable="DetectedPeek2Version" UpgradeCode="90B8CDFD-F855-4DA8-8655-44A255DC7F4F" Result="version" />
+      <util:ProductSearch Id="SearchInstalledPeek2UserVersion" Variable="DetectedPeek2UserVersion" UpgradeCode="2D10E72F-977B-4C39-B6EC-849C195678A1" Result="version" />
 
       <?if $(var.PerUser) = "true" ?>
         <bal:Condition Message="Peek2 is already installed on this system for all users. We recommend first uninstalling that version before installing this one." Condition="MinimumVersion &gt;= DetectedPeek2Version OR WixBundleInstalled" />

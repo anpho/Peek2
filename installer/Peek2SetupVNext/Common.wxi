@@ -24,7 +24,7 @@
         <?define RegistryScope="HKCU" ?>
         <?define InstallScope="perUser" ?>
         <?define InstallPrivileges="limited" ?>
-        <?define UpgradeCodeGUID="D8B559DB-4C98-487A-A33F-50A8EEE42726" ?>
+        <?define UpgradeCodeGUID="2D10E72F-977B-4C39-B6EC-849C195678A1" ?>
    <?else?>
         <?define PerMachineYesNo="yes"?>
         <?define MSIPath="MachineSetup"?>
@@ -33,14 +33,14 @@
         <?define RegistryScope="HKLM" ?>
         <?define InstallScope="perMachine" ?>
         <?define InstallPrivileges="elevated" ?>
-        <?define UpgradeCodeGUID="42B84BF7-5FBF-473B-9C8B-049DC16F7708" ?>
+        <?define UpgradeCodeGUID="90B8CDFD-F855-4DA8-8655-44A255DC7F4F" ?>
   <?endif?>
 
   <!--
     DACL for every folder PowerToys adds to the machine PATH.
 
     D:P is the point: it drops inherited ACEs. A per-machine INSTALLFOLDER is overridable
-    (Peek2.wxs InstallFolder), and a custom root such as C:\PowerToys inherits
+    (Peek2.wxs InstallFolder), and a custom root such as C:\Peek2 inherits
     "Authenticated Users: Modify" from the drive root - which would let any standard user plant
     binaries in a folder that every process on the machine searches. SYSTEM and Administrators
     keep full control; BUILTIN\Users keep read + execute so non-admins can still run the commands.

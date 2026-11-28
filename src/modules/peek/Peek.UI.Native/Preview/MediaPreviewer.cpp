@@ -202,13 +202,46 @@ private:
     bool m_mouse_tracked = false;
 };
 
-// Receives the media engine events on the thread that created the engine.
-class MediaPreviewer::EngineNotify : public IMFMediaEngineNotify
+// Receives the media engine events on the thread that created the engine. The engine
+// can fire callbacks on its own thread while the UI thread tears the previewer down,
+// so the callback only posts a message to a message-only window owned by this object.
+// The previewer is touched exclusively from that window's handler, on the UI thread.
+class MediaPreviewer::EngineNotify : public IMFMediaEngineNotify,
+                                     public CWindowImpl<EngineNotify>
 {
 public:
+    DECLARE_WND_CLASS(L"Peek.MediaEngineNotify")
+
     explicit EngineNotify(MediaPreviewer* owner) :
         m_owner(owner)
     {
+        Create(HWND_MESSAGE, nullptr, nullptr, 0);
+    }
+
+    ~EngineNotify()
+    {
+        if (m_hWnd)
+        {
+            DestroyWindow();
+        }
+    }
+
+    // Called on the UI thread before the previewer goes away. A queued message may
+    // outlive the window when the engine still holds a reference to this object.
+    void DetachOwner() { m_owner = nullptr; }
+
+    BEGIN_MSG_MAP(EngineNotify)
+        MESSAGE_HANDLER(MediaPreviewer::EngineEventMessage(), OnEngineEventMessage)
+    END_MSG_MAP()
+
+    LRESULT OnEngineEventMessage(UINT, WPARAM wParam, LPARAM lParam, BOOL&)
+    {
+        if (m_owner)
+        {
+            m_owner->OnEngineEvent(static_cast<DWORD>(wParam), static_cast<DWORD_PTR>(lParam));
+        }
+
+        return 0;
     }
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** object) override
@@ -249,9 +282,13 @@ public:
     {
         static_cast<void>(param2);
 
-        if (m_owner)
+        // Shutdown() has returned but a callback may still be in flight. Only the
+        // message-only window is touched here; it is destroyed together with this
+        // object once the engine has released its last reference.
+        if (m_hWnd)
         {
-            m_owner->OnEngineEvent(event, param1);
+            ::PostMessageW(m_hWnd, MediaPreviewer::EngineEventMessage(),
+                           static_cast<WPARAM>(event), static_cast<LPARAM>(param1));
         }
 
         return S_OK;
@@ -267,6 +304,12 @@ MediaPreviewer::MediaPreviewer() = default;
 MediaPreviewer::~MediaPreviewer()
 {
     DestroyHost();
+
+    if (m_icon)
+    {
+        DestroyIcon(m_icon);
+        m_icon = nullptr;
+    }
 
     if (m_mf_started)
     {
@@ -472,12 +515,12 @@ void MediaPreviewer::PaintPlaceholder(HDC dc, const RECT& client)
 {
     // Until the engine has rendered, the icon and the name of the file are shown,
     // so that the window does not stay empty.
-    const int scale = static_cast<int>(m_dpi == 0 ? 96 : m_dpi) / 96;
-    const int icon_size = 64 * scale;
-    const int padding = 32 * scale;
+    const int dpi = static_cast<int>(m_dpi == 0 ? 96 : m_dpi);
+    const int icon_size = MulDiv(64, dpi, 96);
+    const int padding = MulDiv(32, dpi, 96);
 
     int icon_left = client.left + (client.right - client.left - icon_size) / 2;
-    int icon_top = client.top + (client.bottom - client.top - icon_size) / 2 - 20 * scale;
+    int icon_top = client.top + (client.bottom - client.top - icon_size) / 2 - MulDiv(20, dpi, 96);
 
     if (m_icon)
     {
@@ -487,7 +530,7 @@ void MediaPreviewer::PaintPlaceholder(HDC dc, const RECT& client)
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(200, 200, 200));
 
-    const HFONT font = CreateFontW(-MulDiv(15, static_cast<int>(m_dpi == 0 ? 96 : m_dpi), 96),
+    const HFONT font = CreateFontW(-MulDiv(15, dpi, 96),
                                     0,
                                     0,
                                     0,
@@ -504,9 +547,9 @@ void MediaPreviewer::PaintPlaceholder(HDC dc, const RECT& client)
     const HGDIOBJ old_font = SelectObject(dc, font);
 
     RECT name{ client.left + padding,
-               icon_top + icon_size + 12 * scale,
+               icon_top + icon_size + MulDiv(12, dpi, 96),
                client.right - padding,
-               icon_top + icon_size + 40 * scale };
+               icon_top + icon_size + MulDiv(40, dpi, 96) };
     DrawTextW(dc, m_name.c_str(), -1, &name, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
     SelectObject(dc, old_font);
@@ -686,7 +729,13 @@ bool MediaPreviewer::StartEngine(HWND video_window)
 
     if (!m_notify)
     {
-        m_notify.Attach(new EngineNotify(this));
+        auto* notify = new EngineNotify(this);
+        m_notify.Attach(notify);
+        if (!notify->IsWindow())
+        {
+            m_notify.Release();
+            return false;
+        }
     }
 
     CComPtr<IMFAttributes> attributes;
@@ -773,6 +822,11 @@ void MediaPreviewer::StopEngine()
     }
 
     m_factory.Release();
+    if (m_notify)
+    {
+        static_cast<EngineNotify*>(m_notify.p)->DetachOwner();
+    }
+
     m_notify.Release();
     m_playing.store(false, std::memory_order_relaxed);
 }
@@ -868,7 +922,11 @@ void MediaPreviewer::PaintAudioCard(HDC dc, const RECT& client)
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(96, 96, 96));
 
-    HFONT glyph_font = CreateFontW(-MulDiv(64, static_cast<int>(GetDeviceCaps(dc, LOGPIXELSY)), 96),
+    // Use the DPI reported by the host, not the one of the memory DC, which is the
+    // system DPI and would be wrong on a secondary monitor with another scale.
+    const int dpi = static_cast<int>(m_dpi == 0 ? 96 : m_dpi);
+
+    HFONT glyph_font = CreateFontW(-MulDiv(64, dpi, 96),
                                    0,
                                    0,
                                    0,
@@ -885,13 +943,13 @@ void MediaPreviewer::PaintAudioCard(HDC dc, const RECT& client)
     if (glyph_font)
     {
         HGDIOBJ previous = SelectObject(dc, glyph_font);
-        RECT glyph_rect{ client.left, client.top + height / 4, client.right, client.top + height / 4 + MulDiv(80, static_cast<int>(GetDeviceCaps(dc, LOGPIXELSY)), 96) };
+        RECT glyph_rect{ client.left, client.top + height / 4, client.right, client.top + height / 4 + MulDiv(80, dpi, 96) };
         DrawTextW(dc, L"\xE8D6", 1, &glyph_rect, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, previous);
         DeleteObject(glyph_font);
     }
 
-    HFONT text_font = CreateFontW(-MulDiv(14, static_cast<int>(GetDeviceCaps(dc, LOGPIXELSY)), 96),
+    HFONT text_font = CreateFontW(-MulDiv(14, dpi, 96),
                                   0,
                                   0,
                                   0,

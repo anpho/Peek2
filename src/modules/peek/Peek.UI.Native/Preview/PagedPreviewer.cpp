@@ -24,6 +24,7 @@ bool PagedPreviewer::Load(const FileItem& item)
 {
     ReleaseThumbnails();
     ReleasePage();
+    ResetAttemptState();
 
     m_page_count = OpenDocument(item);
     if (m_page_count == 0)
@@ -68,6 +69,18 @@ void PagedPreviewer::ReleasePage()
     m_page_request_height = 0;
     m_page_render_width = 0;
     m_page_render_height = 0;
+    ResetAttemptState();
+}
+
+void PagedPreviewer::ResetAttemptState()
+{
+    // Another document can have the same page count, page size and zoom level. Unless
+    // the attempt state is cleared, EnsurePageBitmap() would think that the current
+    // page is already rendered and leave m_page_bitmap null, showing an empty page.
+    m_attempt_page = static_cast<size_t>(-1);
+    m_attempt_zoom = -1.0;
+    m_attempt_width = 0;
+    m_attempt_height = 0;
 }
 
 int PagedPreviewer::Scale(int value) const
@@ -397,10 +410,14 @@ void PagedPreviewer::Paint(HDC dc, const RECT& client)
         if (memory)
         {
             HGDIOBJ old = SelectObject(memory, m_page_bitmap);
+            // PreviewHost reuses its DC, so restore the stretch mode and brush origin
+            // before handing it back.
+            const int saved = SaveDC(dc);
             SetStretchBltMode(dc, HALFTONE);
             SetBrushOrgEx(dc, 0, 0, nullptr);
             StretchBlt(dc, page.left, page.top, page.right - page.left, page.bottom - page.top,
                        memory, 0, 0, m_page_render_width, m_page_render_height, SRCCOPY);
+            RestoreDC(dc, saved);
             SelectObject(memory, old);
             DeleteDC(memory);
         }

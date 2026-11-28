@@ -78,63 +78,36 @@ namespace
     }
 
     // The text of a link has to be marked up as well.
-    std::wstring Inline(const std::wstring& text);
+    std::wstring Inline(const std::wstring& text, int depth = 0);
 
     std::wstring InlineCode(const std::wstring& text)
     {
         return L"<code>" + Escape(text) + L"</code>";
     }
 
-    std::wstring Emphasis(const std::wstring& text)
+    std::wstring Inline(const std::wstring& text, int depth)
     {
-        // The markers are looked for from the end, so that a marker inside a word
-        // does not start a new piece of markup.
-        const size_t bold = text.find(L"**");
-        if (bold != std::wstring::npos && text.size() > bold + 2)
+        // A malformed document can nest markers without end. Stop recursing after a
+        // reasonable depth and emit the rest as plain, escaped text.
+        if (depth > 64)
         {
-            const size_t end = text.find(L"**", bold + 2);
-            if (end != std::wstring::npos)
-            {
-                std::wstring result = text.substr(0, bold);
-                result += L"<strong>" + Inline(text.substr(bold + 2, end - bold - 2)) + L"</strong>";
-                result += Inline(text.substr(end + 2));
-                return result;
-            }
+            return Escape(text);
         }
 
-        const size_t italic = text.find(L'*');
-        if (italic != std::wstring::npos && text.size() > italic + 1)
-        {
-            const size_t end = text.find(L'*', italic + 1);
-            if (end != std::wstring::npos)
-            {
-                std::wstring result = text.substr(0, italic);
-                result += L"<em>" + Inline(text.substr(italic + 1, end - italic - 1)) + L"</em>";
-                result += Inline(text.substr(end + 1));
-                return result;
-            }
-        }
-
-        const size_t strike = text.find(L"~~");
-        if (strike != std::wstring::npos)
-        {
-            const size_t end = text.find(L"~~", strike + 2);
-            if (end != std::wstring::npos)
-            {
-                std::wstring result = text.substr(0, strike);
-                result += L"<del>" + Inline(text.substr(strike + 2, end - strike - 2)) + L"</del>";
-                result += Inline(text.substr(end + 2));
-                return result;
-            }
-        }
-
-        return text;
-    }
-
-    std::wstring Inline(const std::wstring& text)
-    {
         std::wstring result;
         size_t index = 0;
+        size_t plain = 0; // start of the plain run that has not been escaped yet
+
+        // Plain text is escaped as a whole, so '<', '>' and '&' keep their literal
+        // meaning. Markup pieces are escaped by themselves (code spans, link/image
+        // attributes) and must not go through here again.
+        const auto flush_plain = [&]() {
+            if (plain < index)
+            {
+                result += Escape(text.substr(plain, index - plain));
+                plain = index;
+            }
+        };
 
         while (index < text.size())
         {
@@ -146,8 +119,10 @@ namespace
                 const size_t end = text.find(L'`', index + 1);
                 if (end != std::wstring::npos)
                 {
+                    flush_plain();
                     result += InlineCode(text.substr(index + 1, end - index - 1));
                     index = end + 1;
+                    plain = index;
                     continue;
                 }
             }
@@ -162,9 +137,11 @@ namespace
                     const size_t url_end = text.find(L')', label_end + 2);
                     if (url_end != std::wstring::npos)
                     {
+                        flush_plain();
                         result += L"<img src=\"" + Escape(text.substr(label_end + 2, url_end - label_end - 2)) +
                                   L"\" alt=\"" + Escape(text.substr(index + 2, label_end - index - 2)) + L"\">";
                         index = url_end + 1;
+                        plain = index;
                         continue;
                     }
                 }
@@ -180,9 +157,11 @@ namespace
                     const size_t url_end = text.find(L')', label_end + 2);
                     if (url_end != std::wstring::npos)
                     {
+                        flush_plain();
                         result += L"<a href=\"" + Escape(text.substr(label_end + 2, url_end - label_end - 2)) + L"\">" +
-                                  Inline(text.substr(index + 1, label_end - index - 1)) + L"</a>";
+                                  Inline(text.substr(index + 1, label_end - index - 1), depth + 1) + L"</a>";
                         index = url_end + 1;
+                        plain = index;
                         continue;
                     }
                 }
@@ -197,8 +176,10 @@ namespace
                     const size_t end = text.find(L"~~", index + 2);
                     if (end != std::wstring::npos)
                     {
-                        result += L"<del>" + Inline(text.substr(index + 2, end - index - 2)) + L"</del>";
+                        flush_plain();
+                        result += L"<del>" + Inline(text.substr(index + 2, end - index - 2), depth + 1) + L"</del>";
                         index = end + 2;
+                        plain = index;
                         continue;
                     }
                 }
@@ -211,9 +192,11 @@ namespace
                     {
                         const std::wstring inner = text.substr(index + static_cast<size_t>(marker.size()),
                                                                end - index - static_cast<size_t>(marker.size()));
-                        result += strong ? L"<strong>" + Inline(inner) + L"</strong>"
-                                         : L"<em>" + Inline(inner) + L"</em>";
+                        flush_plain();
+                        result += strong ? L"<strong>" + Inline(inner, depth + 1) + L"</strong>"
+                                         : L"<em>" + Inline(inner, depth + 1) + L"</em>";
                         index = end + static_cast<size_t>(marker.size());
+                        plain = index;
                         continue;
                     }
                 }
@@ -222,15 +205,17 @@ namespace
             // A line that ends in two spaces makes a break.
             if (c == L'\\' && index + 1 < text.size() && text[index + 1] == L'\n')
             {
+                flush_plain();
                 result += L"<br>\n";
                 index += 2;
+                plain = index;
                 continue;
             }
 
-            result += c;
             ++index;
         }
 
+        flush_plain();
         return result;
     }
 

@@ -4,7 +4,7 @@
 方便上游维护者评估、挑选与回流。
 
 - **分叉基线**：`microsoft/PowerToys` 的 `9ddd86d`（*Shut down WinUI cleanly when quitting the startup warning*，PR #52367）——该提交在**上游仓库**里，不在本仓库中
-- **本仓库提交数**：23（全部在本仓库内，不含上游历史）
+- **本仓库提交数**：33（全部在本仓库内，不含上游历史）
 - **改动目标**：把 Peek 模块的界面换成原生实现；去掉其余 31 个模块；产物与上游完全分离
 
 ---
@@ -13,11 +13,11 @@
 
 | 维度 | 上游 | Peek2 |
 | --- | --- | --- |
-| 仓库文件数 | 9,868 | 416 |
-| 源码体积 | 228.4 MB | 3.6 MB |
-| 代码行数 | 1,424,697 | 90,682 |
+| 仓库文件数 | 9,868 | 422 |
+| 源码体积 | 228.4 MB | 3.9 MB |
+| 代码行数 | 1,424,697 | 92,100 |
 | └ C# / XAML | 703,103 / 47,602 | **0 / 0** |
-| └ C++ | 570,136 | 87,604 |
+| └ C++ | 570,136 | 88,318 |
 | 功能模块 | 32 | 1（Peek） |
 | 运行时依赖 | .NET + Windows App SDK + WebView2 | 仅系统自带组件 |
 | 发布包 | 约 309 MB | **2.9 MB**（安装包）/ 1.6 MB（免安装） |
@@ -76,9 +76,11 @@
 | `c3363d5` | 用 Media Foundation 播放音视频 |
 | `2680ce9` | 改用系统媒体引擎 `IMFMediaEngine`，并修正空格键的预览资格判断 |
 | `41f6431` | 悬浮播放控件（进度、播放/暂停、音量、全屏） |
+| `4154068` | 首帧渲染前先显示文件图标与名称；窗口缩放时保持视频原始比例 |
 
 新增文件：`Preview/MediaEngineApi.h`、`Preview/MediaPreviewer.*`、`Preview/MediaControlBar.*`。
 用系统解码器，因此 H.265 / AV1 等格式直接可用，不需要额外打包解码器。
+`4154068` 还让媒体引擎的窗口按视频宽高比居中摆放，画面不会被拉伸成窗口的形状。
 
 ### 1.5 悬浮工具条与本地化
 
@@ -160,6 +162,36 @@
 在文件资源管理器里按空格时，只有选中的是**可预览类型**才会弹出预览窗口。
 原生实现里重新实现了一遍判断逻辑。
 
+### 1.12 Markdown 与网页预览 ★
+
+**提交**：`fcbb092` *feat: show markdown and web pages as documents*
+
+此前 `.md` / `.html` 被文本预览器先接管，只显示文件源码；现在由程序自带的渲染器
+按排版后的文档显示：
+
+- `Preview/MarkdownToHtml.*`：把 Markdown 转成 HTML；
+- `Preview/HtmlRenderer.*`：用界面字体绘制标题、段落、列表、表格、代码块、引用与图片；
+- `Preview/HtmlPreviewer.*`：承载上面的渲染结果，内容超出窗口时可滚轮滚动；
+- `Preview/TextFile.*`：把文本读取与编码探测（UTF-8 / UTF-16 BOM）抽成公共函数。
+
+它不是完整的浏览器引擎：**不执行 JavaScript、不加载外部资源**，`script`、`style`、`head`
+标签的内容会被直接跳过。窗口尺寸仍按内容计算。
+
+### 1.13 最小预览尺寸与信息字体
+
+**提交**：`2e4604f` *feat: make the preview bigger and show the information with the font of the interface*
+
+- 小文件的最小可用预览窗口调大，不再显得局促；
+- 回退预览里的文件信息原先使用系统位图字体（内存设备上下文没有选入字体），
+  现在改用界面字体绘制。
+
+### 1.14 滚轮翻页
+
+**提交**：`bbc639a` *feat: turn the pages of a document with the wheel*
+
+多页 PDF / TIFF 在页面放得下时滚轮无处可滚，此前表现为“滚轮没有反应”；现在滚到边界后
+滚轮会翻到上一页或下一页。
+
 ---
 
 ## 2. 只属于本分支的改动（不适合回流）
@@ -178,9 +210,14 @@
 | 安装器工程 | `PowerToysSetupVNext/` 等 | `Peek2SetupVNext/`、`Peek2SetupCustomActionsVNext/` |
 | 安装包 | `PowerToysUserSetup-…` | `Peek2UserSetup-…` |
 | 版本资源 | ProductName=PowerToys | ProductName=**Peek2** |
+| 安装目录 | `PowerToys` | **`Peek2`** |
+| 厂商 | `Microsoft Corporation` | **`anpho`** |
+| UpgradeCode | 上游 GUID | **全新 GUID**，与上游的升级路径彻底分离 |
 | 图标 | 上游图标 | 根目录 `icon.png` 生成的全套 .ico（含托盘单色剪影版） |
 
 关于对话框与设置窗口里写明「基于 PowerToys Peek」，说明来源。
+安装器向导的图片（banner / dialog / logo）原先仍是上游徽标，`d74220b`
+改用本项目的图标，并由 `tools/build/make-installer-images.py` 生成，便于换图标后重新制作。
 
 ### 2.2 注册表迁到 anpho 名下 ★
 
@@ -194,7 +231,6 @@
 | 链接协议 | `powertoys://` | `peek2://`（注册表 `HKCR\peek2`） |
 | 设置文件 | `%LOCALAPPDATA%\Microsoft\PowerToys\…` | `%LOCALAPPDATA%\anpho\Peek2\…` |
 | 开机自启值名 | `PowerToys.Peek` | `anpho.Peek2`（**Run 键本身不动**，它是 Windows 系统区） |
-| 组策略 | `SOFTWARE\Policies\PowerToys` | `SOFTWARE\Policies\anpho\Peek2` |
 | 应用标识（AUMID） | `Microsoft.PowerToysWin32` | `anpho.Peek2` |
 | 事件提供程序 | `Microsoft.PowerToys` + 上游 GUID | `anpho.Peek2` + 自己的 GUID `{EAE10ED3-5349-40D0-A76F-A87440E4F2D1}` |
 
@@ -203,6 +239,11 @@
 `CurrentVersion\Uninstall`、`Explorer\DontShowMeThisDialogAgain`、`Windows NT\CurrentVersion`。
 
 事件提供程序必须换 GUID：ETW 会把提供程序写进 `WINEVT\Publishers`，沿用上游的 GUID 会覆盖上游的注册。
+
+> **此后又移除了组策略支持**（`10107a7`）：Peek2 是单人使用的程序，上游的策略规则没有用途，
+> 而且策略原本从 Microsoft 的注册表位置读取，会与上游共享区域。runner、预览窗口与安装器里的
+> 策略读取、`src/common/GPOWrapper/` 整个工程、相关的 `gpo.h` 与安装器动作均已删除；
+> 因此不再有 `SOFTWARE\Policies\anpho\Peek2` 或 `PowerToys.GPOWrapper.dll`。
 
 ### 2.3 安装器不再碰上游的产物
 
@@ -231,11 +272,28 @@ WTL 的压缩包（早已解压）等。
 
 **提交**：`b5c98b5` *ci: publish the release files when a tag is pushed*、
 `43acf92` *docs: add a landing page for the project*、
-`199924c` / `72864c6` / `b673309`（文档）
+`199924c` / `72864c6` / `b673309` / `7bcb6fa` / `781ff44`（文档）
 
-- 推送 `v*` tag → 构建 Release → 产出 `peek2.zip` 与 `peek2_setup.exe` → 发布到 GitHub Release
+- 推送 `v*` tag → 从 tag 取版本号（去掉 `v`）写入 exe 与安装包 → 构建 Release → 产出 `peek2.zip` 与 `peek2_setup.exe` → 发布到 GitHub Release
 - `docs/` 是 Landing page，由 `pages.yml` 发布到 GitHub Pages
-- `tools/analysis/` 里有两个脚本：对比上游的统计脚本、修剪历史的脚本
+- `tools/analysis/` 里有对比上游的统计脚本、修剪历史的脚本、提取图标与生成安装器图片的脚本
+- `7bcb6fa`（*docs: tell what the preview can show now*）更新 README 中预览器当前能显示的内容；
+  `781ff44`（*docs: describe the changes against the upstream*）新增本文件
+
+### 2.7 构建脚本跟随模块裁剪
+
+**提交**：`9cad270` *fix: build the projects that the repository holds*
+
+`tools/build/build-essentials.ps1` 此前仍还原并构建早已删除的 .NET 设置界面工程，
+CI 在该处因工程不存在而失败。改为只构建仓库实际持有的托盘程序与预览窗口
+（`src/runner/runner.vcxproj`、`src/modules/peek/Peek.UI.Native/Peek.UI.Native.vcxproj`）。
+
+### 2.8 安装器依赖说明
+
+**提交**：`f28686f`
+
+`BaseApplications.wxs` 与 `generateAllFileComponents.ps1` 的描述仍提到已移除的运行时，
+改为列出实际会安装的库，避免安装器文案误导。
 
 ---
 
@@ -265,6 +323,16 @@ e09353e  feat: point the program at the repository of Peek2      ← 2.1
 5e97990  refactor: keep the registry of the program out of the one of the upstream ← 2.2/2.3
 43acf92  docs: add a landing page for the project               ← 2.6
 b673309  docs: explain what to do when the base commit cannot be fetched ← 2.6
+781ff44  docs: describe the changes against the upstream        ← 2.6
+9cad270  fix: build the projects that the repository holds      ← 2.7
+10107a7  chore: remove the support for the group policy         ← 2.2（已移除）
+fcbb092  feat: show markdown and web pages as documents         ← 1.12 ★
+2e4604f  feat: make the preview bigger and show the information with the font of the interface ← 1.13
+bbc639a  feat: turn the pages of a document with the wheel      ← 1.14
+4154068  feat: show the video at once and keep its proportions  ← 1.4
+d74220b  fix: use the icon of the program in the installer      ← 2.1
+f28686f  chore: mention the libraries that are installed instead of the removed one ← 2.8
+7bcb6fa  docs: tell what the preview can show now               ← 2.6
 ```
 
 **如果只想拿「窗口尺寸跟随内容」这一条**：取 `11916bd`。它依赖
@@ -324,5 +392,6 @@ git diff FETCH_HEAD 11916bd -- src/modules/peek/Peek.UI.Native/Preview/IPreviewe
    不是点。早期按点换算会让页面被放大 4/3、比屏幕还高。本项目按 DIP 换算，
    PDF 在屏幕上保持真实物理尺寸。
 2. **Shell 扩展仍叫 `PowerToys.Peek.dll`**：改了会影响扩展注册与升级路径，保持原样。
-3. **安装目录名仍是 `PowerToys`**：同上，改了会破坏已有安装的升级路径。
+3. **安装目录已改为 `Peek2`**：安装器使用全新 UpgradeCode，厂商改为 `anpho`，
+   产品名为 `Peek2`，与上游的升级路径彻底分离，不再为兼容旧升级路径保留 `PowerToys` 目录名。
 4. **ETW 提供程序换了 GUID**：见 2.2，否则会覆盖上游在 `WINEVT\Publishers` 下的注册。

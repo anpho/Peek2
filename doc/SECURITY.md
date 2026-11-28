@@ -1,7 +1,17 @@
 # 安全
 
-本项目基于 [Microsoft PowerToys](https://github.com/microsoft/PowerToys)，
-其安全策略沿用上游项目：<https://aka.ms/security.md/definition>。
+## 报告漏洞
+
+本项目是独立仓库 <https://github.com/anpho/Peek2>。请优先通过
+[GitHub Security Advisories](https://github.com/anpho/Peek2/security/advisories/new)
+**私下**报告漏洞；如果无法使用该入口，请在
+[Issues](https://github.com/anpho/Peek2/issues) 中反馈，但不要公开贴出可被直接利用的细节。
+
+## 上游来源说明
+
+本项目基于 [Microsoft PowerToys](https://github.com/microsoft/PowerToys)。
+上游的安全策略仅供了解来源参考：<https://aka.ms/security.md/definition>。
+上游的安全响应渠道只处理 Microsoft PowerToys 本身的问题，不用于本报告渠道。
 
 ## 本项目特有的注意事项
 

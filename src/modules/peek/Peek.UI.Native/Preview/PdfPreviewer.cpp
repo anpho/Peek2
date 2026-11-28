@@ -1,6 +1,9 @@
 #include "pch.h"
 #include "PdfPreviewer.h"
 
+#include <exception>
+#include <utility>
+
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Storage.h>
@@ -10,6 +13,41 @@
 namespace
 {
     constexpr const wchar_t* kPdfExtensions[] = { L".pdf" };
+
+    // Keeps a WinRT apartment alive for as long as a worker thread runs.
+    struct MtaApartment
+    {
+        MtaApartment() { winrt::init_apartment(winrt::apartment_type::multi_threaded); }
+        ~MtaApartment() { winrt::uninit_apartment(); }
+    };
+
+    // WinRT async operations cannot be awaited by blocking the STA UI thread without a
+    // message pump: their completion callback is marshalled back to the STA and would
+    // never run, so the UI would deadlock. All WinRT work is therefore done on a
+    // short-lived MTA thread, where a blocking wait needs no message pump. The caller
+    // still waits for the result synchronously, so the preview interface is unchanged.
+    template <typename F>
+    void RunOnMtaThread(F&& work)
+    {
+        std::exception_ptr failure;
+        std::thread thread([&]() {
+            try
+            {
+                MtaApartment apartment;
+                (void)apartment;
+                work();
+            }
+            catch (...)
+            {
+                failure = std::current_exception();
+            }
+        });
+        thread.join();
+        if (failure)
+        {
+            std::rethrow_exception(failure);
+        }
+    }
 
     // The Windows Runtime is asynchronous, but the preview interface is not. The operations
     // are therefore awaited with a short lived event.
@@ -77,39 +115,45 @@ size_t PdfPreviewer::OpenDocument(const FileItem& item)
 {
     CloseDocument();
 
+    size_t count = 0;
     try
     {
-        const auto file = AwaitOperation(
-            winrt::Windows::Storage::StorageFile::GetFileFromPathAsync(item.path.c_str()));
-        m_document = AwaitOperation(winrt::Windows::Data::Pdf::PdfDocument::LoadFromFileAsync(file));
+        RunOnMtaThread([&]() {
+            const auto file = AwaitOperation(
+                winrt::Windows::Storage::StorageFile::GetFileFromPathAsync(item.path.c_str()));
+            auto document = AwaitOperation(winrt::Windows::Data::Pdf::PdfDocument::LoadFromFileAsync(file));
 
-        const uint32_t count = m_document.PageCount();
-        if (count == 0)
-        {
-            m_document = nullptr;
-            return 0;
-        }
+            const uint32_t page_count = document.PageCount();
+            if (page_count == 0)
+            {
+                return;
+            }
 
-        m_page_sizes.resize(count);
-        for (uint32_t index = 0; index < count; ++index)
-        {
-            const auto page = m_document.GetPage(index);
-            const auto size = page.Size();
+            std::vector<SIZE> sizes(page_count);
+            for (uint32_t index = 0; index < page_count; ++index)
+            {
+                const auto page = document.GetPage(index);
+                const auto size = page.Size();
 
-            // The page size is kept in device independent pixels (1/96 inch), the unit
-            // the PDF runtime reports. It is turned into pixels when the page is shown,
-            // so that the page keeps its physical size on the screen.
-            m_page_sizes[index] = { static_cast<LONG>(std::lround(size.Width)),
-                                    static_cast<LONG>(std::lround(size.Height)) };
-        }
+                // The page size is kept in device independent pixels (1/96 inch), the unit
+                // the PDF runtime reports. It is turned into pixels when the page is shown,
+                // so that the page keeps its physical size on the screen.
+                sizes[index] = { static_cast<LONG>(std::lround(size.Width)),
+                                 static_cast<LONG>(std::lround(size.Height)) };
+            }
 
-        return count;
+            m_document = document;
+            m_page_sizes = std::move(sizes);
+            count = page_count;
+        });
     }
-    catch (const winrt::hresult_error&)
+    catch (...)
     {
         CloseDocument();
         return 0;
     }
+
+    return count;
 }
 
 HBITMAP PdfPreviewer::RenderPage(size_t index, int width, int height)
@@ -119,35 +163,40 @@ HBITMAP PdfPreviewer::RenderPage(size_t index, int width, int height)
         return nullptr;
     }
 
+    HBITMAP bitmap = nullptr;
     try
     {
-        const auto page = m_document.GetPage(static_cast<uint32_t>(index));
+        RunOnMtaThread([&]() {
+            const auto page = m_document.GetPage(static_cast<uint32_t>(index));
 
-        auto options = winrt::Windows::Data::Pdf::PdfPageRenderOptions();
-        options.DestinationWidth(static_cast<uint32_t>(width));
-        options.DestinationHeight(static_cast<uint32_t>(height));
+            auto options = winrt::Windows::Data::Pdf::PdfPageRenderOptions();
+            options.DestinationWidth(static_cast<uint32_t>(width));
+            options.DestinationHeight(static_cast<uint32_t>(height));
 
-        auto stream = winrt::Windows::Storage::Streams::InMemoryRandomAccessStream();
-        AwaitAction(page.RenderToStreamAsync(stream, options));
+            auto stream = winrt::Windows::Storage::Streams::InMemoryRandomAccessStream();
+            AwaitAction(page.RenderToStreamAsync(stream, options));
 
-        const uint64_t size = stream.Size();
-        if (size == 0 || size > 64ull * 1024ull * 1024ull)
-        {
-            return nullptr;
-        }
+            const uint64_t size = stream.Size();
+            if (size == 0 || size > 64ull * 1024ull * 1024ull)
+            {
+                return;
+            }
 
-        auto reader = winrt::Windows::Storage::Streams::DataReader(stream.GetInputStreamAt(0));
-        AwaitOperation(reader.LoadAsync(static_cast<uint32_t>(size)));
+            auto reader = winrt::Windows::Storage::Streams::DataReader(stream.GetInputStreamAt(0));
+            AwaitOperation(reader.LoadAsync(static_cast<uint32_t>(size)));
 
-        std::vector<uint8_t> bytes(static_cast<size_t>(size));
-        reader.ReadBytes(winrt::array_view<uint8_t>(bytes));
+            std::vector<uint8_t> bytes(static_cast<size_t>(size));
+            reader.ReadBytes(winrt::array_view<uint8_t>(bytes));
 
-        return DecodeImage(bytes);
+            bitmap = DecodeImage(bytes);
+        });
     }
-    catch (const winrt::hresult_error&)
+    catch (...)
     {
         return nullptr;
     }
+
+    return bitmap;
 }
 
 HBITMAP PdfPreviewer::DecodeImage(const std::vector<uint8_t>& bytes)

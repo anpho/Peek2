@@ -2,10 +2,6 @@ LIBRARY "Peek2SetupCustomActionsVNext"
 
 EXPORTS
 	LaunchPowerToysCA
-	ApplyModulesRegistryChangeSetsCA
-	DetectPrevInstallPathCA
-	RemoveScheduledTasksCA
-	RestoreBuiltInNewContextMenuCA
 	TelemetryLogInstallSuccessCA
 	TelemetryLogInstallCancelCA
 	TelemetryLogInstallFailCA
@@ -15,22 +11,5 @@ EXPORTS
 	TelemetryLogRepairCancelCA
 	TelemetryLogRepairFailCA
 	TerminateProcessesCA
-	InstallEmbeddedMSIXCA
-	InstallDSCModuleCA
-	InstallCmdPalPackageCA
-	UnApplyModulesRegistryChangeSetsCA
-	UnRegisterCmdPalPackageCA
-	UnRegisterContextMenuPackagesCA
-	UninstallEmbeddedMSIXCA
-	UninstallDSCModuleCA
-	UninstallServicesCA
-	UninstallCommandNotFoundModuleCA
-	UpgradeCommandNotFoundModuleCA
-	UnsetAdvancedPasteAPIKeyCA
-	CleanImageResizerRuntimeRegistryCA
-	CleanFileLocksmithRuntimeRegistryCA
-	CleanPowerRenameRuntimeRegistryCA
-	CleanNewPlusRuntimeRegistryCA
+	DetectPrevInstallPathCA
 	SetBundleInstallLocationCA
-	InstallPackageIdentityMSIXCA
-	UninstallPackageIdentityMSIXCA

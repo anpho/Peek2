@@ -42,8 +42,13 @@ public:
         }
 
         const SIZE chrome = ChromeSize();
-        const LONG room_width = std::max<LONG>(1, available.cx - chrome.cx);
-        const LONG room_height = std::max<LONG>(1, available.cy - chrome.cy);
+        // The chrome has to fit into the available area on its own. A wide thumbnail
+        // strip must not push the preview past the edge of the screen even when almost
+        // no room is left for the content.
+        const SIZE clamped_chrome{ std::min(std::max<LONG>(0, chrome.cx), available.cx),
+                                   std::min(std::max<LONG>(0, chrome.cy), available.cy) };
+        const LONG room_width = std::max<LONG>(1, available.cx - clamped_chrome.cx);
+        const LONG room_height = std::max<LONG>(1, available.cy - clamped_chrome.cy);
 
         // The scale that fits the content into the available area.
         const double fit = std::min(static_cast<double>(room_width) / content.cx,
@@ -53,10 +58,10 @@ public:
         // usable preview. It is never enlarged beyond the size of the screen.
         const double wanted_width = std::max(
             0.0,
-            (static_cast<double>(kMinPreviewWidth) - static_cast<double>(chrome.cx)) / static_cast<double>(content.cx));
+            (static_cast<double>(kMinPreviewWidth) - static_cast<double>(clamped_chrome.cx)) / static_cast<double>(content.cx));
         const double wanted_height = std::max(
             0.0,
-            (static_cast<double>(kMinPreviewHeight) - static_cast<double>(chrome.cy)) / static_cast<double>(content.cy));
+            (static_cast<double>(kMinPreviewHeight) - static_cast<double>(clamped_chrome.cy)) / static_cast<double>(content.cy));
         const double wanted = std::max(wanted_width, wanted_height);
 
         // Content that is larger than the screen is shrunk, content that is smaller is
@@ -65,8 +70,12 @@ public:
         const double scale = std::min(fit, std::max(1.0, wanted));
 
         SIZE result{};
-        result.cx = chrome.cx + static_cast<int>(std::lround(content.cx * scale));
-        result.cy = chrome.cy + static_cast<int>(std::lround(content.cy * scale));
+        result.cx = clamped_chrome.cx + static_cast<int>(std::lround(content.cx * scale));
+        result.cy = clamped_chrome.cy + static_cast<int>(std::lround(content.cy * scale));
+        // Rounding, or a chrome that fills the area on its own, can add a pixel beyond
+        // the work area. The content itself is scaled uniformly, so it stays proportional.
+        result.cx = std::min(result.cx, available.cx);
+        result.cy = std::min(result.cy, available.cy);
         return result;
     }
 

@@ -2,7 +2,7 @@
 // Microsoft Visual C++ generated include file.
 // Used by Resource.rc
 
-#define FILE_DESCRIPTION "PowerToys Setup Custom Actions"
+#define FILE_DESCRIPTION "Peek2 Setup Custom Actions"
 #define INTERNAL_NAME "Peek2SetupCustomActionsVNext"
 #define ORIGINAL_FILENAME "Peek2SetupCustomActionsVNext.dll"
 

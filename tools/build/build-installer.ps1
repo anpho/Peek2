@@ -1,9 +1,9 @@
 ﻿<#
 .SYNOPSIS
-Build and package PowerToys (CmdPal and installer) for a specific platform and configuration LOCALLY.
+Build and package Peek2 (runner and installer) for a specific platform and configuration LOCALLY.
 
 .DESCRIPTION
-Builds and packages PowerToys (CmdPal and installer) locally. Handles solution build, signing, and WiX installer generation.
+Builds and packages Peek2 (runner and installer) locally. Handles solution build, signing, and WiX installer generation.
 
 .PARAMETER Platform
 Specifies the target platform for the build (e.g., 'arm64', 'x64'). Default is 'x64'.
@@ -53,7 +53,7 @@ if ($Help) {
     Write-Host "  -Platform       Target platform (default: auto-detect or x64)"
     Write-Host "  -Configuration  Build configuration (default: Release)"
     Write-Host "  -PerUser        Build per-user installer (default: true)"
-    Write-Host "  -Version        Sets the PowerToys version (default: from src\Version.props)"
+    Write-Host "  -Version        Sets the Peek2 version (default: from src\Version.props)"
     Write-Host "  -Force          Continue even if the git working tree is not clean (skips the interactive prompt)."
     Write-Host "  -EnableCmdPalAOT Enable AOT compilation for CmdPal (slower build)"
     Write-Host "  -Clean          Clean output directories before building"
@@ -79,7 +79,7 @@ if (-not $Platform -or $Platform -eq '') {
     }
 }
 
-# Find the PowerToys repository root automatically
+# Find the Peek2 repository root automatically
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $repoRoot = $scriptDir
 
@@ -89,18 +89,18 @@ while ($repoRoot -and -not (Test-Path (Join-Path $repoRoot "PowerToys.slnx"))) {
     $parentDir = Split-Path -Parent $repoRoot
     if ($parentDir -eq $repoRoot) {
         # Reached the root of the drive, PowerToys.slnx not found
-        Write-Error "Could not find PowerToys repository root. Make sure this script is in the PowerToys repository."
+        Write-Error "Could not find the Peek2 repository root. Make sure this script is in the Peek2 repository."
         exit 1
     }
     $repoRoot = $parentDir
 }
 
 if (-not $repoRoot -or -not (Test-Path (Join-Path $repoRoot "PowerToys.slnx"))) {
-    Write-Error "Could not locate PowerToys.slnx. Please ensure this script is run from within the PowerToys repository."
+    Write-Error "Could not locate PowerToys.slnx. Please ensure this script is run from within the Peek2 repository."
     exit 1
 }
 
-Write-Host "PowerToys repository root detected: $repoRoot"
+Write-Host "Peek2 repository root detected: $repoRoot"
 
 # Safety check: avoid mixing build outputs with existing local changes unless the user confirms.
 if (-not $Force) {
@@ -189,7 +189,7 @@ if ($Clean) {
 
 try {
     if ($Version) {
-        Write-Host "[VERSION] Setting PowerToys version to $Version using versionSetting.ps1..."
+        Write-Host "[VERSION] Setting Peek2 version to $Version using versionSetting.ps1..."
         $versionScript = Join-Path $repoRoot "tools\build\versionSetting.ps1"
         if (Test-Path $versionScript) {
             & $versionScript -versionNumber $Version -DevEnvironment 'Local'
@@ -234,7 +234,8 @@ try {
 
     # Peek-only build: DSC resources and CLI shims are not part of the product.
 
-    # Set NUGET_PACKAGES environment variable if not set; the custom actions project links WiX native libs from it
+    # Keep NUGET_PACKAGES available for other tooling; the custom actions project now links
+    # WiX native libs from installer\packages\ via $(RepoRoot).
     if (-not $env:NUGET_PACKAGES) {
         $env:NUGET_PACKAGES = Join-Path $env:USERPROFILE ".nuget\packages"
         Write-Host "[ENV] Set NUGET_PACKAGES to $env:NUGET_PACKAGES"
