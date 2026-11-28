@@ -21,6 +21,7 @@
 - [国际化](#国际化)
 - [构建](#构建)
 - [项目结构](#项目结构)
+- [与上游 PowerToys 的对比](#与上游-powertoys-的对比)
 - [已知限制](#已知限制)
 - [许可证](#许可证)
 
@@ -166,6 +167,46 @@ doc/                       开发文档
 ```
 
 更多细节见 [doc/](doc/)。
+
+## 与上游 PowerToys 的对比
+
+上游是一个由三十多个工具组成的套件；本项目只保留其中的 Peek，并把界面部分换成了原生程序。
+下表中的上游数据取自分叉前的最后一个提交（`9ddd86d`），统计脚本见
+`tools/analysis/compare_upstream.py`。
+
+| 指标 | 上游 PowerToys | Peek2 |
+| --- | --- | --- |
+| 定位 | 三十多个 Windows 工具的集合 | 只做文件预览 |
+| 界面技术栈 | WinUI 3 + Windows App SDK + .NET | 原生 Win32 + WTL（C++20），**不依赖 .NET** |
+| 仓库文件数 | 9,868 | 415 |
+| 源码体积 | 228.4 MB | 3.6 MB |
+| 代码行数 | 1,424,697 | 90,682 |
+| └ C# | 703,103 | 0 |
+| └ XAML | 47,602 | 0 |
+| └ C++ | 570,136 | 87,604 |
+| 工程文件 | 400（267 个 C# + 133 个 C++） | 20（全部 C++） |
+| 功能模块 | 32 | 1（Peek） |
+| NuGet 依赖 | 118 个包 | 9 个包 |
+| vcpkg 依赖 | libwebp、spdlog | libwebp、spdlog |
+| 源码级第三方 | 无（走 NuGet 与 vcpkg） | WTL 10.1（唯一的源码依赖） |
+| 运行时依赖 | .NET 运行时 + Windows App SDK + WebView2 | 仅系统自带组件 |
+| 发布包体积 | 约 309 MB | **2.9 MB**（安装包）/ **1.6 MB**（免安装 zip） |
+
+> 文件数与源码体积不含第三方源码目录：上游把第三方库放在 NuGet 与 vcpkg 里，没有这个目录；
+> 本项目的 `3rd-party/wtl/` 是唯一的源码依赖，另有 22 个文件。
+
+Release 构建的运行时产物共 5 个二进制、4.8 MB：
+
+| 文件 | 大小 | 说明 |
+| --- | --- | --- |
+| `Peek2.exe` | 1.34 MB | 托盘图标与热键宿主 |
+| `WinUI3Apps/PowerToys.Peek.UI.exe` | 0.45 MB | 预览窗口 |
+| `WinUI3Apps/PowerToys.Peek.dll` | 0.50 MB | Shell 扩展（预览处理器） |
+| `PowerToys.Interop.dll` | 0.31 MB | COM 接口 |
+| `PowerToys.GPOWrapper.dll` | 2.00 MB | 组策略读取 |
+
+去掉 .NET 与 Windows App SDK 之后，安装包比上游小了约 **99%**，并且不再需要用户机器上
+预装任何运行时。
 
 ## 已知限制
 
