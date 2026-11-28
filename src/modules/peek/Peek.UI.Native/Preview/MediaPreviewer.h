@@ -7,6 +7,7 @@
 #include <mutex>
 
 class MediaHostWindow;
+class VideoComposition;
 
 struct IMFMediaEngine;
 struct IMFMediaEngineClassFactory;
@@ -75,7 +76,7 @@ public:
 private:
     class EngineNotify;
 
-    bool StartEngine(HWND video_window);
+    bool StartEngine(HWND video_window, IUnknown* playback_visual);
     void StopEngine();
     void Play();
     void Pause();
@@ -102,6 +103,7 @@ private:
     HICON m_icon = nullptr;
 
     std::unique_ptr<MediaHostWindow> m_host_window;
+    std::unique_ptr<VideoComposition> m_composition;
     std::unique_ptr<MediaControlBar> m_control_bar;
     HWND m_host = nullptr;
     HWND m_parent = nullptr;
@@ -112,4 +114,5 @@ private:
 
     std::mutex m_state_mutex;
     std::atomic_bool m_first_frame{ false };
+    bool m_using_composition = false;
 };
