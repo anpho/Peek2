@@ -37,7 +37,10 @@ def resolve_base():
         if git("cat-file", "-e", f"{BASE}^{{commit}}").returncode == 0:
             return BASE
 
-    raise SystemExit(f"the base commit {BASE} of the upstream could not be read")
+    raise SystemExit(
+        f"the base commit {BASE} of the upstream could not be read.\n"
+        f"It is not part of this repository, so it has to be fetched from\n"
+        f"{UPSTREAM_URL}. The network has to allow the connection to github.com.")
 
 
 def tree(rev):
