@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "MediaPreviewer.h"
 #include "MediaEngineApi.h"
+
 #include "Trace.h"
 
 #include <d3d11.h>
@@ -46,6 +47,8 @@ namespace
         }
     }
 
+    // Reads the first frame of the video into a bitmap. The engine needs a moment before
+    // it renders, and the preview shows the picture of the video in the meantime.
     // Reads the native frame size of the first video stream so the preview window can be sized
     // before the engine is started.
     HRESULT InspectVideoSize(const std::filesystem::path& path, SIZE& video_size, bool& has_video)
@@ -298,6 +301,11 @@ bool MediaPreviewer::Load(const FileItem& item)
     m_audio_only = false;
     m_failed = false;
     m_first_frame = false;
+    if (m_icon)
+    {
+        DestroyIcon(m_icon);
+        m_icon = nullptr;
+    }
 
     PEEK_TRACE("Load media %ls autoplay=%d", m_path.c_str(), m_auto_play ? 1 : 0);
 
@@ -318,6 +326,14 @@ bool MediaPreviewer::Load(const FileItem& item)
 
     m_audio_only = !has_video;
     m_size = has_video ? video_size : kAudioSize;
+
+    // The icon of the file is shown until the engine has rendered its first frame,
+    // which takes a moment.
+    SHFILEINFOW info{};
+    if (SHGetFileInfoW(m_path.c_str(), FILE_ATTRIBUTE_NORMAL, &info, sizeof(info), SHGFI_ICON | SHGFI_LARGEICON))
+    {
+        m_icon = info.hIcon;
+    }
 
     PEEK_TRACE("Load: has_video=%d size=%ldx%ld", has_video ? 1 : 0, m_size.cx, m_size.cy);
     return true;
@@ -357,7 +373,9 @@ HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
             host_rect = bounds;
         }
 
-        if (!m_host_window->Create(parent, host_rect, nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS))
+        // The window stays hidden until the engine has rendered, so that the picture
+        // of the video is shown in the meantime.
+        if (!m_host_window->Create(parent, host_rect, nullptr, WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS))
         {
             m_host_window.reset();
             return nullptr;
@@ -391,7 +409,9 @@ void MediaPreviewer::CreateControlBar(HWND parent)
     const HWND owner = GetAncestor(parent, GA_ROOT);
 
     m_control_bar = std::make_unique<MediaControlBar>();
-    if (!m_control_bar->Create(owner, parent, this))
+    // The controls sit on the picture of the video, not on the whole area.
+    const HWND anchor = m_host ? m_host : parent;
+    if (!m_control_bar->Create(owner, anchor, this))
     {
         m_control_bar.reset();
         return;
@@ -418,23 +438,88 @@ void MediaPreviewer::ResizeHost(const RECT& bounds)
         return;
     }
 
+    // The video keeps its proportions: the window of the engine is as large as the
+    // video and still fits into the area, so that the picture is never stretched.
+    const int width = bounds.right - bounds.left;
+    const int height = bounds.bottom - bounds.top;
+    int video_width = width;
+    int video_height = height;
+    if (m_size.cx > 0 && m_size.cy > 0 && width > 0 && height > 0)
+    {
+        const double scale = std::min(static_cast<double>(width) / m_size.cx,
+                                     static_cast<double>(height) / m_size.cy);
+        video_width = std::max(1, static_cast<int>(std::lround(m_size.cx * scale)));
+        video_height = std::max(1, static_cast<int>(std::lround(m_size.cy * scale)));
+    }
+
     SetWindowPos(m_host,
                  nullptr,
-                 bounds.left,
-                 bounds.top,
-                 bounds.right - bounds.left,
-                 bounds.bottom - bounds.top,
+                 bounds.left + (width - video_width) / 2,
+                 bounds.top + (height - video_height) / 2,
+                 video_width,
+                 video_height,
                  SWP_NOZORDER | SWP_NOACTIVATE);
 
     if (m_control_bar)
     {
-        // The controls are anchored to the preview area, so they follow the window.
+        // The controls are anchored to the picture, so they follow the window.
         m_control_bar->Layout();
     }
 }
 
+
+void MediaPreviewer::PaintPlaceholder(HDC dc, const RECT& client)
+{
+    // Until the engine has rendered, the icon and the name of the file are shown,
+    // so that the window does not stay empty.
+    const int scale = static_cast<int>(m_dpi == 0 ? 96 : m_dpi) / 96;
+    const int icon_size = 64 * scale;
+    const int padding = 32 * scale;
+
+    int icon_left = client.left + (client.right - client.left - icon_size) / 2;
+    int icon_top = client.top + (client.bottom - client.top - icon_size) / 2 - 20 * scale;
+
+    if (m_icon)
+    {
+        DrawIconEx(dc, icon_left, icon_top, m_icon, icon_size, icon_size, 0, nullptr, DI_NORMAL);
+    }
+
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(200, 200, 200));
+
+    const HFONT font = CreateFontW(-MulDiv(15, static_cast<int>(m_dpi == 0 ? 96 : m_dpi), 96),
+                                    0,
+                                    0,
+                                    0,
+                                    FW_NORMAL,
+                                    FALSE,
+                                    FALSE,
+                                    FALSE,
+                                    DEFAULT_CHARSET,
+                                    OUT_DEFAULT_PRECIS,
+                                    CLIP_DEFAULT_PRECIS,
+                                    CLEARTYPE_QUALITY,
+                                    DEFAULT_PITCH | FF_DONTCARE,
+                                    L"Segoe UI");
+    const HGDIOBJ old_font = SelectObject(dc, font);
+
+    RECT name{ client.left + padding,
+               icon_top + icon_size + 12 * scale,
+               client.right - padding,
+               icon_top + icon_size + 40 * scale };
+    DrawTextW(dc, m_name.c_str(), -1, &name, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+    SelectObject(dc, old_font);
+    DeleteObject(font);
+}
+
 void MediaPreviewer::OnFirstFrameReady()
 {
+    if (m_host)
+    {
+        ::ShowWindow(m_host, SW_SHOWNA);
+    }
+
     if (!m_has_pending_bounds)
     {
         return;
@@ -726,6 +811,7 @@ void MediaPreviewer::OnEngineEvent(DWORD event, DWORD_PTR param1)
         break;
 
     case MF_MEDIA_ENGINE_EVENT_FIRSTFRAMEREADY:
+        PEEK_TRACE("media engine first frame ready");
         m_first_frame = true;
 
         // The event arrives on the thread of the engine, so the resize of the render window
@@ -755,6 +841,13 @@ void MediaPreviewer::OnEngineEvent(DWORD event, DWORD_PTR param1)
 
 void MediaPreviewer::Paint(HDC dc, const RECT& client)
 {
+    // Until the engine has rendered, the icon and the name of the file are shown.
+    if (!m_first_frame.load(std::memory_order_relaxed))
+    {
+        PaintPlaceholder(dc, client);
+        return;
+    }
+
     if (m_audio_only)
     {
         PaintAudioCard(dc, client);

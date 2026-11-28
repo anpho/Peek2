@@ -60,6 +60,10 @@ public:
     // Called on the main thread when the first frame was rendered.
     void OnFirstFrameReady();
 
+    // Draws the picture of the video, which is shown until the engine has rendered
+    // the first frame.
+    void PaintPlaceholder(HDC dc, const RECT& client);
+
     // The message that tells the render window that the first frame is ready.
     static constexpr UINT FirstFrameMessage() { return WM_APP + 0x2A; }
 
@@ -88,6 +92,9 @@ private:
     // surface leads to a crash.
     RECT m_pending_bounds{};
     bool m_has_pending_bounds = false;
+
+    // The icon of the file, shown while the engine starts.
+    HICON m_icon = nullptr;
 
     std::unique_ptr<MediaHostWindow> m_host_window;
     std::unique_ptr<MediaControlBar> m_control_bar;
