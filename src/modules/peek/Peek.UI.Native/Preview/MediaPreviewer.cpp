@@ -729,13 +729,14 @@ bool MediaPreviewer::StartEngine(HWND video_window)
 
     if (!m_notify)
     {
-        auto* notify = new EngineNotify(this);
-        m_notify.Attach(notify);
+        // Keep ownership in a unique_ptr until the window is known to be alive; the
+        // COM reference is only handed to CComPtr once construction has succeeded.
+        auto notify = std::make_unique<EngineNotify>(this);
         if (!notify->IsWindow())
         {
-            m_notify.Release();
             return false;
         }
+        m_notify.Attach(notify.release());
     }
 
     CComPtr<IMFAttributes> attributes;
@@ -822,9 +823,9 @@ void MediaPreviewer::StopEngine()
     }
 
     m_factory.Release();
-    if (m_notify)
+    if (auto* notify = dynamic_cast<EngineNotify*>(m_notify.p))
     {
-        static_cast<EngineNotify*>(m_notify.p)->DetachOwner();
+        notify->DetachOwner();
     }
 
     m_notify.Release();
