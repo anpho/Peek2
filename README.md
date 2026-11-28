@@ -184,6 +184,13 @@ doc/                       开发文档
 
 更多细节见 [doc/](doc/)。
 
+| 文档 | 内容 |
+| --- | --- |
+| [doc/architecture.md](doc/architecture.md) | 整体结构与预览器的接口约定 |
+| [doc/building.md](doc/building.md) | 构建步骤与依赖 |
+| [doc/localization.md](doc/localization.md) | 如何新增界面文字 |
+| [doc/upstream-changes.md](doc/upstream-changes.md) | **相对上游的变更说明**（便于回流与同步） |
+
 ## 与上游 PowerToys 的对比
 
 上游是一个由三十多个工具组成的套件；本项目只保留其中的 Peek，并把界面部分换成了原生程序。
