@@ -128,12 +128,19 @@ namespace
 
         if (IsDesktopWindow(foreground_window))
         {
+            // Match upstream PowerToys: both location arguments must be empty.
+            // FindWindowSW documents pvarLoc as VT_VARIANT|VT_BYREF to an absolute
+            // PIDL (or empty for SWC_DESKTOP) and pvarLocRoot as NULL/VT_EMPTY.
+            // Passing VT_I4/CSIDL_DESKTOP here makes the call return S_FALSE on
+            // current Windows, which FAILED() does not catch, leaving 'desktop'
+            // null and hiding the preview immediately with no selected items.
             CComPtr<IDispatch> desktop;
             VARIANT location{};
-            location.vt = VT_I4;
-            location.lVal = CSIDL_DESKTOP;
+            VARIANT root{};
             long desktop_hwnd = 0;
-            if (FAILED(shell_windows->FindWindowSW(&location, nullptr, SWC_DESKTOP, &desktop_hwnd, SWFO_NEEDDISPATCH, &desktop)))
+            const HRESULT hr = shell_windows->FindWindowSW(&location, &root, SWC_DESKTOP,
+                                                           &desktop_hwnd, SWFO_NEEDDISPATCH, &desktop);
+            if (hr != S_OK || !desktop)
             {
                 return nullptr;
             }

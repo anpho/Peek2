@@ -313,15 +313,67 @@ namespace
     }
 }
 
-namespace markdown
+namespace
 {
-    std::wstring ToHtml(const std::wstring& text, const std::wstring& title)
+    // Parses one list item. Returns the item text, or an empty optional when the
+    // line is not a valid item. Both the block entry test and the inner loop use
+    // this, so a line that fails the test can never leave the loop stuck on the
+    // same index (which used to spin forever on inputs like "*italic*" or "-5").
+    std::optional<std::wstring> ListItemText(const std::wstring& line, bool ordered)
     {
-        std::wstring result = kPageStart;
-        result += Escape(title);
-        result += L"</title>";
-        result += kStyle;
-        result += L"<h1>" + Escape(title) + L"</h1>\n";
+        const std::wstring item_line = Trim(line);
+        if (item_line.empty())
+        {
+            return std::nullopt;
+        }
+
+        size_t marker = 0;
+        if (ordered)
+        {
+            while (marker < item_line.size() && std::iswdigit(item_line[marker]) != 0)
+            {
+                ++marker;
+            }
+
+            if (marker == 0 || marker + 1 >= item_line.size() || item_line[marker] != L'.')
+            {
+                return std::nullopt;
+            }
+
+            ++marker;
+        }
+        else
+        {
+            if (item_line.front() != L'-' && item_line.front() != L'*' && item_line.front() != L'+')
+            {
+                return std::nullopt;
+            }
+
+            marker = 1;
+        }
+
+        if (marker < item_line.size() && !IsSpace(item_line[marker]))
+        {
+            return std::nullopt;
+        }
+
+        return Trim(item_line.substr(marker));
+    }
+
+    // Renders the body markup of a document. Block quotes recurse into this
+    // function directly; they must not go through ToHtml, because that would add
+    // a complete <html><head><style> page on every nesting level. Deeply nested
+    // quotes then grow the output (and the memory used) without bound.
+    std::wstring RenderBlocks(const std::wstring& text, int depth = 0)
+    {
+        std::wstring result;
+
+        // A quote deeper than this is shown verbatim instead of recursing again.
+        // Without a limit a long run of '>' characters overflows the stack.
+        if (depth > 32)
+        {
+            return L"<pre>" + Escape(text) + L"</pre>\n";
+        }
 
         std::vector<std::wstring> lines;
         {
@@ -351,6 +403,10 @@ namespace markdown
 
         while (index < lines.size())
         {
+            // Every branch must consume its input. Guard against any future
+            // branch that forgets to advance, which would spin the UI thread
+            // and append markup forever.
+            const size_t index_before = index;
             const std::wstring& line = lines[index];
             const std::wstring trimmed = Trim(line);
 
@@ -434,7 +490,7 @@ namespace markdown
                     ++index;
                 }
 
-                result += L"<blockquote>" + ToHtml(quote, L"") + L"</blockquote>\n";
+                result += L"<blockquote>" + RenderBlocks(quote, depth + 1) + L"</blockquote>\n";
                 continue;
             }
 
@@ -470,53 +526,24 @@ namespace markdown
                 continue;
             }
 
-            // A list.
-            if (trimmed.front() == L'-' || trimmed.front() == L'*' || trimmed.front() == L'+' ||
-                (std::iswdigit(trimmed.front()) != 0 && trimmed.find(L". ") != std::wstring::npos))
+            // A list. The entry test uses the same parser as the loop below, so a
+            // false start such as "*italic*" falls through to the paragraph branch
+            // instead of entering a loop that would never advance the index.
+            const bool ordered = std::iswdigit(trimmed.front()) != 0;
+            if (const auto first_item = ListItemText(line, ordered))
             {
                 flush_paragraph();
-                const bool ordered = std::iswdigit(trimmed.front()) != 0;
                 std::vector<std::wstring> items;
 
                 while (index < lines.size())
                 {
-                    const std::wstring item_line = Trim(lines[index]);
-                    if (item_line.empty())
+                    const auto item_text = ListItemText(lines[index], ordered);
+                    if (!item_text)
                     {
                         break;
                     }
 
-                    size_t marker = 0;
-                    if (ordered)
-                    {
-                        while (marker < item_line.size() && std::iswdigit(item_line[marker]) != 0)
-                        {
-                            ++marker;
-                        }
-
-                        if (marker == 0 || marker + 1 >= item_line.size() || item_line[marker] != L'.')
-                        {
-                            break;
-                        }
-
-                        ++marker;
-                    }
-                    else
-                    {
-                        if (item_line.front() != L'-' && item_line.front() != L'*' && item_line.front() != L'+')
-                        {
-                            break;
-                        }
-
-                        marker = 1;
-                    }
-
-                    if (marker < item_line.size() && !IsSpace(item_line[marker]))
-                    {
-                        break;
-                    }
-
-                    items.push_back(Trim(item_line.substr(marker)));
+                    items.push_back(*item_text);
                     ++index;
                 }
 
@@ -532,9 +559,28 @@ namespace markdown
 
             paragraph += trimmed;
             ++index;
+
+            if (index == index_before)
+            {
+                ++index;
+            }
         }
 
         flush_paragraph();
+        return result;
+    }
+}
+
+namespace markdown
+{
+    std::wstring ToHtml(const std::wstring& text, const std::wstring& title)
+    {
+        std::wstring result = kPageStart;
+        result += Escape(title);
+        result += L"</title>";
+        result += kStyle;
+        result += L"<h1>" + Escape(title) + L"</h1>\n";
+        result += RenderBlocks(text);
         result += L"</body></html>";
         return result;
     }
