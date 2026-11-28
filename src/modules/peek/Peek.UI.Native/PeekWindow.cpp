@@ -172,12 +172,19 @@ void PeekWindow::OnActivate(UINT state, BOOL, HWND)
     }
 }
 
-void PeekWindow::OnKeyDown(UINT key, UINT, UINT)
+void PeekWindow::OnKeyDown(UINT key, UINT repeat, UINT flags)
 {
     const bool control = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
     if ((control && key == 'W') || key == VK_ESCAPE || key == VK_SPACE)
     {
         Hide();
+        return;
+    }
+
+    if (control && key == '0')
+    {
+        // Ctrl + 0 restores the default zoom level of the preview.
+        m_preview.SendMessage(WM_KEYDOWN, key, MAKELPARAM(repeat, flags));
         return;
     }
 
@@ -291,6 +298,15 @@ void PeekWindow::TogglePinned()
     m_titlebar.SetPinned(!m_titlebar.IsPinned());
     const RECT pin = m_titlebar.PartRect(TitleBar::Part::Pin);
     InvalidateRect(&pin, FALSE);
+}
+
+LRESULT PeekWindow::OnMouseWheel(UINT, WPARAM wparam, LPARAM lparam, BOOL& handled)
+{
+    // The wheel is delivered to the window that owns the focus, which is the Peek window
+    // itself most of the time. Pass it on so that scrolling and zooming work right away.
+    m_preview.SendMessage(WM_MOUSEWHEEL, wparam, lparam);
+    handled = TRUE;
+    return 0;
 }
 
 LRESULT PeekWindow::OnNcHitTest(UINT, WPARAM, LPARAM lparam, BOOL&)

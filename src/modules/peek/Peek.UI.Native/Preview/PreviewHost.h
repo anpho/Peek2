@@ -24,8 +24,10 @@ public:
         MSG_WM_SIZE(OnSize)
         MSG_WM_KEYDOWN(OnKeyDown)
         MSG_WM_LBUTTONDOWN(OnLButtonDown)
+        MSG_WM_LBUTTONUP(OnLButtonUp)
         MSG_WM_MOUSEMOVE(OnMouseMove)
         MSG_WM_MOUSELEAVE(OnMouseLeave)
+        MSG_WM_CAPTURECHANGED(OnCaptureChanged)
         MSG_WM_MOUSEWHEEL(OnMouseWheel)
     END_MSG_MAP()
 
@@ -35,6 +37,7 @@ private:
     HWND m_host = nullptr;
     bool m_auto_play_media = true;
     bool m_mouse_tracked = false;
+    bool m_dragging = false;
 
     int OnCreate(LPCREATESTRUCT);
     void OnDestroy();
@@ -43,8 +46,10 @@ private:
     void OnSize(UINT, CSize);
     void OnKeyDown(UINT, UINT, UINT);
     void OnLButtonDown(UINT, CPoint);
+    void OnLButtonUp(UINT, CPoint);
     void OnMouseMove(UINT, CPoint);
     void OnMouseLeave();
+    void OnCaptureChanged(HWND);
     BOOL OnMouseWheel(UINT, short, CPoint);
 
     void CreatePreviewer();

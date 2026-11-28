@@ -5,9 +5,11 @@
 #include "ImagePreviewer.h"
 #include "InfoPreviewer.h"
 #include "MediaPreviewer.h"
+#include "PdfPreviewer.h"
 #include "ShellPreviewHandlerPreviewer.h"
 #include "ShellThumbnailPreviewer.h"
 #include "TextPreviewer.h"
+#include "TiffPreviewer.h"
 
 int PreviewHost::OnCreate(LPCREATESTRUCT)
 {
@@ -109,6 +111,32 @@ void PreviewHost::CreatePreviewer()
         }
     }
 
+    // Documents with pages are shown with a thumbnail strip, so they come before the shell
+    // preview handler fallback.
+    if (PdfPreviewer::IsSupported(*m_item))
+    {
+        auto previewer = std::make_unique<PdfPreviewer>();
+        if (previewer->Load(*m_item))
+        {
+            m_previewer = std::move(previewer);
+            return;
+        }
+
+        PEEK_TRACE("CreatePreviewer: pdf preview failed");
+    }
+
+    if (TiffPreviewer::IsSupported(*m_item))
+    {
+        auto previewer = std::make_unique<TiffPreviewer>();
+        if (previewer->Load(*m_item))
+        {
+            m_previewer = std::move(previewer);
+            return;
+        }
+
+        PEEK_TRACE("CreatePreviewer: tiff preview failed");
+    }
+
     if (TextPreviewer::IsSupported(*m_item))
     {
         auto previewer = std::make_unique<TextPreviewer>();
@@ -193,10 +221,23 @@ void PreviewHost::OnSize(UINT, CSize)
 
 void PreviewHost::OnKeyDown(UINT key, UINT repeat, UINT flags)
 {
+    const bool control = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+
+    if (control && key == '0')
+    {
+        // Ctrl + 0 restores the default zoom level.
+        if (m_previewer && m_previewer->ResetZoom())
+        {
+            Invalidate(FALSE);
+            return;
+        }
+    }
+
     if (key == VK_PRIOR || key == VK_NEXT)
     {
         // PageUp/PageDown scroll text previews; the arrow keys keep navigating files.
-        if (m_previewer && m_previewer->Scroll(key == VK_PRIOR ? -1 : 1))
+        POINT cursor{ 0, 0 };
+        if (m_previewer && m_previewer->Scroll(key == VK_PRIOR ? -1 : 1, cursor))
         {
             Invalidate(FALSE);
             return;
@@ -206,8 +247,18 @@ void PreviewHost::OnKeyDown(UINT key, UINT repeat, UINT flags)
     GetParent().SendMessage(WM_KEYDOWN, key, MAKELPARAM(repeat, flags));
 }
 
-void PreviewHost::OnLButtonDown(UINT, CPoint)
+void PreviewHost::OnLButtonDown(UINT, CPoint point)
 {
+    if (m_previewer && m_previewer->OnPointerDown(point))
+    {
+        // The preview pans a zoomed picture or selects a page, so the pointer stays captured
+        // until the button is released again.
+        SetCapture();
+        m_dragging = true;
+        Invalidate(FALSE);
+        return;
+    }
+
     if (m_previewer)
     {
         m_previewer->OnSurfaceClick();
@@ -221,7 +272,39 @@ void PreviewHost::OnLButtonDown(UINT, CPoint)
     SetFocus();
 }
 
-BOOL PreviewHost::OnMouseWheel(UINT, short delta, CPoint)
+void PreviewHost::OnLButtonUp(UINT, CPoint)
+{
+    if (!m_dragging)
+    {
+        return;
+    }
+
+    m_dragging = false;
+    if (GetCapture() == m_hWnd)
+    {
+        ReleaseCapture();
+    }
+
+    if (m_previewer)
+    {
+        m_previewer->OnPointerUp();
+    }
+
+    Invalidate(FALSE);
+    SetFocus();
+}
+
+void PreviewHost::OnCaptureChanged(HWND)
+{
+    m_dragging = false;
+
+    if (m_previewer)
+    {
+        m_previewer->OnPointerUp();
+    }
+}
+
+BOOL PreviewHost::OnMouseWheel(UINT flags, short delta, CPoint point)
 {
     if (!m_previewer || delta == 0)
     {
@@ -229,7 +312,31 @@ BOOL PreviewHost::OnMouseWheel(UINT, short delta, CPoint)
     }
 
     const int steps = -delta / WHEEL_DELTA;
-    if (!m_previewer->Scroll(steps))
+    if (steps == 0)
+    {
+        return FALSE;
+    }
+
+    // Ctrl + wheel zooms the preview, the plain wheel scrolls it. Turning the wheel away from
+    // the user zooms in.
+    if ((flags & MK_CONTROL) != 0)
+    {
+        POINT cursor{ point.x, point.y };
+        ScreenToClient(&cursor);
+
+        if (!m_previewer->Zoom(-steps, cursor))
+        {
+            return FALSE;
+        }
+
+        Invalidate(FALSE);
+        return TRUE;
+    }
+
+    POINT cursor{ point.x, point.y };
+    ScreenToClient(&cursor);
+
+    if (!m_previewer->Scroll(steps, cursor))
     {
         return FALSE;
     }

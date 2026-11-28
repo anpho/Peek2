@@ -7,6 +7,8 @@
 
 #include <common/utils/gpo.h>
 
+#include <roapi.h>
+
 #include <shellapi.h>
 #include <stop_token>
 #include <thread>
@@ -188,6 +190,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         return 1;
     }
 
+    // The Windows Runtime is used by the PDF preview (Windows.Data.Pdf). It shares the
+    // apartment with COM, so it is initialized on the same thread.
+    const HRESULT winrt_result = RoInitialize(RO_INIT_SINGLETHREADED);
+    const bool winrt_initialized = SUCCEEDED(winrt_result);
+
     INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_WIN95_CLASSES | ICC_STANDARD_CLASSES };
     InitCommonControlsEx(&controls);
 
@@ -201,6 +208,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         SettingsWindow settings_window;
         settings_window.ShowModal(nullptr);
         _Module.Term();
+        if (winrt_initialized)
+        {
+            RoUninitialize();
+        }
+
         CoUninitialize();
         return 0;
     }
@@ -218,6 +230,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         if (has_arguments)
         {
             _Module.Term();
+            if (winrt_initialized)
+            {
+                RoUninitialize();
+            }
+
             CoUninitialize();
             return 2;
         }
@@ -230,6 +247,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         if (!window.Create(settings))
         {
             _Module.Term();
+            if (winrt_initialized)
+            {
+                RoUninitialize();
+            }
+
             CoUninitialize();
             return 1;
         }
@@ -272,6 +294,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     }
 
     _Module.Term();
+    if (winrt_initialized)
+    {
+        RoUninitialize();
+    }
+
     CoUninitialize();
     return result;
 }

@@ -16,6 +16,26 @@ namespace
     constexpr unsigned long long kMaxTextBytes = 2ull * 1024ull * 1024ull;
     constexpr int kMargin = 24;
     constexpr int kScrollStep = 60;
+    constexpr int kBaseFontHeight = 16;
+
+    // The zoom levels scale the font of the text preview.
+    constexpr double kZoomLevels[] = { 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0 };
+
+    double NextZoomLevel(double current, int steps)
+    {
+        int index = 0;
+        for (int i = 0; i < static_cast<int>(std::size(kZoomLevels)); ++i)
+        {
+            if (std::abs(kZoomLevels[i] - current) < 0.001)
+            {
+                index = i;
+                break;
+            }
+        }
+
+        index = std::clamp(index + steps, 0, static_cast<int>(std::size(kZoomLevels)) - 1);
+        return kZoomLevels[index];
+    }
 
     std::wstring ReadTextFile(const std::filesystem::path& path, std::wstring& status)
     {
@@ -106,6 +126,7 @@ bool TextPreviewer::Load(const FileItem& item)
     m_scroll = 0;
     m_content_height = 0;
     m_view_height = 0;
+    m_zoom = 1.0;
     m_text = ReadTextFile(item.path, m_status);
     return true;
 }
@@ -122,7 +143,7 @@ void TextPreviewer::Paint(HDC dc, const RECT& client)
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(32, 32, 32));
 
-    HFONT font = CreateFontW(-16,
+    HFONT font = CreateFontW(-FontHeight(),
                              0,
                              0,
                              0,
@@ -176,7 +197,7 @@ void TextPreviewer::Paint(HDC dc, const RECT& client)
     DeleteObject(font);
 }
 
-bool TextPreviewer::Scroll(int steps)
+bool TextPreviewer::Scroll(int steps, POINT)
 {
     if (steps == 0 || m_content_height <= m_view_height || m_text.empty())
     {
@@ -187,6 +208,34 @@ bool TextPreviewer::Scroll(int steps)
     m_scroll += steps * kScrollStep;
     ClampScroll();
     return m_scroll != previous;
+}
+
+int TextPreviewer::FontHeight() const
+{
+    return std::clamp(static_cast<int>(std::lround(kBaseFontHeight * m_zoom)), 8, 160);
+}
+
+bool TextPreviewer::Zoom(int steps, POINT)
+{
+    if (m_text.empty() || steps == 0)
+    {
+        return false;
+    }
+
+    const double previous = m_zoom;
+    m_zoom = NextZoomLevel(m_zoom, steps);
+    return m_zoom != previous;
+}
+
+bool TextPreviewer::ResetZoom()
+{
+    if (m_zoom == 1.0)
+    {
+        return false;
+    }
+
+    m_zoom = 1.0;
+    return true;
 }
 
 int TextPreviewer::MeasureContent(HDC dc, int width) const

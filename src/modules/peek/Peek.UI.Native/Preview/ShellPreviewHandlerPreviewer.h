@@ -26,6 +26,7 @@ public:
     void ResizeHost(const RECT& bounds) override;
     void DestroyHost() override;
     void SetFocusToPreview() override;
+    bool Zoom(int steps, POINT cursor) override;
 
 private:
     bool CreateHandler(const FileItem& item);
@@ -37,5 +38,6 @@ private:
 
     std::unique_ptr<PreviewHandlerHostWindow> m_host_window;
     HWND m_host = nullptr;
+    HWND m_parent = nullptr;
     bool m_preview_started = false;
 };

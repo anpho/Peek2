@@ -283,6 +283,8 @@ HWND ShellPreviewHandlerPreviewer::CreateHost(HWND parent, const RECT& bounds)
         return m_host;
     }
 
+    m_parent = parent;
+
     auto host = std::make_unique<PreviewHandlerHostWindow>();
     RECT host_rect = bounds;
     if (!host->Create(parent, host_rect, nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS))
@@ -364,4 +366,45 @@ void ShellPreviewHandlerPreviewer::SetFocusToPreview()
     {
         m_handler->SetFocus();
     }
+}
+
+bool ShellPreviewHandlerPreviewer::Zoom(int steps, POINT cursor)
+{
+    if (!m_handler || !m_host || !m_preview_started || steps == 0)
+    {
+        return false;
+    }
+
+    // The handler draws the content itself, so the wheel is forwarded with the control key
+    // set. Handlers that support zooming themselves - the PDF preview handler does - then
+    // zoom in place.
+    POINT screen{ cursor.x, cursor.y };
+    if (m_parent)
+    {
+        ::ClientToScreen(m_parent, &screen);
+    }
+
+    // The handler may host its content in a chain of child windows (the PDF preview handler
+    // uses a web view), so the deepest window below the pointer is addressed.
+    HWND target = m_host;
+    while (true)
+    {
+        POINT client{ screen.x, screen.y };
+        ::ScreenToClient(target, &client);
+        const HWND child = ::ChildWindowFromPointEx(target, client, CWP_SKIPINVISIBLE);
+        if (!child || child == target)
+        {
+            break;
+        }
+
+        target = child;
+    }
+
+    POINT target_screen{ screen.x, screen.y };
+    ::ClientToScreen(target, &target_screen);
+
+    const long wheel_delta = static_cast<long>(steps) * WHEEL_DELTA;
+    const WPARAM wheel = MAKEWPARAM(static_cast<WORD>(wheel_delta), static_cast<WORD>(MK_CONTROL));
+    ::SendMessageW(target, WM_MOUSEWHEEL, wheel, MAKELPARAM(target_screen.x, target_screen.y));
+    return true;
 }
