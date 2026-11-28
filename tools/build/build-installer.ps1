@@ -190,7 +190,7 @@ if ($Clean) {
 try {
     if ($Version) {
         Write-Host "[VERSION] Setting PowerToys version to $Version using versionSetting.ps1..."
-        $versionScript = Join-Path $repoRoot ".pipelines\versionSetting.ps1"
+        $versionScript = Join-Path $repoRoot "tools\build\versionSetting.ps1"
         if (Test-Path $versionScript) {
             & $versionScript -versionNumber $Version -DevEnvironment 'Local'
             if (-not $?) {
@@ -230,7 +230,7 @@ try {
     $versioningDir = Join-Path $env:LOCALAPPDATA "PowerToys\BuildTools\.versioning"
     if (-not (Test-Path $versioningDir)) { New-Item -ItemType Directory -Path $versioningDir -Force | Out-Null }
 
-    $configFile = Join-Path $repoRoot ".pipelines\release-nuget.config"
+    $configFile = Join-Path $repoRoot "nuget.config"
 
     # Install the package
     # Use -ExcludeVersion to make the path predictable

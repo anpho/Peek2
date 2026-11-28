@@ -385,3 +385,6 @@ docs/superpowers/
 
 # Local media test material used while debugging the preview
 /test/
+
+# Local workspace data of the assistant
+.workbuddy/

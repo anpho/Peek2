@@ -1,12 +1,18 @@
 #pragma once
 
 #include "AppMessages.h"
+#include "FloatingToolbar.h"
 #include "KeyboardHook.h"
 #include "Preview/PreviewHost.h"
 #include "Settings/PeekSettings.h"
-#include "TitleBar.h"
 
-class PeekWindow : public CWindowImpl<PeekWindow>
+// The preview window.
+//
+// The window has no title bar: the actions are shown in a floating toolbar that appears when
+// the pointer moves over the preview and hides itself again when the pointer rests.
+class PeekWindow : public CWindowImpl<PeekWindow>,
+                   public PreviewHost::Delegate,
+                   public FloatingToolbar::Delegate
 {
 public:
     DECLARE_WND_CLASS_EX(L"Peek.MainWindow", CS_HREDRAW | CS_VREDRAW, COLOR_WINDOW)
@@ -27,11 +33,8 @@ public:
         MSG_WM_ACTIVATE(OnActivate)
         MSG_WM_KEYDOWN(OnKeyDown)
         MSG_WM_GETMINMAXINFO(OnGetMinMaxInfo)
-        MSG_WM_MOUSEMOVE(OnMouseMove)
-        MSG_WM_MOUSELEAVE(OnMouseLeave)
-        MSG_WM_LBUTTONUP(OnLButtonUp)
+        MSG_WM_TIMER(OnTimer)
         MESSAGE_HANDLER(WM_NCHITTEST, OnNcHitTest)
-        MESSAGE_HANDLER(WM_SETCURSOR, OnSetCursor)
         MESSAGE_HANDLER(WM_MOUSEWHEEL, OnMouseWheel)
         MESSAGE_HANDLER(WM_DPICHANGED, OnDpiChanged)
         MESSAGE_HANDLER(WM_SETTINGCHANGE, OnSettingChange)
@@ -41,10 +44,23 @@ public:
         MESSAGE_HANDLER(WM_APP_KEY_COMMAND, OnKeyCommand)
     END_MSG_MAP()
 
+    // PreviewHost::Delegate
+    void OnPointerHover(bool hovered) override;
+
+    // FloatingToolbar::Delegate
+    void OnToolbarOpenWith() override;
+    void OnToolbarTogglePin() override;
+    void OnToolbarMinimize() override;
+    void OnToolbarToggleMaximize() override;
+    void OnToolbarClose() override;
+    bool IsPinned() const override;
+    bool IsWindowMaximized() const override;
+    std::wstring OpenWithAppName() const override;
+
 private:
     PeekSettings m_settings;
     PreviewHost m_preview;
-    TitleBar m_titlebar;
+    FloatingToolbar m_toolbar;
     LowLevelKeyboardHook m_keyboard_hook;
 
     std::vector<FileItem> m_items;
@@ -54,7 +70,8 @@ private:
     bool m_visible = false;
     bool m_delete_dialog_open = false;
     bool m_dark_mode = false;
-    bool m_tracking_leave = false;
+    bool m_pinned = false;
+    bool m_pointer_inside = false;
 
     int OnCreate(LPCREATESTRUCT);
     void OnDestroy();
@@ -65,12 +82,9 @@ private:
     void OnActivate(UINT, BOOL, HWND);
     void OnKeyDown(UINT, UINT, UINT);
     void OnGetMinMaxInfo(LPMINMAXINFO);
-    void OnMouseMove(UINT, CPoint);
-    void OnMouseLeave();
-    void OnLButtonUp(UINT, CPoint);
+    void OnTimer(UINT_PTR);
 
     LRESULT OnNcHitTest(UINT, WPARAM, LPARAM, BOOL&);
-    LRESULT OnSetCursor(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnMouseWheel(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnDpiChanged(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnSettingChange(UINT, WPARAM, LPARAM, BOOL&);
@@ -80,7 +94,8 @@ private:
     LRESULT OnKeyCommand(UINT, WPARAM, LPARAM, BOOL&);
 
     void ApplySettings();
-    void UpdateTitleBar();
+    void UpdateToolbar();
+    void UpdatePointerState();
     void RefreshPreview();
     void Navigate(int delta);
     void DeleteCurrentItem();
@@ -93,7 +108,4 @@ private:
     void ForceForeground();
     bool ItemsMatch(const FileItem& left, const FileItem& right) const;
     void ShowCurrentSelection(HWND foreground_window);
-    void UpdateHotPart(POINT client_point);
-    void ResetHotPart();
-    void TogglePinned();
 };

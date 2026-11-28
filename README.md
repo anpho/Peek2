@@ -1,123 +1,177 @@
-> **Peek-only build**: this branch has been trimmed to the Peek utility. All other PowerToys modules, their settings pages, tests, docs, and installer components have been removed.
+# Peek — 文件预览工具
+
+> 本仓库是 [Microsoft PowerToys](https://github.com/microsoft/PowerToys) 的 **Peek 专用分支**：
+> 只保留文件预览功能，并把界面部分完全重写为原生 **C++20 / WTL** 程序，不再依赖 .NET
+> Framework、Windows App SDK 或 WinUI。
+
+在资源管理器中选中文件，按一下空格键即可预览它；再按空格键或 `Esc` 关闭预览。
 
 <p align="center">
-    <picture>
-      <source media="(prefers-color-scheme: light)" srcset="./doc/images/readme/pt-hero.light.png" />
-      <img src="./doc/images/readme/pt-hero.dark.png" />
-  </picture>
+  <img src="src/modules/peek/Peek.UI.Native/Assets/Peek/Icon.ico" alt="Peek" width="96" height="96">
 </p>
-<h1 align="center">
-  <span>Microsoft PowerToys</span>
-</h1>
-<p align="center">
-  <span align="center">Microsoft PowerToys is a collection of utilities that help you customize Windows and streamline everyday tasks.</span>
-</p>
-<h3 align="center">
-  <a href="#-installation">Installation</a>
-  <span> · </span>
-  <a href="https://aka.ms/powertoys-docs">Documentation</a>
-  <span> · </span>
-  <a href="https://aka.ms/powertoys-releaseblog">Blog</a>
-  <span> · </span>
-  <a href="#-whats-new">Release notes</a>
-</h3>
 
-## 🔨 Utilities
+## 目录
 
-PowerToys includes over 30 utilities to help you customize and optimize your Windows experience:
+- [功能](#功能)
+- [界面](#界面)
+- [快捷键](#快捷键)
+- [设置](#设置)
+- [国际化](#国际化)
+- [构建](#构建)
+- [项目结构](#项目结构)
+- [已知限制](#已知限制)
+- [许可证](#许可证)
 
-|   |   |   |
-| --- | --- | --- |
-| [<img src="doc/images/icons/AdvancedPaste.png" alt="Advanced Paste icon" height="16"> Advanced Paste](https://aka.ms/PowerToysOverview_AdvancedPaste) | [<img src="doc/images/icons/Always%20On%20Top.png" alt="Always on Top icon" height="16"> Always on Top](https://aka.ms/PowerToysOverview_AoT) | [<img src="doc/images/icons/Awake.png" alt="Awake icon" height="16"> Awake](https://aka.ms/PowerToysOverview_Awake) |
-| [<img src="doc/images/icons/Color%20Picker.png" alt="Color Picker icon" height="16"> Color Picker](https://aka.ms/PowerToysOverview_ColorPicker) | [<img src="doc/images/icons/Command%20Not%20Found.png" alt="Command Not Found icon" height="16"> Command Not Found](https://aka.ms/PowerToysOverview_CmdNotFound) | [<img src="doc/images/icons/Command Palette.png" alt="Command Palette icon" height="16"> Command Palette](https://aka.ms/PowerToysOverview_CmdPal) |
-| [<img src="doc/images/icons/Crop%20And%20Lock.png" alt="Crop and Lock icon" height="16"> Crop And Lock](https://aka.ms/PowerToysOverview_CropAndLock) | [<img src="doc/images/icons/Environment%20Manager.png" alt="Environment Variables icon" height="16"> Environment Variables](https://aka.ms/PowerToysOverview_EnvironmentVariables) | [<img src="doc/images/icons/FancyZones.png" alt="FancyZones icon" height="16"> FancyZones](https://aka.ms/PowerToysOverview_FancyZones) |
-| [<img src="doc/images/icons/File%20Explorer%20Preview.png" alt="File Explorer Add-ons icon" height="16"> File Explorer Add-ons](https://aka.ms/PowerToysOverview_FileExplorerAddOns) | [<img src="doc/images/icons/File%20Locksmith.png" alt="File Locksmith icon" height="16"> File Locksmith](https://aka.ms/PowerToysOverview_FileLocksmith) | [<img src="doc/images/icons/GrabAndMove.png" alt="Grab And Move icon" height="16"> Grab And Move](https://aka.ms/PowerToysOverview_GrabAndMove) |
-| [<img src="doc/images/icons/Host%20File%20Editor.png" alt="Hosts File Editor icon" height="16"> Hosts File Editor](https://aka.ms/PowerToysOverview_HostsFileEditor) | [<img src="doc/images/icons/Image%20Resizer.png" alt="Image Resizer icon" height="16"> Image Resizer](https://aka.ms/PowerToysOverview_ImageResizer) | [<img src="doc/images/icons/Keyboard%20Manager.png" alt="Keyboard Manager icon" height="16"> Keyboard Manager](https://aka.ms/PowerToysOverview_KeyboardManager) |
-| [<img src="doc/images/icons/Light Switch.png" alt="Light Switch icon" height="16"> Light Switch](https://aka.ms/PowerToysOverview_LightSwitch) | [<img src="doc/images/icons/Find My Mouse.png" alt="Mouse Utilities icon" height="16"> Mouse Utilities](https://aka.ms/PowerToysOverview_MouseUtilities) | [<img src="doc/images/icons/MouseWithoutBorders.png" alt="Mouse Without Borders icon" height="16"> Mouse Without Borders](https://aka.ms/PowerToysOverview_MouseWithoutBorders) |
-| [<img src="doc/images/icons/NewPlus.png" alt="New+ icon" height="16"> New+](https://aka.ms/PowerToysOverview_NewPlus) | [<img src="doc/images/icons/Peek.png" alt="Peek icon" height="16"> Peek](https://aka.ms/PowerToysOverview_Peek) | [<img src="doc/images/icons/PowerDisplay.png" alt="PowerDisplay icon" height="16"> PowerDisplay](https://aka.ms/PowerToysOverview_PowerDisplay) |
-| [<img src="doc/images/icons/PowerRename.png" alt="PowerRename icon" height="16"> PowerRename](https://aka.ms/PowerToysOverview_PowerRename) | [<img src="doc/images/icons/PowerToys%20Run.png" alt="PowerToys Run icon" height="16"> PowerToys Run](https://aka.ms/PowerToysOverview_PowerToysRun) | [<img src="doc/images/icons/PowerAccent.png" alt="Quick Accent icon" height="16"> Quick Accent](https://aka.ms/PowerToysOverview_QuickAccent) |
-| [<img src="doc/images/icons/Registry%20Preview.png" alt="Registry Preview icon" height="16"> Registry Preview](https://aka.ms/PowerToysOverview_RegistryPreview) | [<img src="doc/images/icons/MeasureTool.png" alt="Screen Ruler icon" height="16"> Screen Ruler](https://aka.ms/PowerToysOverview_ScreenRuler) | [<img src="doc/images/icons/Shortcut%20Guide.png" alt="Shortcut Guide icon" height="16"> Shortcut Guide](https://aka.ms/PowerToysOverview_ShortcutGuide) |
-| [<img src="doc/images/icons/PowerOCR.png" alt="Text Extractor icon" height="16"> Text Extractor](https://aka.ms/PowerToysOverview_TextExtractor) | [<img src="doc/images/icons/WindowHopper.png" alt="Window Hopper icon" height="16"> Window Hopper](https://aka.ms/PowerToysOverview_WindowHopper) | [<img src="doc/images/icons/Workspaces.png" alt="Workspaces icon" height="16"> Workspaces](https://aka.ms/PowerToysOverview_Workspaces) |
-| [<img src="doc/images/icons/ZoomIt.png" alt="ZoomIt icon" height="16"> ZoomIt](https://aka.ms/PowerToysOverview_ZoomIt) |   |   |
+## 功能
 
-## 📦 Installation
+| 类型 | 说明 |
+| --- | --- |
+| 图片 | WIC 解码，支持 PNG / JPEG / GIF / BMP / TIFF / WEBP / ICO 等；可缩放、平移 |
+| 文本 | UTF-8 / UTF-16 纯文本与代码文件，自动换行，滚轮滚动 |
+| PDF | 使用系统 `Windows.Data.Pdf` 渲染，多页文档左侧显示缩略图、右侧显示整页 |
+| TIFF | WIC 多帧解码，多页文档左侧显示缩略图、右侧显示整页 |
+| 视频 / 音频 | 使用系统媒体引擎（`IMFMediaEngine`）播放，自动支持系统媒体扩展（H.265 / AV1 / VP9 等） |
+| 其他类型 | 回退到资源管理器使用的 Shell 预览处理器，其次为图标与文件信息卡片 |
+| 文件管理 | 置顶预览、打开方式、删除到回收站（可二次确认） |
 
-For detailed installation instructions and system requirements, visit the [installation docs](https://learn.microsoft.com/windows/powertoys/install).
+预览窗口**没有标题栏**：所有操作按钮都放在一条会自己浮现又会自动隐藏的浮动工具条上，
+鼠标停在画面上不动时工具条会淡出，文件的名称与序号也随之显示在工具条左侧。
 
-But to get started quickly, choose one of the installation methods below:
-<br/><br/>
-<details open>
-<summary><strong>Download the .exe file from GitHub</strong></summary>
-<br/>
+## 界面
 
-Go to the [PowerToys GitHub releases](https://aka.ms/installPowerToys), scroll down and select **Assets** to reveal the installation files, and choose the one that matches your architecture and install scope. For most devices, that would be _x64 per-user_.
-
-</details>
-
-<details>
-<summary><strong>Microsoft Store</strong></summary>
-<br/>
-You can easily install PowerToys from the Microsoft Store:
-<p>
-  <a style="text-decoration:none" href="https://aka.ms/getPowertoys">
-    <picture>
-      <source media="(prefers-color-scheme: light)" srcset="doc/images/readme/StoreBadge-dark.png" width="148" />
-      <img src="doc/images/readme/StoreBadge-light.png" width="148" />
-  </picture></a>
-</p>
-</details>
-
-<details>
-<summary><strong>WinGet</strong></summary>
-<br/>
-Download PowerToys from [WinGet](https://github.com/microsoft/winget-cli#installing-the-client). Updating PowerToys via winget will respect the current PowerToys installation scope. To install PowerToys, run the following command from the command line / PowerShell:
-
-- User scope installer (default)
-
-```powershell
-winget install Microsoft.PowerToys -s winget
+```
+┌──────────────────────────────────────────────┐
+│              [ 预览内容 ]                      │
+│                                              │
+│   ┌────────────────────────────────────┐     │  ← 浮动工具条（鼠标移入时出现）
+│   │ 📄 (1/5) report.pdf   ⤢ 📌 ─ ▣ ✕ │     │
+│   └────────────────────────────────────┘     │
+└──────────────────────────────────────────────┘
 ```
 
-- Machine-wide scope installer
+- **浮动工具条**：鼠标移入预览区域时出现在窗口顶部中央，2.5 秒没有鼠标移动后自动隐藏。
+  - 左侧：应用图标、`(序号/总数)` 与文件名（文件名同时是拖动窗口的把手）。
+  - 右侧：`打开方式`、`置顶`、`最小化`、`最大化/还原`、`关闭`，按钮都有中英文提示。
+- **媒体控制条**：播放视频或音频时，鼠标移入画面会在底部出现另一条浮动控制条，
+  包含播放/暂停、进度条与 0.5x / 1x / 1.5x / 2x / 3x 倍速；单击画面可暂停。
+- **缩放**：按住 `Ctrl` 滚动鼠标滚轮可以放大或缩小，`Ctrl + 0` 恢复默认大小。
+
+## 快捷键
+
+| 按键 | 作用 |
+| --- | --- |
+| `Space` | 在资源管理器中打开 / 关闭预览 |
+| `Esc` | 关闭预览 |
+| `←` / `→` | 切换到上一个 / 下一个文件 |
+| `Alt + ←` / `Alt + →` | 同上（备用快捷键） |
+| `Delete` | 把当前文件移到回收站 |
+| `Ctrl + W` | 关闭预览 |
+| `Ctrl + 滚轮` | 放大 / 缩小 |
+| `Ctrl + 0` | 恢复默认缩放 |
+| `PageUp` / `PageDown` | 滚动文本预览 |
+
+## 设置
+
+点击托盘图标 → `Settings`，或直接运行：
 
 ```powershell
-winget install --scope machine Microsoft.PowerToys -s winget
+x64\Release\WinUI3Apps\PowerToys.Peek.UI.exe --settings
 ```
-</details>
 
-<details>
-<summary><strong>Other methods</strong></summary>
-<br/>
-There are [community driven install methods](https://learn.microsoft.com/windows/powertoys/install#community-driven-install-tools) such as Chocolatey and Scoop. If these are your preferred install solutions, you can find the install instructions there.
-</details>
+| 选项 | 说明 |
+| --- | --- |
+| 总在最前 | 预览窗口始终位于其它窗口之上 |
+| 显示任务栏图标 | 在任务栏显示预览窗口 |
+| 失去焦点时关闭预览 | 焦点离开预览窗口后自动关闭 |
+| 删除文件前询问 | 删除文件前弹出确认框，可勾选“不再询问” |
+| 自动播放媒体文件 | 打开视频 / 音频时自动开始播放 |
+| **开机时自动启动** | 登录 Windows 后自动启动，写入当前用户的 `HKCU\...\Run`，无需管理员权限 |
 
-## ✨ What's new?
+除“开机时自动启动”外，其余设置保存在
+`%LOCALAPPDATA%\Microsoft\PowerToys\Peek\settings.json`。
 
-[![What's new image](doc/images/readme/Release-Banner.png)](https://github.com/microsoft/PowerToys/releases)
+## 国际化
 
-To see what's new, check out the [release notes](https://github.com/microsoft/PowerToys/releases/).
+界面文字全部放在资源文件的字符串表里，代码中不包含任何写死的文案。
 
-## 🛣️ Roadmap
+- `src/modules/peek/Peek.UI.Native/Localization.h`：`StringId` 枚举，枚举值就是字符串表中的 id。
+- `src/modules/peek/Peek.UI.Native/Peek.UI.Native.rc`：`STRINGTABLE`，每种语言一张表。
+- `src/modules/peek/Peek.UI.Native/Localization.cpp`：按用户的界面语言读取字符串，
+  找不到翻译时回退到英文。
 
-For [v0.103][github-next-release-work], we're working on a new Awake flyout, improving Screen Ruler, and continuing to modernize more utilities with WinUI 3.
+新增语言的方法：
 
-## ❤️ PowerToys Community
+1. 在 `Peek.UI.Native.rc` 中复制一张字符串表，改成新的 `LANGUAGE 0x.., 0x..` 并填写译文。
+2. 在 `Localization.cpp` 的 `kLanguages` 中加入该语言（语言 id、界面语言名）。
+3. 文本中的占位符使用 `{0}`、`{1}`，由 `i18n::Format()` 替换。
 
-The PowerToys team is extremely grateful to have the [support of an amazing active community][community-link]. The work you do is incredibly important. PowerToys wouldn't be nearly what it is today without your help filing bugs, updating documentation, guiding the design, or writing features. We want to say thank you and take time to recognize your work. Your contributions and feedback improve PowerToys month after month!
+调试时可以用环境变量强制某种语言：
 
-## Contributing
+```powershell
+$env:PEEK_LANG = "zh-CN"
+```
 
-This project welcomes contributions of all types. Besides coding features / bug fixes, other ways to assist include spec writing, design, documentation, and finding bugs. We are excited to work with the power user community to build a set of tools for helping you get the most out of Windows. We ask that **before you start work on a feature that you would like to contribute**, please read our [Contributor's Guide](CONTRIBUTING.md). We would be happy to work with you to figure out the best approach, provide guidance and mentorship throughout feature development, and help avoid any wasted or duplicate effort. Most contributions require you to agree to a [Contributor License Agreement (CLA)][oss-CLA] declaring that you grant us the rights to use your contribution and that you have permission to do so. For guidance on developing for PowerToys, please read the [developer docs](./doc/devdocs) for a detailed breakdown. This includes how to setup your computer to compile.
+## 构建
 
-## Code of conduct
+### 环境要求
 
-This project has adopted the [Microsoft Open Source Code of Conduct][oss-conduct-code].
+- Windows 10 1803 及以上（需要在 Windows 10/11 上编译）
+- Visual Studio 2022 17.4+ 或 Visual Studio 2026，安装“使用 C++ 的桌面开发”工作负载
+- Windows 10/11 SDK（10.0.19041 或更高）
+- Git、.NET SDK（仅还原 NuGet 包时需要）
 
-## Privacy statement
+### 编译
 
-The application logs basic diagnostic data (telemetry). For more privacy information and what we collect, see our [PowerToys Data and Privacy documentation](https://aka.ms/powertoys-data-and-privacy-documentation).
+```powershell
+# 首次编译前还原依赖
+.\tools\build\build-essentials.cmd
 
-[oss-CLA]: https://cla.opensource.microsoft.com
-[oss-conduct-code]: CODE_OF_CONDUCT.md
-[community-link]: COMMUNITY.md
-[github-next-release-work]: https://github.com/microsoft/PowerToys/milestone/47
+# 编译整个解决方案
+.\tools\build\build.ps1 -Platform x64 -Configuration Debug
+.\tools\build\build.ps1 -Platform x64 -Configuration Release
+```
+
+产物位于 `x64\<Configuration>\`：
+
+```
+x64/Release/PowerToys.exe                     # 托盘图标与热键宿主
+x64/Release/WinUI3Apps/PowerToys.Peek.UI.exe  # 预览窗口（原生，无 WinAppSDK）
+x64/Release/WinUI3Apps/PowerToys.Peek.dll     # Shell 扩展（预览处理器）
+```
+
+> **提示**：如果 `cl.exe` 报 `MSB6001`，多半是环境里同时存在 `http_proxy` 与 `HTTP_PROXY`
+> 两个代理变量，编译前先删掉小写的那个。
+
+## 项目结构
+
+```
+src/
+  modules/peek/
+    Peek.UI.Native/        预览窗口（原生 C++20 + WTL）
+      FloatingToolbar.*    自动隐藏的浮动工具条
+      Localization.*       本地化
+      AutoStart.*          开机自启动（当前用户）
+      Settings/            设置文件读写
+      Preview/             各类文件的预览实现
+      Shell/               资源管理器选中项读取
+    peek/                  Shell 扩展：预览处理器与缩略图
+  runner/                  托盘图标、模块宿主、热键
+  common/                  公共库（日志、IPC、主题、版本等）
+installer/                 WiX 安装器
+tools/build/               构建脚本
+doc/                       开发文档
+3rd-party/wtl/             WTL 10.1
+```
+
+更多细节见 [doc/](doc/)。
+
+## 已知限制
+
+- 自研 PDF 预览目前只支持浏览与缩放，暂不支持文本选择、复制、搜索与打印。
+- 预览处理器只能显示“当前文件夹中的文件列表”这一段内容，这是 Shell 的限制。
+
+## 许可证
+
+本项目基于 [Microsoft PowerToys](https://github.com/microsoft/PowerToys)，
+遵循 [MIT 许可证](LICENSE)。第三方组件的声明见 [NOTICE.md](NOTICE.md)，
+WTL 的许可见 `3rd-party/wtl/MS-PL.txt`。

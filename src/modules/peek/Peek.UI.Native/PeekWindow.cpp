@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "PeekWindow.h"
+#include "Localization.h"
 
 #include "Preview/ShellPreviewHandlerPreviewer.h"
 #include "Shell/ShellSelection.h"
@@ -11,6 +12,11 @@ namespace
     constexpr int kMinHeight = 320;
     constexpr ULONGLONG kNavigationThrottleMs = 100;
     constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
+
+    // The pointer is checked in that interval, because the mouse messages do not reach the
+    // window when the preview draws into a child window (video, shell preview handler).
+    constexpr UINT_PTR kPointerTimerId = 1;
+    constexpr UINT kPointerIntervalMs = 200;
 
     SIZE ClampToMonitor(HWND reference, SIZE preferred)
     {
@@ -56,6 +62,41 @@ namespace
         const UINT dpi = window ? GetDpiForWindow(window) : 0;
         return dpi == 0 ? 96 : dpi;
     }
+
+    // The name of the application that opens the files with the given extension.
+    std::wstring QueryFriendlyAppName(const std::wstring& extension)
+    {
+        if (extension.empty())
+        {
+            return {};
+        }
+
+        DWORD length = 0;
+        if (FAILED(AssocQueryStringW(ASSOCF_VERIFY,
+                                     ASSOCSTR_FRIENDLYAPPNAME,
+                                     extension.c_str(),
+                                     nullptr,
+                                     nullptr,
+                                     &length)) ||
+            length == 0)
+        {
+            return {};
+        }
+
+        std::wstring name(length, L'\0');
+        if (FAILED(AssocQueryStringW(ASSOCF_VERIFY,
+                                     ASSOCSTR_FRIENDLYAPPNAME,
+                                     extension.c_str(),
+                                     nullptr,
+                                     name.data(),
+                                     &length)))
+        {
+            return {};
+        }
+
+        name.resize(wcslen(name.c_str()));
+        return name;
+    }
 }
 
 bool PeekWindow::Create(const PeekSettings& settings)
@@ -79,7 +120,6 @@ bool PeekWindow::Create(const PeekSettings& settings)
 
 int PeekWindow::OnCreate(LPCREATESTRUCT)
 {
-    m_titlebar.SetDpi(WindowDpi(m_hWnd));
     ApplyDarkModeAttribute(m_hWnd, m_dark_mode);
 
     HICON icon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),
@@ -96,8 +136,16 @@ int PeekWindow::OnCreate(LPCREATESTRUCT)
 
     RECT client{};
     GetClientRect(&client);
-    RECT preview_rect{ 0, TitleBar::Height(m_hWnd), client.right, client.bottom };
-    if (!m_preview.Create(m_hWnd, preview_rect, nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN))
+    if (!m_preview.Create(m_hWnd, client, nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN))
+    {
+        return -1;
+    }
+
+    m_preview.SetDelegate(this);
+
+    // The toolbar floats above the preview. It is owned by the window, so it always stays
+    // above it and disappears together with it.
+    if (!m_toolbar.Create(m_hWnd, m_hWnd, this))
     {
         return -1;
     }
@@ -115,7 +163,7 @@ void PeekWindow::OnDestroy()
 
 void PeekWindow::OnSize(UINT, CSize)
 {
-    m_titlebar.SetMaximized(IsZoomed() != FALSE);
+    m_toolbar.SetMaximized(IsZoomed() != FALSE);
     LayoutChildren();
     InvalidateRect(nullptr, FALSE);
 }
@@ -129,13 +177,14 @@ void PeekWindow::LayoutChildren()
 
     RECT client{};
     GetClientRect(&client);
-    const int top = TitleBar::Height(m_hWnd);
     m_preview.SetWindowPos(nullptr,
                            0,
-                           top,
+                           0,
                            client.right,
-                           std::max(0L, client.bottom - top),
+                           std::max(0L, client.bottom),
                            SWP_NOZORDER | SWP_NOACTIVATE);
+
+    m_toolbar.Layout();
 }
 
 void PeekWindow::OnPaint(HDC)
@@ -147,10 +196,18 @@ void PeekWindow::OnPaint(HDC)
         return;
     }
 
+    // The preview covers the whole client area, so the window only paints the background
+    // that shows while the preview is being created.
     RECT client{};
     GetClientRect(&client);
-    RECT bar{ client.left, client.top, client.right, client.top + TitleBar::Height(m_hWnd) };
-    m_titlebar.Paint(dc, bar, m_dark_mode);
+    const COLORREF background = m_dark_mode ? RGB(32, 32, 32) : RGB(243, 243, 243);
+    HBRUSH brush = CreateSolidBrush(background);
+    if (brush)
+    {
+        FillRect(dc, &client, brush);
+        DeleteObject(brush);
+    }
+
     EndPaint(&ps);
 }
 
@@ -211,93 +268,6 @@ void PeekWindow::OnGetMinMaxInfo(LPMINMAXINFO info)
     const UINT dpi = WindowDpi(m_hWnd);
     info->ptMinTrackSize.x = MulDiv(kMinWidth, static_cast<int>(dpi), 96);
     info->ptMinTrackSize.y = MulDiv(kMinHeight, static_cast<int>(dpi), 96);
-}
-
-void PeekWindow::OnMouseMove(UINT, CPoint point)
-{
-    UpdateHotPart(point);
-
-    if (!m_tracking_leave)
-    {
-        TRACKMOUSEEVENT track{};
-        track.cbSize = sizeof(track);
-        track.dwFlags = TME_LEAVE;
-        track.hwndTrack = m_hWnd;
-        if (TrackMouseEvent(&track))
-        {
-            m_tracking_leave = true;
-        }
-    }
-}
-
-void PeekWindow::OnMouseLeave()
-{
-    m_tracking_leave = false;
-    ResetHotPart();
-}
-
-void PeekWindow::OnLButtonUp(UINT, CPoint point)
-{
-    switch (m_titlebar.HitTest(point))
-    {
-    case TitleBar::Part::OpenWith:
-        OpenWithDefaultApp();
-        break;
-    case TitleBar::Part::Pin:
-        TogglePinned();
-        break;
-    case TitleBar::Part::Minimize:
-        ShowWindow(SW_MINIMIZE);
-        break;
-    case TitleBar::Part::Maximize:
-        ShowWindow(IsZoomed() ? SW_RESTORE : SW_MAXIMIZE);
-        break;
-    case TitleBar::Part::Close:
-        Hide();
-        break;
-    default:
-        break;
-    }
-}
-
-void PeekWindow::UpdateHotPart(POINT client_point)
-{
-    const TitleBar::Part part = m_titlebar.HitTest(client_point);
-    if (part == m_titlebar.HotPart())
-    {
-        return;
-    }
-
-    const RECT previous = m_titlebar.PartRect(m_titlebar.HotPart());
-    const RECT current = m_titlebar.PartRect(part);
-    m_titlebar.SetHotPart(part);
-
-    if (previous.right > previous.left)
-    {
-        InvalidateRect(&previous, FALSE);
-    }
-
-    if (current.right > current.left)
-    {
-        InvalidateRect(&current, FALSE);
-    }
-}
-
-void PeekWindow::ResetHotPart()
-{
-    const RECT previous = m_titlebar.PartRect(m_titlebar.HotPart());
-    m_titlebar.SetHotPart(TitleBar::Part::None);
-    if (previous.right > previous.left)
-    {
-        InvalidateRect(&previous, FALSE);
-    }
-}
-
-void PeekWindow::TogglePinned()
-{
-    m_titlebar.SetPinned(!m_titlebar.IsPinned());
-    const RECT pin = m_titlebar.PartRect(TitleBar::Part::Pin);
-    InvalidateRect(&pin, FALSE);
 }
 
 LRESULT PeekWindow::OnMouseWheel(UINT, WPARAM wparam, LPARAM lparam, BOOL& handled)
@@ -366,45 +336,13 @@ LRESULT PeekWindow::OnNcHitTest(UINT, WPARAM, LPARAM lparam, BOOL&)
         }
     }
 
-    POINT client = screen;
-    ScreenToClient(&client);
-
-    RECT client_rect{};
-    GetClientRect(&client_rect);
-    const int titlebar_height = TitleBar::Height(m_hWnd);
-    if (client.x >= client_rect.left && client.x < client_rect.right && client.y >= 0 && client.y < titlebar_height)
-    {
-        return m_titlebar.HitTest(client) == TitleBar::Part::None ? HTCAPTION : HTCLIENT;
-    }
-
+    // The window has no title bar, so the whole client area belongs to the preview. The
+    // window is moved with the name in the floating toolbar.
     return HTCLIENT;
 }
 
-LRESULT PeekWindow::OnSetCursor(UINT, WPARAM, LPARAM lparam, BOOL& handled)
+LRESULT PeekWindow::OnDpiChanged(UINT, WPARAM, LPARAM lparam, BOOL&)
 {
-    if (LOWORD(lparam) == HTCLIENT)
-    {
-        POINT point{};
-        if (GetCursorPos(&point))
-        {
-            ScreenToClient(&point);
-            if (m_titlebar.HitTest(point) != TitleBar::Part::None)
-            {
-                SetCursor(LoadCursorW(nullptr, IDC_HAND));
-                return TRUE;
-            }
-        }
-    }
-
-    handled = FALSE;
-    return 0;
-}
-
-LRESULT PeekWindow::OnDpiChanged(UINT, WPARAM wparam, LPARAM lparam, BOOL&)
-{
-    const UINT dpi = HIWORD(wparam);
-    m_titlebar.SetDpi(dpi == 0 ? 96 : dpi);
-
     const auto* suggested = reinterpret_cast<const RECT*>(lparam);
     if (suggested)
     {
@@ -447,6 +385,7 @@ void PeekWindow::ShowItems(std::vector<FileItem> items, size_t index, bool exit_
 
     ShowWindow(IsIconic() || IsZoomed() ? SW_RESTORE : SW_SHOW);
     m_visible = true;
+    SetTimer(kPointerTimerId, kPointerIntervalMs, nullptr);
 
     // Space-activated previews must sit above Explorer even when "Always on top" is off:
     // Explorer often keeps the foreground and would otherwise paint over Peek.
@@ -462,6 +401,10 @@ void PeekWindow::ShowItems(std::vector<FileItem> items, size_t index, bool exit_
 void PeekWindow::Hide()
 {
     m_keyboard_hook.SetBlocked(false);
+
+    KillTimer(kPointerTimerId);
+    m_pointer_inside = false;
+    m_toolbar.Hide();
 
     if (m_exit_on_close)
     {
@@ -481,9 +424,10 @@ void PeekWindow::Hide()
     m_items.clear();
     m_index = 0;
     m_preview.Clear();
-    m_titlebar.SetItem(nullptr, 0, 0);
-    m_titlebar.SetPinned(false);
-    m_titlebar.SetHotPart(TitleBar::Part::None);
+    m_pinned = false;
+    m_toolbar.SetItem(nullptr, 0, 0);
+    m_toolbar.SetPinned(false);
+    m_toolbar.ResetHotPart();
 }
 
 void PeekWindow::RefreshPreview()
@@ -497,19 +441,15 @@ void PeekWindow::RefreshPreview()
         m_preview.SetItem(m_items[m_index]);
     }
 
-    UpdateTitleBar();
+    UpdateToolbar();
 }
 
-void PeekWindow::UpdateTitleBar()
+void PeekWindow::UpdateToolbar()
 {
     const FileItem* item = m_items.empty() ? nullptr : &m_items[m_index];
-    m_titlebar.SetItem(item, m_index, m_items.size());
+    m_toolbar.SetItem(item, m_index, m_items.size());
+    m_toolbar.SetMaximized(IsZoomed() != FALSE);
     ::SetWindowTextW(m_hWnd, item ? item->name.c_str() : L"Peek");
-
-    RECT client{};
-    GetClientRect(&client);
-    RECT bar{ client.left, client.top, client.right, client.top + TitleBar::Height(m_hWnd) };
-    InvalidateRect(&bar, FALSE);
 }
 
 void PeekWindow::Navigate(int delta)
@@ -534,6 +474,9 @@ void PeekWindow::Navigate(int delta)
 
     RefreshPreview();
     ResizeToPreview();
+
+    // Show the toolbar for a moment, so that the user sees which file is shown now.
+    m_toolbar.Show();
 }
 
 void PeekWindow::DeleteCurrentItem()
@@ -596,21 +539,26 @@ void PeekWindow::DeleteCurrentItem()
 
 bool PeekWindow::ConfirmDelete(const FileItem& item)
 {
-    const std::wstring content = L"\"" + item.name + L"\" will be moved to the Recycle Bin.";
-    TASKDIALOG_BUTTON buttons[] = { { IDOK, L"Delete" } };
+    const std::wstring content = i18n::Format(StringId::DeleteConfirmContent, item.name);
+    const std::wstring title = i18n::Get(StringId::AppName);
+    const std::wstring instruction = i18n::Get(StringId::DeleteConfirmTitle);
+    const std::wstring delete_text = i18n::Get(StringId::DeleteButton);
+    const std::wstring verification = i18n::Get(StringId::DontAskAgain);
+
+    TASKDIALOG_BUTTON buttons[] = { { IDOK, delete_text.c_str() } };
 
     TASKDIALOGCONFIG config{};
     config.cbSize = sizeof(config);
     config.hwndParent = m_hWnd;
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
-    config.pszWindowTitle = L"Peek";
+    config.pszWindowTitle = title.c_str();
     config.pszMainIcon = TD_WARNING_ICON;
-    config.pszMainInstruction = L"Delete this file?";
+    config.pszMainInstruction = instruction.c_str();
     config.pszContent = content.c_str();
     config.pButtons = buttons;
     config.cButtons = ARRAYSIZE(buttons);
     config.nDefaultButton = IDOK;
-    config.pszVerificationText = L"Don't ask me again";
+    config.pszVerificationText = verification.c_str();
 
     int pressed = 0;
     BOOL verified = FALSE;
@@ -648,12 +596,15 @@ void PeekWindow::ShowDeleteError(int error_code)
                        nullptr) != 0 &&
         message)
     {
-        ::MessageBoxW(m_hWnd, message, L"Peek", MB_ICONERROR | MB_OK);
+        ::MessageBoxW(m_hWnd, message, i18n::Get(StringId::ErrorTitle).c_str(), MB_ICONERROR | MB_OK);
         LocalFree(message);
         return;
     }
 
-    ::MessageBoxW(m_hWnd, L"The file could not be deleted.", L"Peek", MB_ICONERROR | MB_OK);
+    ::MessageBoxW(m_hWnd,
+                  i18n::Get(StringId::DeleteFailed).c_str(),
+                  i18n::Get(StringId::ErrorTitle).c_str(),
+                  MB_ICONERROR | MB_OK);
 }
 
 void PeekWindow::OpenWithDefaultApp()
@@ -714,7 +665,6 @@ void PeekWindow::ResizeToPreview()
     }
 
     SIZE preferred = m_preview.PreferredSize();
-    preferred.cy += TitleBar::Height(m_hWnd);
     preferred = ClampToMonitor(GetForegroundWindow(), preferred);
 
     const UINT dpi = WindowDpi(m_hWnd);
@@ -728,7 +678,7 @@ void PeekWindow::ResizeToPreview()
     const int width = rect.right - rect.left;
     const int height = rect.bottom - rect.top;
 
-    if (m_titlebar.IsPinned())
+    if (m_pinned)
     {
         SetWindowPos(nullptr, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
@@ -843,6 +793,108 @@ void PeekWindow::ForceForeground()
         SetFocus();
         AttachThreadInput(foreground_thread, target_thread, FALSE);
     }
+}
+
+void PeekWindow::OnPointerHover(bool hovered)
+{
+    if (hovered)
+    {
+        m_toolbar.Show();
+    }
+    else
+    {
+        m_toolbar.ScheduleHide();
+    }
+}
+
+void PeekWindow::OnTimer(UINT_PTR timer)
+{
+    if (timer == kPointerTimerId)
+    {
+        UpdatePointerState();
+    }
+}
+
+void PeekWindow::UpdatePointerState()
+{
+    // The preview is drawn by child windows for videos and shell preview handlers, so the
+    // mouse messages never reach this window. The position of the pointer is checked
+    // instead, and the toolbar only reacts when the pointer enters or leaves the window.
+    POINT cursor{};
+    if (!GetCursorPos(&cursor))
+    {
+        return;
+    }
+
+    RECT client{};
+    GetClientRect(&client);
+
+    POINT origin{ client.left, client.top };
+    ::ClientToScreen(m_hWnd, &origin);
+
+    const RECT screen_rect{ origin.x, origin.y, origin.x + client.right, origin.y + client.bottom };
+    const bool inside = PtInRect(&screen_rect, cursor);
+    if (inside == m_pointer_inside)
+    {
+        return;
+    }
+
+    m_pointer_inside = inside;
+    if (inside)
+    {
+        m_toolbar.Show();
+    }
+    else
+    {
+        m_toolbar.ScheduleHide();
+    }
+}
+
+void PeekWindow::OnToolbarOpenWith()
+{
+    OpenWithDefaultApp();
+}
+
+void PeekWindow::OnToolbarTogglePin()
+{
+    m_pinned = !m_pinned;
+    m_toolbar.SetPinned(m_pinned);
+}
+
+void PeekWindow::OnToolbarMinimize()
+{
+    ShowWindow(SW_MINIMIZE);
+}
+
+void PeekWindow::OnToolbarToggleMaximize()
+{
+    ShowWindow(IsZoomed() ? SW_RESTORE : SW_MAXIMIZE);
+}
+
+void PeekWindow::OnToolbarClose()
+{
+    Hide();
+}
+
+bool PeekWindow::IsPinned() const
+{
+    return m_pinned;
+}
+
+bool PeekWindow::IsWindowMaximized() const
+{
+    return IsZoomed() != FALSE;
+}
+
+std::wstring PeekWindow::OpenWithAppName() const
+{
+    const FileItem* item = m_preview.CurrentItem();
+    if (!item || item->is_folder)
+    {
+        return {};
+    }
+
+    return QueryFriendlyAppName(item->path.extension().wstring());
 }
 
 LRESULT PeekWindow::OnAppShow(UINT, WPARAM, LPARAM, BOOL&)

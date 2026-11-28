@@ -1,41 +1,28 @@
-<!-- BEGIN MICROSOFT SECURITY.MD V0.0.9 BLOCK -->
+# 安全
 
-# Security
+本项目基于 [Microsoft PowerToys](https://github.com/microsoft/PowerToys)，
+其安全策略沿用上游项目：<https://aka.ms/security.md/definition>。
 
-Microsoft takes the security of our software products and services seriously, which includes all source code repositories managed through our GitHub organizations, which include [Microsoft](https://github.com/Microsoft), [Azure](https://github.com/Azure), [DotNet](https://github.com/dotnet), [AspNet](https://github.com/aspnet) and [Xamarin](https://github.com/xamarin).
+## 报告安全问题
 
-If you believe you have found a security vulnerability in any Microsoft-owned repository that meets [Microsoft's definition of a security vulnerability](https://aka.ms/security.md/definition), please report it to us as described below.
+**请不要通过公开的 Issue 报告安全漏洞。**
 
-## Reporting security issues
+请通过 <https://msrc.microsoft.com/create-report> 上报，
+或发送邮件到 <secure@microsoft.com>（可用
+[MSRC PGP 密钥](https://aka.ms/security.md/msrc/pgp) 加密）。
 
-**Please do not report security vulnerabilities through public GitHub issues.**
+请尽量提供：
 
-Instead, please report them to the Microsoft Security Response Center (MSRC) at [https://msrc.microsoft.com/create-report](https://aka.ms/security.md/msrc/create-report).
+- 问题类型（例如缓冲区溢出、权限提升等）
+- 相关源文件的完整路径
+- 受影响的代码位置（分支、提交或链接）
+- 复现所需的配置与步骤
+- 概念验证代码（如果有）
+- 可能造成的影响
 
-If you prefer to submit without logging in, send an email to [secure@microsoft.com](mailto:secure@microsoft.com). If possible, encrypt your message with our PGP key; please download it from the [Microsoft Security Response Center PGP Key page](https://aka.ms/security.md/msrc/pgp).
+## 本项目特有的注意事项
 
-You should receive a response within 24 hours. If for some reason you do not, please follow up via email to ensure we received your original message. Additional information can be found at [microsoft.com/msrc](https://www.microsoft.com/msrc).
-
-Please include the requested information listed below (as much as you can provide) to help us better understand the nature and scope of the possible issue:
-
-- Type of issue (e.g. buffer overflow, SQL injection, cross-site scripting, etc.)
-- Full paths of source file(s) related to the manifestation of the issue
-- The location of the affected source code (tag/branch/commit or direct URL)
-- Any special configuration required to reproduce the issue
-- Step-by-step instructions to reproduce the issue
-- Proof-of-concept or exploit code (if possible)
-- Impact of the issue, including how an attacker might exploit the issue
-
-This information will help us triage your report more quickly.
-
-If you are reporting for a bug bounty, more complete reports can contribute to a higher bounty award. Please visit our [Microsoft Bug Bounty Program](https://aka.ms/security.md/msrc/bounty) page for more details about our active programs.
-
-## Preferred languages
-
-We prefer all communications to be in English.
-
-## Policy
-
-Microsoft follows the principle of [Coordinated Vulnerability Disclosure](https://aka.ms/security.md/cvd).
-
-<!-- END MICROSOFT SECURITY.MD BLOCK -->
+- 预览窗口以当前用户的权限运行，会读取用户有权访问的文件。
+- “开机时自动启动”只在 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`
+  下写入一个值，不涉及管理员权限，也不影响其它用户。
+- 预览处理器是 Shell 扩展，会被资源管理器以当前用户权限加载。

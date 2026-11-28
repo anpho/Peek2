@@ -52,6 +52,12 @@ public:
     // Called by the engine notification object.
     void OnEngineEvent(DWORD event, DWORD_PTR param1);
 
+    // Called on the main thread when the first frame was rendered.
+    void OnFirstFrameReady();
+
+    // The message that tells the render window that the first frame is ready.
+    static constexpr UINT FirstFrameMessage() { return WM_APP + 0x2A; }
+
 private:
     class EngineNotify;
 
@@ -71,6 +77,12 @@ private:
     bool m_failed = false;
     double m_rate = 1.0;
     SIZE m_size{ 560, 220 };
+
+    // The bounds the render window should get. They are applied as soon as the engine has
+    // rendered its first frame, because resizing the window while the engine creates its
+    // surface leads to a crash.
+    RECT m_pending_bounds{};
+    bool m_has_pending_bounds = false;
 
     std::unique_ptr<MediaHostWindow> m_host_window;
     std::unique_ptr<MediaControlBar> m_control_bar;

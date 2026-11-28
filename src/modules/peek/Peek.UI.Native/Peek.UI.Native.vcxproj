@@ -39,7 +39,10 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="AppMessages.h" />
+    <ClInclude Include="AutoStart.h" />
+    <ClInclude Include="FloatingToolbar.h" />
     <ClInclude Include="KeyboardHook.h" />
+    <ClInclude Include="Localization.h" />
     <ClInclude Include="Model\FileItem.h" />
     <ClInclude Include="PeekWindow.h" />
     <ClInclude Include="Preview\IPreviewer.h" />
@@ -59,7 +62,6 @@
     <ClInclude Include="Settings\PeekSettings.h" />
     <ClInclude Include="SettingsWindow.h" />
     <ClInclude Include="Shell\ShellSelection.h" />
-    <ClInclude Include="TitleBar.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="pch.h" />
   </ItemGroup>
@@ -68,7 +70,10 @@
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader Condition="'$(UsePrecompiledHeaders)' != 'false'">Create</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="AutoStart.cpp" />
+    <ClCompile Include="FloatingToolbar.cpp" />
     <ClCompile Include="KeyboardHook.cpp" />
+    <ClCompile Include="Localization.cpp" />
     <ClCompile Include="PeekWindow.cpp" />
     <ClCompile Include="Preview\ImagePreviewer.cpp" />
     <ClCompile Include="Preview\InfoPreviewer.cpp" />
@@ -85,7 +90,6 @@
     <ClCompile Include="Settings\PeekSettings.cpp" />
     <ClCompile Include="SettingsWindow.cpp" />
     <ClCompile Include="Shell\ShellSelection.cpp" />
-    <ClCompile Include="TitleBar.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="Peek.UI.Native.rc" />

@@ -1,3 +1,5 @@
+#pragma code_page(65001)
+
 #include <windows.h>
 #include "resource.h"
 #include "../../../common/version/version.h"
@@ -8,24 +10,112 @@
 
 IDI_PEEK_ICON ICON "Assets/Peek/Icon.ico"
 
-IDD_PEEK_SETTINGS DIALOGEX 0, 0, 320, 252
-STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+///////////////////////////////////////////////////////////////////////////
+// Settings dialog. It has no title bar: the header of the dialog carries the
+// title and the close button and can be used to move the dialog.
+///////////////////////////////////////////////////////////////////////////
+
+IDD_PEEK_SETTINGS DIALOGEX 0, 0, 340, 300
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP
 EXSTYLE WS_EX_APPWINDOW
 CAPTION "Peek settings"
 FONT 9, "Segoe UI", 400, 0, 0x1
 BEGIN
-    LTEXT "Peek preview settings", -1, 14, 12, 292, 10
-    CONTROL "Always on top", IDC_PEEK_ALWAYS_ON_TOP, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14, 34, 292, 12
-    CONTROL "Show taskbar icon", IDC_PEEK_TASKBAR_ICON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14, 52, 292, 12
-    CONTROL "Close when the preview loses focus", IDC_PEEK_CLOSE_ON_FOCUS_LOSS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14, 70, 292, 12
-    CONTROL "Ask before deleting a file", IDC_PEEK_CONFIRM_DELETE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14, 88, 292, 12
-    CONTROL "Play media files automatically", IDC_PEEK_AUTOPLAY, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14, 106, 292, 12
-    LTEXT "Version", -1, 14, 132, 292, 10
-    LTEXT "", IDC_PEEK_VERSION, 14, 144, 292, 10
-    LTEXT "Press Space in File Explorer to preview the selected item; Space or Esc closes it. Left/Right or Alt+Left/Right moves between items, Delete sends the file to the Recycle Bin.", IDC_PEEK_HOTKEY, 14, 162, 292, 34
-    LTEXT "Settings file", -1, 14, 200, 292, 10
-    LTEXT "", IDC_PEEK_SETTINGS_PATH, 14, 212, 292, 10
-    DEFPUSHBUTTON "Close", IDOK, 232, 228, 74, 18
+    LTEXT "", IDC_PEEK_HEADER, 16, 12, 260, 12
+    PUSHBUTTON "×", IDC_PEEK_CLOSE_HEADER, 308, 9, 20, 16
+    LTEXT "Peek preview settings", IDC_PEEK_HEADING, 16, 36, 308, 10
+    CONTROL "Always on top", IDC_PEEK_ALWAYS_ON_TOP, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 54, 308, 12
+    CONTROL "Show taskbar icon", IDC_PEEK_TASKBAR_ICON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 72, 308, 12
+    CONTROL "Close when the preview loses focus", IDC_PEEK_CLOSE_ON_FOCUS_LOSS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 90, 308, 12
+    CONTROL "Ask before deleting a file", IDC_PEEK_CONFIRM_DELETE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 108, 308, 12
+    CONTROL "Play media files automatically", IDC_PEEK_AUTOPLAY, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 126, 308, 12
+    CONTROL "Start at login", IDC_PEEK_START_AT_LOGIN, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 144, 308, 12
+    LTEXT "Version", IDC_PEEK_VERSION_LABEL, 16, 170, 308, 10
+    LTEXT "", IDC_PEEK_VERSION, 16, 182, 308, 10
+    LTEXT "Press Space in File Explorer to preview the selected item; Space or Esc closes it. Left/Right or Alt+Left/Right moves between items, Delete sends the file to the Recycle Bin.", IDC_PEEK_HOTKEY, 16, 200, 308, 40
+    LTEXT "Settings file", IDC_PEEK_SETTINGS_FILE_LABEL, 16, 244, 308, 10
+    LTEXT "", IDC_PEEK_SETTINGS_PATH, 16, 256, 308, 10
+    DEFPUSHBUTTON "Close", IDOK, 252, 274, 72, 18
+END
+
+///////////////////////////////////////////////////////////////////////////
+// Localizable texts. Every language has its own string table, the ids are
+// the values of the StringId enumeration. The tables are picked at runtime
+// by the language of the user.
+///////////////////////////////////////////////////////////////////////////
+
+STRINGTABLE
+LANGUAGE 0x9, 0x1 // English (United States)
+BEGIN
+    1  "Peek"
+    2  "Peek settings"
+    3  "Peek preview settings"
+    4  "Always on top"
+    5  "Show taskbar icon"
+    6  "Close when the preview loses focus"
+    7  "Ask before deleting a file"
+    8  "Play media files automatically"
+    9  "Start at login"
+    10 "Version"
+    11 "Settings file"
+    12 "Close"
+    13 "Press Space in File Explorer to preview the selected item; Space or Esc closes it. Left/Right or Alt+Left/Right moves between items, Delete sends the file to the Recycle Bin."
+    14 "Open with {0}"
+    15 "Folder preview"
+    16 "Preview not available"
+    17 "Open with {0}"
+    18 "Keep the preview on top"
+    19 "Stop keeping the preview on top"
+    20 "Minimize"
+    21 "Maximize"
+    22 "Restore"
+    23 "Close"
+    24 "Delete this file?"
+    25 "The file {0} will be moved to the Recycle Bin."
+    26 "Delete"
+    27 "Don't ask me again"
+    28 "The file could not be deleted."
+    29 "({0}/{1})"
+    30 "Peek"
+    31 "Size: {0}"
+    32 "Modified: {0}"
+END
+
+STRINGTABLE
+LANGUAGE 0x4, 0x2 // Chinese (Simplified, PRC)
+BEGIN
+    1  "Peek"
+    2  "Peek 设置"
+    3  "Peek 预览设置"
+    4  "总在最前"
+    5  "显示任务栏图标"
+    6  "失去焦点时关闭预览"
+    7  "删除文件前询问"
+    8  "自动播放媒体文件"
+    9  "开机时自动启动"
+    10 "版本"
+    11 "设置文件"
+    12 "关闭"
+    13 "在文件资源管理器中按空格键预览选中项；空格或 Esc 关闭预览。左右方向键或 Alt+左右方向键切换文件，Delete 将文件移入回收站。"
+    14 "使用 {0} 打开"
+    15 "文件夹预览"
+    16 "无法预览"
+    17 "使用 {0} 打开"
+    18 "让预览保持置顶"
+    19 "取消预览置顶"
+    20 "最小化"
+    21 "最大化"
+    22 "还原"
+    23 "关闭"
+    24 "删除该文件？"
+    25 "文件 {0} 将被移动到回收站。"
+    26 "删除"
+    27 "不再询问"
+    28 "无法删除该文件。"
+    29 "({0}/{1})"
+    30 "Peek"
+    31 "大小：{0}"
+    32 "修改时间：{0}"
 END
 
 1 VERSIONINFO

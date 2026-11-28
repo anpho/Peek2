@@ -1,8 +1,20 @@
-# PowerToys Source Code
+# 源代码
 
-## Code organization
-The PowerToys are split into DLLs for each PowerToy module ([`modules`](/src/modules) folder), and an executable ([`runner`](/src/runner) folder) that loads and manages those DLLs.
+## 目录结构
 
-The settings window is a separate executable, contained in [`settings-ui`](/src/settings-ui) folder. It utilizes a WebView to display an HTML-based settings window.
+```
+src/
+  modules/peek/
+    Peek.UI.Native/   预览窗口：原生 C++20 + WTL 程序
+    peek/             Shell 扩展：预览处理器与缩略图提供程序
+  runner/             托盘图标、模块宿主与热键
+  common/             公共库：日志、IPC、主题、版本、DPI 等
+```
 
-The [`common`](/src/common) contains code for a static library with helper functions, used by both the runner and the PowerToys modules.
+各部分的职责见 [../doc/architecture.md](../doc/architecture.md)。
+
+## 约定
+
+- 界面部分只使用原生 Win32 与 WTL，不引入 .NET、WinAppSDK 或 WinUI。
+- 面向用户的文字一律通过 `i18n::Get()` / `i18n::Format()` 获取。
+- 公共功能优先放进 `src/common`，供 runner 与模块共用。

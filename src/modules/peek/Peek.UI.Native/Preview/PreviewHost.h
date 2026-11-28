@@ -5,10 +5,21 @@
 class PreviewHost : public CWindowImpl<PreviewHost>
 {
 public:
+    // Implemented by the owner of the preview host. It is told when the pointer enters or
+    // leaves the preview, so that the floating toolbar can show itself.
+    class Delegate
+    {
+    public:
+        virtual ~Delegate() = default;
+
+        virtual void OnPointerHover(bool hovered) = 0;
+    };
+
     DECLARE_WND_CLASS_EX(L"Peek.PreviewHost", CS_HREDRAW | CS_VREDRAW, COLOR_WINDOW)
 
     BOOL PreTranslateMessage(MSG*) { return FALSE; }
 
+    void SetDelegate(Delegate* delegate) { m_delegate = delegate; }
     void SetItem(const FileItem& item);
     void Clear();
     void SetMediaAutoPlay(bool auto_play) { m_auto_play_media = auto_play; }
@@ -32,6 +43,7 @@ public:
     END_MSG_MAP()
 
 private:
+    Delegate* m_delegate = nullptr;
     std::optional<FileItem> m_item;
     std::unique_ptr<IPreviewer> m_previewer;
     HWND m_host = nullptr;

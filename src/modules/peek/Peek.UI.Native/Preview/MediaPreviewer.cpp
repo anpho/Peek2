@@ -138,6 +138,7 @@ public:
         MSG_WM_LBUTTONDOWN(OnLButtonDown)
         MSG_WM_MOUSEMOVE(OnMouseMove)
         MSG_WM_MOUSELEAVE(OnMouseLeave)
+        MESSAGE_HANDLER(MediaPreviewer::FirstFrameMessage(), OnFirstFrame)
     END_MSG_MAP()
 
 private:
@@ -181,6 +182,17 @@ private:
         {
             m_owner->OnPointerHover(false);
         }
+    }
+
+    // The engine rendered its first frame, so the window can be resized now.
+    LRESULT OnFirstFrame(UINT, WPARAM, LPARAM, BOOL&)
+    {
+        if (m_owner)
+        {
+            m_owner->OnFirstFrameReady();
+        }
+
+        return 0;
     }
 
     MediaPreviewer* m_owner = nullptr;
@@ -336,7 +348,15 @@ HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
         // alive as long as the window exists, otherwise the ATL window wrapper destroys it.
         m_host_window = std::make_unique<MediaHostWindow>();
         m_host_window->SetOwner(this);
-        RECT host_rect = bounds;
+
+        // The render window is created with the size of the video, so that it usually does
+        // not have to be resized at all.
+        RECT host_rect{ 0, 0, m_size.cx, m_size.cy };
+        if (host_rect.right <= 0 || host_rect.bottom <= 0)
+        {
+            host_rect = bounds;
+        }
+
         if (!m_host_window->Create(parent, host_rect, nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS))
         {
             m_host_window.reset();
@@ -383,22 +403,46 @@ void MediaPreviewer::CreateControlBar(HWND parent)
 
 void MediaPreviewer::ResizeHost(const RECT& bounds)
 {
-    if (m_host)
+    if (!m_host)
     {
-        SetWindowPos(m_host,
-                     nullptr,
-                     bounds.left,
-                     bounds.top,
-                     bounds.right - bounds.left,
-                     bounds.bottom - bounds.top,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
+        return;
     }
+
+    if (!m_first_frame.load(std::memory_order_relaxed))
+    {
+        // The engine creates its surface when the render window appears. Resizing the window
+        // while that happens leads to a crash, so the new bounds are applied as soon as the
+        // first frame was rendered.
+        m_pending_bounds = bounds;
+        m_has_pending_bounds = true;
+        return;
+    }
+
+    SetWindowPos(m_host,
+                 nullptr,
+                 bounds.left,
+                 bounds.top,
+                 bounds.right - bounds.left,
+                 bounds.bottom - bounds.top,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
 
     if (m_control_bar)
     {
         // The controls are anchored to the preview area, so they follow the window.
         m_control_bar->Layout();
     }
+}
+
+void MediaPreviewer::OnFirstFrameReady()
+{
+    if (!m_has_pending_bounds)
+    {
+        return;
+    }
+
+    m_has_pending_bounds = false;
+    const RECT bounds = m_pending_bounds;
+    ResizeHost(bounds);
 }
 
 void MediaPreviewer::DestroyHost()
@@ -570,25 +614,9 @@ bool MediaPreviewer::StartEngine(HWND video_window)
     hr = attributes->SetUnknown(MF_MEDIA_ENGINE_CALLBACK, m_notify.p);
     PEEK_TRACE("SetUnknown(callback) hr=0x%08X", static_cast<unsigned>(hr));
 
-    // The renderer needs a DXGI device manager to present the frames.
-    ID3D11Device* device = nullptr;
-    D3D_FEATURE_LEVEL level{};
-    hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, &level, nullptr);
-    PEEK_TRACE("D3D11CreateDevice hr=0x%08X", static_cast<unsigned>(hr));
-    if (SUCCEEDED(hr) && device)
-    {
-        CComPtr<IMFDXGIDeviceManager> manager;
-        UINT reset_token = 0;
-        hr = MFCreateDXGIDeviceManager(&reset_token, &manager);
-        PEEK_TRACE("MFCreateDXGIDeviceManager hr=0x%08X", static_cast<unsigned>(hr));
-        if (SUCCEEDED(hr) && manager)
-        {
-            hr = manager->ResetDevice(device, reset_token);
-            PEEK_TRACE("ResetDevice hr=0x%08X", static_cast<unsigned>(hr));
-            attributes->SetUnknown(MF_MEDIA_ENGINE_DXGI_MANAGER, manager.p);
-        }
-        device->Release();
-    }
+    // The media engine creates its own Direct3D device. Handing it a device of our own makes
+    // the hardware decoders for HEVC and AV1 crash while they render the first frame, so the
+    // engine gets to manage the device on its own.
 
     if (video_window)
     {
@@ -699,6 +727,13 @@ void MediaPreviewer::OnEngineEvent(DWORD event, DWORD_PTR param1)
 
     case MF_MEDIA_ENGINE_EVENT_FIRSTFRAMEREADY:
         m_first_frame = true;
+
+        // The event arrives on the thread of the engine, so the resize of the render window
+        // has to happen on the thread that owns it.
+        if (m_host)
+        {
+            ::PostMessageW(m_host, FirstFrameMessage(), 0, 0);
+        }
         break;
 
     case MF_MEDIA_ENGINE_EVENT_ENDED:

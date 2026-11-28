@@ -1,5 +1,7 @@
 #include "pch.h"
 
+#include "AutoStart.h"
+#include "Localization.h"
 #include "PeekWindow.h"
 #include "Settings/PeekSettings.h"
 #include "SettingsWindow.h"
@@ -115,6 +117,8 @@ namespace
     {
         bool runner_mode = false;
         bool settings_mode = false;
+        bool set_start_at_login = false;
+        bool clear_start_at_login = false;
         DWORD runner_pid = 0;
         std::vector<FileItem> items;
     };
@@ -141,6 +145,20 @@ namespace
         if (arguments.size() == 1 && _wcsicmp(arguments[0].c_str(), L"--settings") == 0)
         {
             result.settings_mode = true;
+            return result;
+        }
+
+        // The auto start entry can be switched from the command line, which is handy for the
+        // installer and for testing.
+        if (arguments.size() == 1 && _wcsicmp(arguments[0].c_str(), L"--start-at-login") == 0)
+        {
+            result.set_start_at_login = true;
+            return result;
+        }
+
+        if (arguments.size() == 1 && _wcsicmp(arguments[0].c_str(), L"--no-start-at-login") == 0)
+        {
+            result.clear_start_at_login = true;
             return result;
         }
 
@@ -176,6 +194,10 @@ namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 {
+    // The language of the user interface has to be set before the first window is created,
+    // otherwise the system loads the strings of the wrong language.
+    i18n::ApplyLanguage();
+
     // Respect the "ConfigureEnabledUtilityPeek" group policy before touching COM or UI.
     if (powertoys_gpo::getConfiguredPeekEnabledValue() == powertoys_gpo::gpo_rule_configured_disabled)
     {
@@ -202,6 +224,20 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 
     const auto command_line = ParseCommandLine();
     const bool cli_mode = !command_line.items.empty();
+
+    if (command_line.set_start_at_login || command_line.clear_start_at_login)
+    {
+        const bool enabled = command_line.set_start_at_login;
+        const bool updated = autostart::SetEnabled(enabled);
+        _Module.Term();
+        if (winrt_initialized)
+        {
+            RoUninitialize();
+        }
+
+        CoUninitialize();
+        return updated ? 0 : 1;
+    }
 
     if (command_line.settings_mode)
     {

@@ -1,0 +1,91 @@
+# 架构
+
+本项目由三个可执行组件组成，加上若干公共库。
+
+```
+                 ┌────────────────────────┐
+   资源管理器    │  PowerToys.Peek.dll    │  Shell 扩展：注册预览处理器与缩略图
+   ───────────► │  (src/modules/peek)    │
+                 └────────────────────────┘
+
+                 ┌────────────────────────┐
+   托盘图标      │  PowerToys.exe         │  模块宿主：热键、托盘图标、启动预览窗口
+   ───────────► │  (src/runner)          │
+                 └───────────┬────────────┘
+                             │ 命名事件 / 命令行
+                             ▼
+                 ┌────────────────────────┐
+                 │  PowerToys.Peek.UI.exe │  预览窗口：原生 C++20 + WTL
+                 │  (Peek.UI.Native)      │
+                 └────────────────────────┘
+```
+
+## 预览窗口（Peek.UI.Native）
+
+原生 Win32 程序，使用 WTL（`3rd-party/wtl`）作为框架，只依赖 Windows 自带的组件：
+WIC（图片）、`Windows.Data.Pdf`（PDF）、Media Foundation 的媒体引擎（音视频）、
+Shell 预览处理器（其它类型）。
+
+```
+main.cpp                 命令行解析（--settings / --runner-pid / 文件列表）、消息循环
+PeekWindow.*             主窗口：无标题栏、转发键盘与滚轮、驱动预览器
+FloatingToolbar.*        悬浮工具条：分层窗口，自动隐藏，负责窗口的操作按钮
+SettingsWindow.*         设置对话框（同样没有标题栏）
+AutoStart.*              开机自启动（HKCU Run）
+Localization.*           本地化：按用户语言读取字符串表
+KeyboardHook.*           低层键盘钩子：空格、Ctrl+W、Alt+方向键
+Preview/                 各类型的预览实现
+  PreviewHost.*          预览宿主：统一的缩放、滚动、悬停入口
+  IPreviewer.*           预览器接口
+  ImagePreviewer.*       WIC 图片
+  TextPreviewer.*        纯文本
+  PdfPreviewer.*         PDF（Windows.Data.Pdf 渲染为 PNG 后交给 WIC）
+  TiffPreviewer.*        多帧 TIFF
+  PagedPreviewer.*       分页文档的公共实现：缩略图条 + 整页 + 缩放平移
+  MediaPreviewer.*       音视频（IMFMediaEngine）
+  MediaControlBar.*      媒体播放控制条（分层窗口）
+  ShellPreviewHandlerPreviewer.*  调用系统预览处理器
+  ShellThumbnailPreviewer.*       缩略图回退
+  InfoPreviewer.*        图标 + 文件信息卡片
+Settings/                设置文件（自带的极简 JSON 读写）
+Shell/                   读取资源管理器选中项与当前文件夹内容
+```
+
+### 为什么浮动工具条是独立窗口
+
+视频通过 DirectComposition 渲染，DWM 会把它合成在预览窗口的 GDI 内容之上，
+放在预览窗口里的子窗口会被画面盖住。因此工具条与媒体控制条都是**独立的顶层分层窗口**
+（`WS_POPUP | WS_EX_LAYERED | WS_EX_NOACTIVATE`），用 `UpdateLayeredWindow`
+绘制，可以获得圆角与半透明效果；`WS_EX_NOACTIVATE` 保证点击按钮不会让预览失去焦点。
+
+### 预览器接口
+
+```cpp
+struct IPreviewer
+{
+    virtual bool Load(const FileItem& item) = 0;
+    virtual SIZE PreferredSize() const = 0;
+    virtual void Paint(HDC dc, const RECT& client) = 0;
+    virtual bool Zoom(int steps, POINT cursor) = 0;     // Ctrl + 滚轮
+    virtual bool ResetZoom() = 0;                      // Ctrl + 0
+    virtual bool Scroll(int steps, POINT cursor) = 0;  // 普通滚轮
+    virtual void OnSurfaceClick() = 0;
+    virtual void OnPointerHover(bool hovered) = 0;
+};
+```
+
+`PreviewHost` 负责把这些调用分发给当前生效的预览器，并在切换文件时销毁旧的预览器，
+保证 WIC 解码器、媒体会话等资源及时释放。
+
+## 托盘程序（runner）
+
+沿用上游 PowerToys 的 C++ 程序，负责：
+
+- 托盘图标与右键菜单（设置、**项目主页**、关闭）；
+- 加载 `PowerToys.Peek.dll` 模块并注册热键；
+- 收到热键后启动 `PowerToys.Peek.UI.exe`，两者通过命名事件通信；
+- 托盘菜单中的“项目主页”会打开 <https://github.com/MerrickZ/PowerToys>。
+
+## Shell 扩展（peek）
+
+注册到系统的预览处理器与缩略图提供程序，用于资源管理器的“预览”窗格与缩略图。

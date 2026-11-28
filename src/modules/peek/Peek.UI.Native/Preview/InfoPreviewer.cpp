@@ -47,8 +47,8 @@ namespace
     }
 }
 
-InfoPreviewer::InfoPreviewer(std::wstring message) :
-    m_message(std::move(message))
+InfoPreviewer::InfoPreviewer(StringId message) :
+    m_message(message)
 {
 }
 
@@ -61,9 +61,9 @@ bool InfoPreviewer::Load(const FileItem& item)
 
     if (item.is_folder)
     {
-        if (m_message == L"Preview not available")
+        if (m_message == StringId::PreviewUnavailable)
         {
-            m_message = L"Folder preview";
+            m_message = StringId::FolderPreview;
         }
     }
     else
@@ -114,12 +114,16 @@ void InfoPreviewer::Paint(HDC dc, const RECT& client)
 
     SetTextColor(dc, RGB(90, 90, 90));
     RECT message{ text_left, client.top + padding + 44, client.right - padding, client.top + padding + 80 };
-    DrawTextW(dc, m_message.c_str(), -1, &message, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
+    DrawTextW(dc,
+              i18n::Get(m_message).c_str(),
+              -1,
+              &message,
+              DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
 
     int line = client.top + padding + 96;
     if (!m_size_text.empty())
     {
-        std::wstring text = L"Size: " + m_size_text;
+        const std::wstring text = i18n::Format(StringId::SizeFormat, m_size_text);
         RECT line_rect{ text_left, line, client.right - padding, line + 24 };
         DrawTextW(dc, text.c_str(), -1, &line_rect, DT_LEFT | DT_TOP | DT_SINGLELINE);
         line += 28;
@@ -127,7 +131,7 @@ void InfoPreviewer::Paint(HDC dc, const RECT& client)
 
     if (!m_modified_text.empty())
     {
-        std::wstring text = L"Modified: " + m_modified_text;
+        const std::wstring text = i18n::Format(StringId::ModifiedFormat, m_modified_text);
         RECT line_rect{ text_left, line, client.right - padding, line + 24 };
         DrawTextW(dc, text.c_str(), -1, &line_rect, DT_LEFT | DT_TOP | DT_SINGLELINE);
         line += 28;

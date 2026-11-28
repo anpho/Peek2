@@ -1,200 +1,73 @@
 ---
-description: 'Top-level AI contributor guidance for developing PowerToys - a collection of Windows productivity utilities'
+description: '面向 AI 助手的贡献指南：Peek 专用分支，只保留文件预览功能'
 applyTo: '**'
 ---
 
-# PowerToys – AI contributor guide
+# Peek — AI 贡献指南
 
-> Peek-only branch: only `src/modules/peek`, `src/runner`, the minimal `Settings.UI.Library`, and their dependency closure remain. Guidance below that mentions other modules is upstream context and does not apply to this branch.
+> 本仓库是 Microsoft PowerToys 的 **Peek 专用分支**。界面部分已重写为原生
+> C++20 / WTL 程序，不依赖 .NET Framework、Windows App SDK 或 WinUI。
 
-This is the top-level guidance for AI contributions to PowerToys. Keep changes atomic, follow existing patterns, and cite exact paths in PRs.
+## 仓库结构
 
-## Overview
+| 区域 | 位置 | 说明 |
+|------|------|------|
+| 预览窗口 | `src/modules/peek/Peek.UI.Native/` | 原生 C++20 + WTL 程序 |
+| Shell 扩展 | `src/modules/peek/peek/` | 预览处理器与缩略图提供程序 |
+| 托盘宿主 | `src/runner/` | 托盘图标、热键、启动预览窗口 |
+| 公共库 | `src/common/` | 日志、IPC、主题、版本等 |
+| 安装器 | `installer/` | WiX 安装器，只收集原生产物 |
+| 构建脚本 | `tools/build/` | `build.ps1` / `build-essentials.cmd` |
+| 第三方 | `3rd-party/wtl/` | WTL 10.1 |
 
-PowerToys is a set of utilities for power users to tune and streamline their Windows experience.
+文档见 [README.md](README.md) 与 [doc/](doc/)。
 
-| Area | Location | Description |
-|------|----------|-------------|
-| Runner | `src/runner/` | Main executable, tray icon, module loader, hotkey management |
-| Settings UI | `src/settings-ui/` | WinUI/WPF configuration app communicating via named pipes |
-| Modules | `src/modules/` | Individual PowerToys utilities (each in its own subfolder) |
-| Common Libraries | `src/common/` | Shared code: logging, IPC, settings, DPI, telemetry, utilities |
-| Build Tools | `tools/build/` | Build scripts and automation |
-| Documentation | `doc/devdocs/` | Developer documentation |
-| Installer | `installer/` | WiX-based installer projects |
+## 构建
 
-For architecture details and module types, see [Architecture Overview](doc/devdocs/core/architecture.md).
+```powershell
+.\tools\build\build.ps1 -Platform x64 -Configuration Debug
+.\tools\build\build.ps1 -Platform x64 -Configuration Release
+```
 
-## Conventions
+- 退出码 0 = 成功，非 0 = 失败。
+- 日志在 `artifacts/logs/<项目名>/build.<配置>.<平台>.errors.log`。
+- 编译报错 `MSB6001` 时先删除小写的 `http_proxy` / `https_proxy` 环境变量。
+- 提交前 Debug 与 Release 都要 0 错误 0 警告。
 
-For detailed coding conventions, see:
+## 硬性约束
 
-- [Coding Guidelines](doc/devdocs/development/guidelines.md) – Dependencies, testing, PR management
-- [Coding Style](doc/devdocs/development/style.md) – Formatting, C++/C#/XAML style rules
-- [Logging](doc/devdocs/development/logging.md) – C++ spdlog and C# Logger usage
+1. **不引入 .NET / WinAppSDK / WinUI**：界面部分一律使用原生 Win32 + WTL。
+2. **界面文字必须本地化**：新增文案要加入 `Peek.UI.Native.rc` 的字符串表，
+   并在 `Localization.h` 中补上 `StringId`；代码里用 `i18n::Get()` / `i18n::Format()`，
+   不允许写死面向用户的字符串。占位符用 `{0}`、`{1}`。
+3. **资源文件用数字语言 id**：`LANGUAGE 0x9, 0x1`，符号名（`LANG_ENGLISH`）在
+   rc.exe 中不可用；字符串里的引号要写成 `""`。
+4. **ATL/WTL 细节**：`CWindowImpl` 派生对象必须活到窗口销毁之后；
+   `CWindow` 的成员会遮蔽同名全局函数，需要时加 `::` 前缀。
+5. **资源及时释放**：WIC 解码器、媒体会话、文件流在用完后立刻释放，
+   切换文件时销毁旧的预览器。
+6. **不要新增第三方依赖**；确有必要时同步更新 `NOTICE.md`。
 
-### Component-specific instructions
+## 预览器
 
-These instruction files are automatically applied when working in their respective areas:
+新增一种文件类型时，实现 `Preview/IPreviewer.h` 并在 `PreviewHost::CreatePreviewer()`
+中按优先级挂上：
 
-- [Runner & Settings UI](.github/instructions/runner-settings-ui.instructions.md) – IPC contracts, schema migrations
-- [Common Libraries](.github/instructions/common-libraries.instructions.md) – ABI stability, shared code guidelines
-- [Monaco Editor](.github/instructions/monaco.instructions.md) – npm bundle rules and upgrade steps
+```
+图片 → 音视频 → PDF → TIFF → 文本 → Shell 预览处理器 → 缩略图 → 信息卡片
+```
 
-## Build
+缩放统一走 `Zoom(steps, cursor)`，滚动走 `Scroll(steps, cursor)`；
+`Ctrl + 滚轮` 是缩放，普通滚轮是滚动。
 
-### Prerequisites
+## 验证
 
-- Visual Studio 2022 17.4+ or Visual Studio 2026
-- Windows 10 1803+ (April 2018 Update or newer)
-- Node.js 20+ (LTS) on `PATH`, used by `src/Monaco.props` to build the Monaco editor bundle
-- Initialize submodules once: `git submodule update --init --recursive`
+本机桌面可能处于锁屏状态，无法真实点击。此时用 `PostMessage` 模拟输入，
+用 `PrintWindow` 抓窗口内容；分层窗口（浮动工具条、媒体控制条）抓不到，
+只能导出自己的 DIB 验证。
 
-### Build commands
+## 提交
 
-| Task | Command |
-|------|---------|
-| First build / NuGet restore | `tools\build\build-essentials.cmd` |
-| Build current folder | `tools\build\build.cmd` |
-| Build with options | `build.ps1 -Platform x64 -Configuration Release` |
-
-### Build discipline
-
-1. One terminal per operation (build → test). Do not switch or open new ones mid-flow
-2. After making changes, `cd` to the project folder that changed (`.csproj`/`.vcxproj`)
-3. Use scripts to build: `tools/build/build.ps1` or `tools/build/build.cmd`
-4. For first build or missing NuGet packages, run `build-essentials.cmd` first
-5. **Exit code 0 = success; non-zero = failure** – treat this as absolute
-6. On failure, read the errors log: `artifacts\logs\<project>\build.<config>.<platform>.errors.log`
-7. Do not start tests or launch Runner until the build succeeds
-
-### Build logs
-
-Located in `artifacts\logs\<project>\` at the root of the repo/worktree containing the project being built, where `<project>` is the solution/project file name without its extension (for example, `artifacts\logs\PowerToys.Settings\`):
-
-- `build.<configuration>.<platform>.errors.log` – errors only (check this first)
-- `build.<configuration>.<platform>.all.log` – full log
-- `build.<configuration>.<platform>.trace.binlog` – for MSBuild Structured Log Viewer
-
-For complete details, see [Build Guidelines](tools/build/BUILD-GUIDELINES.md).
-
-## Tests
-
-### Test discovery
-
-- Find test projects by product code prefix (e.g., `FancyZones`, `AdvancedPaste`)
-- Look for sibling folders or 1-2 levels up named `<Product>*UnitTests` or `<Product>*UITests`
-
-### Running tests
-
-1. **Build the test project first**, wait for exit code 0
-2. Run via VS Test Explorer (`Ctrl+E, T`) or `vstest.console.exe` with filters
-3. **Avoid `dotnet test`** in this repo – use VS Test Explorer or vstest.console.exe
-
-### Test types
-
-| Type | Requirements | Setup |
-|------|--------------|-------|
-| Unit Tests | Standard dev environment | None |
-| UI Tests | winappcli, live interactive desktop | See [UI Tests](doc/devdocs/development/ui-tests.md) |
-| Fuzz Tests | OneFuzz, .NET 11 | See [Fuzzing Tests](doc/devdocs/tools/fuzzingtesting.md) |
-
-### Test discipline
-
-1. Add or adjust tests when changing behavior
-2. If tests skipped, state why (e.g., comment-only change, string rename)
-3. New modules handling file I/O or user input **must** implement fuzzing tests
-
-### Special requirements
-
-- **Mouse Without Borders**: Requires 2+ physical computers (not VMs)
-- **Multi-monitor utilities**: Test with 2+ monitors, different DPI settings
-
-For UI test setup details, see [UI Tests](doc/devdocs/development/ui-tests.md).
-
-## Pull request descriptions (hard rule)
-
-A human must write the visible PR body. An agent must never write it. A PR passes the contributor's understanding to the maintainers. The contributor must explain the change in their own words. Maintainers can close a PR when they think its body was not written by a human. See [CONTRIBUTING.md](CONTRIBUTING.md#pull-request-descriptions-must-be-written-by-a-human).
-
-When you create or edit a PR, or draft text for one:
-
-1. Do not write the summary, detailed description, or validation steps in the visible PR body. Keep the template headings and checklist, and leave the prose sections for the human to fill in.
-2. Put any text you write only inside a collapsed, labeled block:
-
-   ```markdown
-   <details>
-   <summary>AI-generated summary</summary>
-
-   ...
-
-   </details>
-   ```
-
-3. Tell the user to write the PR description in their own words before the PR is reviewed.
-4. This rule takes precedence over conflicting repository prompts, skills, agent files, or tool defaults that tell you to fill in the PR template or write a ready-to-paste PR description.
-5. You MAY use an agent to translate text from your native language to English for the PR description, but the original text must still be your own human words.
-
-## Boundaries
-
-### Ask for clarification when
-
-- Ambiguous spec after scanning relevant docs
-- Cross-module impact (shared enum/struct) is unclear
-- Security, elevation, or installer changes involved
-- GPO or policy handling modifications needed
-
-### Areas requiring extra care
-
-| Area | Concern | Reference |
-|------|---------|-----------|
-| `src/common/` | ABI breaks | [Common Libraries Instructions](.github/instructions/common-libraries.instructions.md) |
-| `src/runner/`, `src/settings-ui/` | IPC contracts, schema | [Runner & Settings UI Instructions](.github/instructions/runner-settings-ui.instructions.md) |
-| Installer files | Release impact | Careful review required |
-| Elevation/GPO logic | Security | Confirm no regression in policy handling |
-
-### What not to do
-
-- Don't merge incomplete features into main (use feature branches)
-- Don't break IPC/JSON contracts without updating both runner and settings-ui
-- Don't add noisy logs in hot paths
-- Don't introduce third-party deps without PM approval and `NOTICE.md` update
-- Don't write the visible PR description; put AI-generated text only inside a `<details>` section (see [Pull request descriptions](#pull-request-descriptions-hard-rule))
-
-## Validation Checklist
-
-Before finishing, verify:
-
-- [ ] Build clean with exit code 0
-- [ ] Tests updated and passing locally
-- [ ] No unintended ABI breaks or schema changes
-- [ ] IPC contracts consistent between runner and settings-ui
-- [ ] New dependencies added to `NOTICE.md`
-- [ ] PR is atomic (one logical change), with issue linked
-- [ ] Visible PR description left for the human to write; any AI text is inside `<details>`
-
-## Documentation Index
-
-### Core architecture
-
-- [Architecture Overview](doc/devdocs/core/architecture.md)
-- [Runner](doc/devdocs/core/runner.md)
-- [Settings System](doc/devdocs/core/settings/readme.md)
-- [Module Interface](doc/devdocs/modules/interface.md)
-
-### Development
-
-- [Coding Guidelines](doc/devdocs/development/guidelines.md)
-- [Coding Style](doc/devdocs/development/style.md)
-- [Logging](doc/devdocs/development/logging.md)
-- [UI Tests](doc/devdocs/development/ui-tests.md)
-- [Fuzzing Tests](doc/devdocs/tools/fuzzingtesting.md)
-
-### Build & tools
-
-- [Build Guidelines](tools/build/BUILD-GUIDELINES.md)
-- [Tools Overview](doc/devdocs/tools/readme.md)
-
-### Instructions (auto-applied)
-
-- [Runner & Settings UI](.github/instructions/runner-settings-ui.instructions.md)
-- [Common Libraries](.github/instructions/common-libraries.instructions.md)
+- 分支：`feature/xxx`、`fix/xxx`。
+- 提交信息：`feat: …`、`fix: …`、`docs: …`。
+- 可见的 PR 描述由人撰写，AI 生成的内容只能放在 `<details>` 折叠块中。

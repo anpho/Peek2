@@ -1,0 +1,68 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+// Identifiers of the texts that are shown in the user interface.
+//
+// The value of an identifier is the id of the string in the string tables of the resource
+// file. Every language has its own table, so a new language only needs a new table - the
+// code never contains a translated text.
+enum class StringId : int
+{
+    AppName = 1,
+    SettingsTitle = 2,
+    SettingsHeading = 3,
+    SettingAlwaysOnTop = 4,
+    SettingTaskbarIcon = 5,
+    SettingCloseOnFocusLoss = 6,
+    SettingConfirmDelete = 7,
+    SettingAutoPlay = 8,
+    SettingStartAtLogin = 9,
+    VersionLabel = 10,
+    SettingsFileLabel = 11,
+    CloseButton = 12,
+    HotkeyHint = 13,
+    OpenWithFormat = 14,
+    FolderPreview = 15,
+    PreviewUnavailable = 16,
+    TooltipOpenWith = 17,
+    TooltipPin = 18,
+    TooltipUnpin = 19,
+    TooltipMinimize = 20,
+    TooltipMaximize = 21,
+    TooltipRestore = 22,
+    TooltipClose = 23,
+    DeleteConfirmTitle = 24,
+    DeleteConfirmContent = 25,
+    DeleteButton = 26,
+    DontAskAgain = 27,
+    DeleteFailed = 28,
+    CounterFormat = 29,
+    ErrorTitle = 30,
+    SizeFormat = 31,
+    ModifiedFormat = 32,
+};
+
+namespace i18n
+{
+    // Sets the language of the thread, which decides which string table the system loads and
+    // which language the system dialogs use. It has to be called before any window is
+    // created.
+    WORD ApplyLanguage();
+
+    // Returns the localized text of a string. The text is cached, so the returned reference
+    // stays valid for the lifetime of the process.
+    const std::wstring& Get(StringId id);
+
+    // Replaces the "%1$s", "%2$s" ... placeholders of a localized text with the arguments.
+    std::wstring Format(StringId id, const std::vector<std::wstring>& arguments);
+    std::wstring Format(StringId id, const std::wstring& first);
+    std::wstring Format(StringId id, const std::wstring& first, const std::wstring& second);
+
+    // The language that is used, for example "zh-CN".
+    const std::wstring& Language();
+
+    // The name of the language in its own language, for example "简体中文".
+    const std::wstring& LanguageName();
+}

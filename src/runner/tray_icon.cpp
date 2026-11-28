@@ -167,9 +167,9 @@ void handle_tray_command(HWND window, const WPARAM command_id, LPARAM lparam)
         break;
     }
 
-    case ID_DOCUMENTATION_MENU_COMMAND:
+    case ID_PROJECT_HOMEPAGE_MENU_COMMAND:
     {
-        RunNonElevatedEx(L"https://aka.ms/PowerToysOverview", L"", L"");
+        RunNonElevatedEx(L"https://github.com/MerrickZ/PowerToys", L"", L"");
         break;
     }
     case ID_QUICK_ACCESS_MENU_COMMAND:
@@ -302,7 +302,7 @@ LRESULT __stdcall tray_icon_window_proc(HWND window, UINT message, WPARAM wparam
                     static std::wstring settings_menuitem_label = GET_RESOURCE_STRING(IDS_SETTINGS_MENU_TEXT);
                     static std::wstring settings_menuitem_label_leftclick = GET_RESOURCE_STRING(IDS_SETTINGS_MENU_TEXT_LEFTCLICK);
                     static std::wstring close_menuitem_label = GET_RESOURCE_STRING(IDS_CLOSE_MENU_TEXT);
-                    static std::wstring documentation_menuitem_label = GET_RESOURCE_STRING(IDS_DOCUMENTATION_MENU_TEXT);
+                    static std::wstring project_homepage_menuitem_label = GET_RESOURCE_STRING(IDS_PROJECT_HOMEPAGE_MENU_TEXT);
                     static std::wstring quick_access_menuitem_label = GET_RESOURCE_STRING(IDS_QUICK_ACCESS_MENU_TEXT);
 
                     // Update Settings menu text based on Quick Access state
@@ -316,7 +316,7 @@ LRESULT __stdcall tray_icon_window_proc(HWND window, UINT message, WPARAM wparam
                     }
 
                     change_menu_item_text(ID_CLOSE_MENU_COMMAND, close_menuitem_label.data());
-                    change_menu_item_text(ID_DOCUMENTATION_MENU_COMMAND, documentation_menuitem_label.data());
+                    change_menu_item_text(ID_PROJECT_HOMEPAGE_MENU_COMMAND, project_homepage_menuitem_label.data());
                     change_menu_item_text(ID_QUICK_ACCESS_MENU_COMMAND, quick_access_menuitem_label.data());
 
                     // Hide or show Quick Access menu item based on setting

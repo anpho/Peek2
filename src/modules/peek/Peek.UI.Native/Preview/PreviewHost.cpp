@@ -174,7 +174,8 @@ void PreviewHost::CreatePreviewer()
         }
     }
 
-    auto info = std::make_unique<InfoPreviewer>(m_item->is_folder ? L"Folder preview" : L"Preview not available");
+    auto info = std::make_unique<InfoPreviewer>(m_item->is_folder ? StringId::FolderPreview
+                                                                  : StringId::PreviewUnavailable);
     info->Load(*m_item);
     m_previewer = std::move(info);
 }
@@ -358,6 +359,11 @@ void PreviewHost::OnMouseMove(UINT, CPoint)
     {
         m_previewer->OnPointerHover(true);
     }
+
+    if (m_delegate)
+    {
+        m_delegate->OnPointerHover(true);
+    }
 }
 
 void PreviewHost::OnMouseLeave()
@@ -367,5 +373,10 @@ void PreviewHost::OnMouseLeave()
     if (m_previewer)
     {
         m_previewer->OnPointerHover(false);
+    }
+
+    if (m_delegate)
+    {
+        m_delegate->OnPointerHover(false);
     }
 }

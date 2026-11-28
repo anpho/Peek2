@@ -1,0 +1,44 @@
+name: build
+
+on:
+  push:
+    branches: [main, wtl-cpp20]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (x64, ${{ matrix.configuration }})
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Restore dependencies
+        shell: cmd
+        run: tools\build\build-essentials.cmd
+
+      - name: Build
+        shell: pwsh
+        run: |
+          $env:https_proxy = $null
+          $env:http_proxy = $null
+          .\tools\build\build.ps1 -Platform x64 -Configuration ${{ matrix.configuration }}
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: PowerToys-${{ matrix.configuration }}-x64
+          path: |
+            x64/${{ matrix.configuration }}/PowerToys.exe
+            x64/${{ matrix.configuration }}/WinUI3Apps/**
+          if-no-files-found: error
+          retention-days: 7

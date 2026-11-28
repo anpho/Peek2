@@ -1,11 +1,12 @@
 #pragma once
 
 #include "IPreviewer.h"
+#include "Localization.h"
 
 class InfoPreviewer final : public IPreviewer
 {
 public:
-    explicit InfoPreviewer(std::wstring message = L"Preview not available");
+    explicit InfoPreviewer(StringId message = StringId::PreviewUnavailable);
     ~InfoPreviewer() override { ReleaseIcon(); }
 
     bool Load(const FileItem& item) override;
@@ -14,7 +15,7 @@ public:
 
 private:
     FileItem m_item;
-    std::wstring m_message;
+    StringId m_message = StringId::PreviewUnavailable;
     HICON m_icon = nullptr;
     std::wstring m_size_text;
     std::wstring m_modified_text;
