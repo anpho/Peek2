@@ -55,6 +55,7 @@ private:
     RECT StripRect() const;
     RECT ViewRect() const;
     int ThumbnailHeight(size_t index) const;
+    void EnsureThumbnailVisible(size_t index);
     void ClampPan();
     void ClampThumbScroll();
 

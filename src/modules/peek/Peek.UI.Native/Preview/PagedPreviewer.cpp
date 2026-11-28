@@ -424,10 +424,75 @@ bool PagedPreviewer::Scroll(int steps, POINT cursor)
         return m_thumb_scroll != previous;
     }
 
-    const int previous = m_pan_y;
+    // The page is moved first. When it cannot be moved any further, the wheel turns to
+    // the next or to the previous page.
+    const int previous_pan = m_pan_y;
     m_pan_y += steps * Scale(kPanStep);
     ClampPan();
-    return m_pan_y != previous;
+    if (m_pan_y != previous_pan)
+    {
+        return true;
+    }
+
+    if (m_page_count <= 1)
+    {
+        return false;
+    }
+
+    size_t wanted = m_current_page;
+    if (steps > 0)
+    {
+        if (m_current_page + 1 >= m_page_count)
+        {
+            return false;
+        }
+
+        wanted = m_current_page + 1;
+    }
+    else
+    {
+        if (m_current_page == 0)
+        {
+            return false;
+        }
+
+        wanted = m_current_page - 1;
+    }
+
+    m_current_page = wanted;
+    m_pan_x = 0;
+    m_pan_y = 0;
+    m_zoom = 1.0;
+    EnsureThumbnailVisible(m_current_page);
+    return true;
+}
+
+void PagedPreviewer::EnsureThumbnailVisible(size_t index)
+{
+    if (index >= m_page_count)
+    {
+        return;
+    }
+
+    // The place of the thumbnail in the strip, without the scroll.
+    int top = Scale(kStripPadding);
+    for (size_t i = 0; i < index; ++i)
+    {
+        top += ThumbnailHeight(i) + Scale(kThumbnailMargin);
+    }
+
+    const int height = ThumbnailHeight(index);
+    const int visible = m_view.bottom - m_view.top;
+    if (top < m_thumb_scroll)
+    {
+        m_thumb_scroll = top;
+    }
+    else if (top + height > m_thumb_scroll + visible)
+    {
+        m_thumb_scroll = top + height - visible;
+    }
+
+    ClampThumbScroll();
 }
 
 bool PagedPreviewer::Zoom(int steps, POINT cursor)
