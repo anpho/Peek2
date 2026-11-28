@@ -348,6 +348,7 @@ b270a60  fix: address review findings across preview, installer, CI and docs
 fd42c10  fix: restore upstream MSI constants used by the updater
 364375e  ci: move GitHub Actions to Node 24 compatible releases
 f578854  fix: satisfy native code analysis rules in media previewer
+6a87c41  chore: remove the unused PowerToys.Interop DLL project     ← 2.9
 ```
 
 **如果只想拿「窗口尺寸跟随内容」这一条**：取 `11916bd`。它依赖
