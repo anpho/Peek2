@@ -9,7 +9,7 @@
                  └────────────────────────┘
 
                  ┌────────────────────────┐
-   托盘图标      │  PowerToys.exe         │  模块宿主：热键、托盘图标、启动预览窗口
+   托盘图标      │  Peek2.exe             │  模块宿主：热键、托盘图标、启动预览窗口
    ───────────► │  (src/runner)          │
                  └───────────┬────────────┘
                              │ 命名事件 / 命令行
@@ -64,7 +64,11 @@ Shell/                   读取资源管理器选中项与当前文件夹内容
 struct IPreviewer
 {
     virtual bool Load(const FileItem& item) = 0;
-    virtual SIZE PreferredSize() const = 0;
+    virtual SIZE PreferredSize() const = 0;          // 没有固定尺寸内容时的建议尺寸
+    virtual SIZE ContentSize() const;                 // 内容的自然尺寸（设备像素）
+    virtual SIZE ChromeSize() const;                 // 附加界面，例如缩略图条
+    virtual SIZE FitToArea(SIZE available) const;     // 按比例缩放到可用区域
+    virtual void SetDpi(UINT dpi);                    // 文档按物理尺寸显示
     virtual void Paint(HDC dc, const RECT& client) = 0;
     virtual bool Zoom(int steps, POINT cursor) = 0;     // Ctrl + 滚轮
     virtual bool ResetZoom() = 0;                      // Ctrl + 0
@@ -76,6 +80,21 @@ struct IPreviewer
 
 `PreviewHost` 负责把这些调用分发给当前生效的预览器，并在切换文件时销毁旧的预览器，
 保证 WIC 解码器、媒体会话等资源及时释放。
+
+### 窗口尺寸跟随内容
+
+预览窗口的大小由内容决定，而不是固定值：
+
+- 预览器用 `ContentSize()` 报告内容的自然尺寸（PDF 为页面在当前 DPI 下的物理尺寸，
+  图片为像素尺寸，视频为画面尺寸），用 `ChromeSize()` 报告附加界面的尺寸（分页文档
+  左侧的缩略图条）。
+- `FitToArea()` 把内容**等比**缩放到可用区域（显示器工作区减去窗口边框），宽高使用
+  同一个缩放系数，因此内容不会被拉变形；结果正好等于 `chrome + 内容 × 系数`，
+  预览器再把内容画满这个区域，于是四周不会出现黑边。
+- 内容比屏幕大时按比例缩小到屏幕内；比最小可用尺寸小时按比例放大，保证窗口仍然
+  看得清。
+- `WM_GETMINMAXINFO` 的最小尺寸会跟随内容，避免窗口被系统撑大后又在内容周围留下
+  空边。
 
 ## 托盘程序（runner）
 

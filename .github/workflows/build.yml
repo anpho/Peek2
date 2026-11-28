@@ -36,9 +36,10 @@ jobs:
       - name: Upload binaries
         uses: actions/upload-artifact@v4
         with:
-          name: PowerToys-${{ matrix.configuration }}-x64
+          name: Peek2-${{ matrix.configuration }}-x64
           path: |
-            x64/${{ matrix.configuration }}/PowerToys.exe
+            x64/${{ matrix.configuration }}/Peek2.exe
+            x64/${{ matrix.configuration }}/svgs/**
             x64/${{ matrix.configuration }}/WinUI3Apps/**
           if-no-files-found: error
           retention-days: 7

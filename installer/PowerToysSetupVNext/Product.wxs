@@ -37,9 +37,9 @@
     </Property>
     <Launch Condition="(WINDOWSBUILDNUMBER &gt;= 19041)" Message="This application is only supported on Windows 10 version v2004 (build 19041) or higher." />
 
-    <Icon Id="powertoys.exe" SourceFile="$(var.BinDir)svgs\icon.ico" />
+    <Icon Id="Peek2.exe" SourceFile="$(var.BinDir)svgs\icon.ico" />
 
-    <Property Id="ARPPRODUCTICON" Value="powertoys.exe" />
+    <Property Id="ARPPRODUCTICON" Value="Peek2.exe" />
 
     <Feature Id="CoreFeature" Title="PowerToys" AllowAdvertise="no" TypicalDefault="install" Description="Contains all PowerToys features." AllowAbsent="no">
       <ComponentGroupRef Id="CoreComponents" />
@@ -72,7 +72,7 @@
     <WixVariable Id="WixUIDialogBmp" Value="$(var.ProjectDir)\Images\dialog.png" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.RepoDir)\installer\License.rtf" />
     <Property Id="INSTALLSTARTMENUSHORTCUT" Value="1" />
-    <Property Id="WixShellExecTarget" Value="[#PowerToys.exe]" />
+    <Property Id="WixShellExecTarget" Value="[#Peek2.exe]" />
 
     <SetProperty Action="SetDEFAULTBOOTSTRAPPERINSTALLFOLDER" Id="DEFAULTBOOTSTRAPPERINSTALLFOLDER" Value="[$(var.DefaultInstallDir)]PowerToys" Before="SetBOOTSTRAPPERINSTALLFOLDER" Sequence="execute"></SetProperty>
 
@@ -228,10 +228,10 @@
 
     <CustomAction Id="RestoreBuiltInNewContextMenu" Return="ignore" Impersonate="yes" Execute="deferred" DllEntry="RestoreBuiltInNewContextMenuCA" BinaryRef="PTCustomActions" />
 
-    <!-- Close 'PowerToys.exe' before uninstall-->
+    <!-- Close 'Peek2.exe' before uninstall-->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown" />
     <Property Id="MSIFASTINSTALL" Value="DisableShutdown" />
-    <util:CloseApplication CloseMessage="yes" Target="PowerToys.exe" ElevatedCloseMessage="yes" RebootPrompt="no" TerminateProcess="0" />
+    <util:CloseApplication CloseMessage="yes" Target="Peek2.exe" ElevatedCloseMessage="yes" RebootPrompt="no" TerminateProcess="0" />
   </Package>
 
   <Fragment>
@@ -244,13 +244,11 @@
         <Directory Id="INSTALLFOLDER" Name="PowerToys">
           <Directory Id="BaseApplicationsAssetsFolder" Name="Assets">
           </Directory>
-          <Directory Id="DSCModulesReferenceFolder" Name="DSCModules" />
           <Directory Id="WinUI3AppsInstallFolder" Name="WinUI3Apps">
             <Directory Id="WinUI3AppsAssetsFolder" Name="Assets">
             </Directory>
           </Directory>
           <Directory Id="ToolsFolder" Name="Tools" />
-          <Directory Id="CliFolder" Name="bin" />
         </Directory>
       </StandardDirectory>
       <StandardDirectory Id="ProgramMenuFolder">

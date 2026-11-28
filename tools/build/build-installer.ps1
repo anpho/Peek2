@@ -203,47 +203,7 @@ try {
         }
     }
 
-    Write-Host "[VERSION] Setting up versioning using Microsoft.Windows.Terminal.Versioning..."
-
-    # Check for nuget.exe - download to AppData if not available
-    $nugetDownloaded = $false
-    $nugetPath = $null
-    if (-not (Get-Command nuget -ErrorAction SilentlyContinue)) {
-        Write-Warning "nuget.exe not found in PATH. Attempting to download..."
-        $nugetUrl = "https://dist.nuget.org/win-x86-commandline/latest/nuget.exe"
-        $nugetDir = Join-Path $env:LOCALAPPDATA "PowerToys\BuildTools"
-        if (-not (Test-Path $nugetDir)) { New-Item -ItemType Directory -Path $nugetDir -Force | Out-Null }
-        $nugetPath = Join-Path $nugetDir "nuget.exe"
-        if (-not (Test-Path $nugetPath)) {
-            try {
-                Invoke-WebRequest $nugetUrl -OutFile $nugetPath
-                $nugetDownloaded = $true
-            } catch {
-                Write-Error "Failed to download nuget.exe. Please install it manually and add to PATH."
-                exit 1
-            }
-        }
-        $env:Path += ";$nugetDir"
-    }
-
-    # Install Terminal versioning package to AppData
-    $versioningDir = Join-Path $env:LOCALAPPDATA "PowerToys\BuildTools\.versioning"
-    if (-not (Test-Path $versioningDir)) { New-Item -ItemType Directory -Path $versioningDir -Force | Out-Null }
-
-    $configFile = Join-Path $repoRoot "nuget.config"
-
-    # Install the package
-    # Use -ExcludeVersion to make the path predictable
-    nuget install Microsoft.Windows.Terminal.Versioning -ConfigFile $configFile -OutputDirectory $versioningDir -ExcludeVersion -NonInteractive
-
-    $versionRoot = Join-Path $versioningDir "Microsoft.Windows.Terminal.Versioning"
-    $setupScript = Join-Path $versionRoot "build\Setup.ps1"
-
-    if (Test-Path $setupScript) {
-        & $setupScript -ProjectDirectory (Join-Path $repoRoot "src\modules\cmdpal") -Verbose
-    } else {
-        Write-Error "Could not find Setup.ps1 in $versionRoot"
-    }
+    Write-Host "[VERSION] Setting up versioning using versionSetting.ps1..."
 
     # WiX v5 projects use WixToolset.Sdk via NuGet/MSBuild; no separate WiX installation is required.
     Write-Host ("[PIPELINE] Start | Platform={0} Configuration={1} PerUser={2}" -f $Platform, $Configuration, $PerUser)

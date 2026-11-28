@@ -1,0 +1,76 @@
+name: release
+
+# A tag starts the build of the published files: the portable archive and the
+# installer. The tag is also the version of the release.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version of the release, for example 0.1.0'
+        required: true
+        default: '0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build the release
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup MSVC
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Restore dependencies
+        shell: cmd
+        run: tools\build\build-essentials.cmd
+
+      - name: Build (Release)
+        shell: pwsh
+        run: |
+          $env:https_proxy = $null
+          $env:http_proxy = $null
+          .\tools\build\build.ps1 -Platform x64 -Configuration Release
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $env:https_proxy = $null
+          $env:http_proxy = $null
+          .\tools\build\build-installer.ps1 -Platform x64 -Configuration Release -Force -SkipBuild
+
+      - name: Collect the release files
+        shell: pwsh
+        run: |
+          .\tools\build\package-release.ps1 -Platform x64 -Configuration Release
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh release create $tag `
+            artifacts\release\peek2.zip `
+            artifacts\release\peek2_setup.exe `
+            --title "Peek2 $tag" `
+            --notes "Peek2 $tag, based on PowerToys Peek."
+
+      - name: Upload the release files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: peek2-release
+          path: artifacts/release/*
+          if-no-files-found: warn
+          retention-days: 30

@@ -219,7 +219,7 @@ UINT __stdcall LaunchPowerToysCA(MSIHANDLE hInstall)
     ExitOnFailure(hr, "Failed to get installFolder.");
 
     path = installationFolder;
-    path += L"\\PowerToys.exe";
+    path += L"\\Peek2.exe";
 
     args = L"--dont-elevate";
 
@@ -1566,7 +1566,7 @@ UINT __stdcall TerminateProcessesCA(MSIHANDLE hInstall)
     // Peek-only build: only the Peek UI and the runner can be running from this install.
     static constexpr const wchar_t* processesToTerminate[] = {
         L"PowerToys.Peek.UI.exe",
-        L"PowerToys.exe",
+        L"Peek2.exe",
     };
 
     for (const auto procID : processes)

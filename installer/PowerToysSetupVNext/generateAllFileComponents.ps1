@@ -41,7 +41,7 @@ Function Generate-FileList() {
 
     $fileWxs = Get-Content $wxsFilePath;
 
-    $fileExclusionList = @("*.pdb", "*.lastcodeanalysissucceeded", "createdump.exe", "powertoys.exe")
+    $fileExclusionList = @("*.pdb", "*.lastcodeanalysissucceeded", "createdump.exe", "peek2.exe")
 
     if ($null -ne $includeList -and $includeList.Count -gt 0) {
         $fileInclusionList = $includeList
@@ -138,7 +138,7 @@ if ($platform -ceq "arm64") {
 }
 
 # Root output (x64\Release): native support DLLs such as PowerToys.GPOWrapper.dll and
-# PowerToys.Interop.dll. The runner (PowerToys.exe) is installed explicitly by Core.wxs and
+# PowerToys.Interop.dll. The runner (Peek2.exe) is installed explicitly by Core.wxs and
 # excluded here.
 Generate-FileList -fileDepsJson "" -fileListName BaseApplicationsFiles -wxsFilePath $PSScriptRoot\BaseApplications.wxs -depsPath "$PSScriptRoot..\..\..\$platform\Release"
 Generate-FileComponents -fileListName "BaseApplicationsFiles" -wxsFilePath $PSScriptRoot\BaseApplications.wxs
