@@ -7,8 +7,8 @@
   <PropertyGroup Label="Globals">
     <ProjectGuid>{B3A354B0-1E54-4B55-A962-FB5AF9330C19}</ProjectGuid>
     <Keyword>Win32Proj</Keyword>
-    <RootNamespace>PowerToysSetupCustomActionsVNext</RootNamespace>
-    <ProjectName>PowerToysSetupCustomActionsVNext</ProjectName>
+    <RootNamespace>Peek2SetupCustomActionsVNext</RootNamespace>
+    <ProjectName>Peek2SetupCustomActionsVNext</ProjectName>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" Condition="Exists('$(VCTargetsPath)\Microsoft.Cpp.Default.props')" />
   <PropertyGroup Condition="'$(Configuration)'=='Debug'" Label="Configuration">
@@ -51,17 +51,17 @@
       call "$([MSBuild]::GetVsInstallRoot())\Common7\Tools\VsDevCmd.bat" -arch=$(Platform) -host_arch=amd64 -vcvars_ver=$(VCToolsVersion)
       IF ERRORLEVEL 1 EXIT /B 1
       SET PTRoot=$(ProjectDir)..\..
-      call "$(ProjectDir)..\PowerToysSetupVNext\publish.cmd" $(Platform)
+      call "$(ProjectDir)..\Peek2SetupVNext\publish.cmd" $(Platform)
       IF ERRORLEVEL 1 EXIT /B 1
       )
       call cmd /C "copy ""$(ProjectDir)DepsFilesLists.h"" ""$(ProjectDir)DepsFilesLists.h.bk"""
-      call cmd /C "copy ""$(ProjectDir)..\PowerToysSetupVNext\BaseApplications.wxs"" ""$(ProjectDir)..\PowerToysSetupVNext\BaseApplications.wxs.bk""""
-      call cmd /C "copy ""$(ProjectDir)..\PowerToysSetupVNext\Core.wxs"" ""$(ProjectDir)..\PowerToysSetupVNext\Core.wxs.bk""""
-      call cmd /C "copy ""$(ProjectDir)..\PowerToysSetupVNext\Peek.wxs"" ""$(ProjectDir)..\PowerToysSetupVNext\Peek.wxs.bk""""
-      call cmd /C "copy ""$(ProjectDir)..\PowerToysSetupVNext\Product.wxs"" ""$(ProjectDir)..\PowerToysSetupVNext\Product.wxs.bk""""
-      call cmd /C "copy ""$(ProjectDir)..\PowerToysSetupVNext\Resources.wxs"" ""$(ProjectDir)..\PowerToysSetupVNext\Resources.wxs.bk""""
-      call cmd /C "copy ""$(ProjectDir)..\PowerToysSetupVNext\Tools.wxs"" ""$(ProjectDir)..\PowerToysSetupVNext\Tools.wxs.bk""""
-      call powershell.exe -NonInteractive -executionpolicy Unrestricted -File ..\PowerToysSetupVNext\generateAllFileComponents.ps1 -platform $(Platform)
+      call cmd /C "copy ""$(ProjectDir)..\Peek2SetupVNext\BaseApplications.wxs"" ""$(ProjectDir)..\Peek2SetupVNext\BaseApplications.wxs.bk""""
+      call cmd /C "copy ""$(ProjectDir)..\Peek2SetupVNext\Core.wxs"" ""$(ProjectDir)..\Peek2SetupVNext\Core.wxs.bk""""
+      call cmd /C "copy ""$(ProjectDir)..\Peek2SetupVNext\Peek.wxs"" ""$(ProjectDir)..\Peek2SetupVNext\Peek.wxs.bk""""
+      call cmd /C "copy ""$(ProjectDir)..\Peek2SetupVNext\Product.wxs"" ""$(ProjectDir)..\Peek2SetupVNext\Product.wxs.bk""""
+      call cmd /C "copy ""$(ProjectDir)..\Peek2SetupVNext\Resources.wxs"" ""$(ProjectDir)..\Peek2SetupVNext\Resources.wxs.bk""""
+      call cmd /C "copy ""$(ProjectDir)..\Peek2SetupVNext\Tools.wxs"" ""$(ProjectDir)..\Peek2SetupVNext\Tools.wxs.bk""""
+      call powershell.exe -NonInteractive -executionpolicy Unrestricted -File ..\Peek2SetupVNext\generateAllFileComponents.ps1 -platform $(Platform)
       </Command>
       <Message>Publishing local inputs before hashing, backing up templates, and harvesting installer files</Message>
     </PreBuildEvent>

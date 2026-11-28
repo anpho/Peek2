@@ -30,7 +30,7 @@ Runs the pipeline for x64 Release with machine-wide installer.
 - Generated MSIX files will be signed using cert-sign-package.ps1.
 - If the working tree is not clean, the script will prompt before continuing (use -Force to skip the prompt).
 - Use the -Clean parameter to clean build outputs (bin/obj) and MSBuild outputs.
-- The built installer will be placed under: installer/PowerToysSetupVNext/[Platform]/[Configuration]/User[Machine]Setup 
+- The built installer will be placed under: installer/Peek2SetupVNext/[Platform]/[Configuration]/User[Machine]Setup 
   relative to the solution root directory.
 - To run the full installation in other machines, call "./cert-management.ps1" to export the cert used to sign the packages.
   And trust the cert in the target machine.
@@ -240,14 +240,14 @@ try {
         Write-Host "[ENV] Set NUGET_PACKAGES to $env:NUGET_PACKAGES"
     }
 
-    RunMSBuild 'installer\PowerToysSetup.slnx' "$commonArgs /t:restore /p:RestorePackagesConfig=true" $Platform $Configuration
+    RunMSBuild 'installer\Peek2Setup.slnx' "$commonArgs /t:restore /p:RestorePackagesConfig=true" $Platform $Configuration
 
-    RunMSBuild 'installer\PowerToysSetup.slnx' "$commonArgs /m /t:PowerToysInstallerVNext /p:PerUser=$PerUser" $Platform $Configuration
+    RunMSBuild 'installer\Peek2Setup.slnx' "$commonArgs /m /t:Peek2InstallerVNext /p:PerUser=$PerUser" $Platform $Configuration
 
     # Fix: WiX v5 locally puts the MSI in an 'en-us' subfolder, but the Bootstrapper expects it in the root of UserSetup/MachineSetup.
     # We move it up one level to match expectations.
     $setupType = if ($PerUser -eq 'true') { 'UserSetup' } else { 'MachineSetup' }
-    $msiParentDir = Join-Path $repoRoot "installer\PowerToysSetupVNext\$Platform\$Configuration\$setupType"
+    $msiParentDir = Join-Path $repoRoot "installer\Peek2SetupVNext\$Platform\$Configuration\$setupType"
     $msiEnUsDir = Join-Path $msiParentDir "en-us"
 
     if (Test-Path $msiEnUsDir) {
@@ -255,7 +255,7 @@ try {
         Get-ChildItem -Path $msiEnUsDir -Filter *.msi | Move-Item -Destination $msiParentDir -Force
     }
 
-    RunMSBuild 'installer\PowerToysSetup.slnx' "$commonArgs /m /t:PowerToysBootstrapperVNext /p:PerUser=$PerUser" $Platform $Configuration
+    RunMSBuild 'installer\Peek2Setup.slnx' "$commonArgs /m /t:Peek2BootstrapperVNext /p:PerUser=$PerUser" $Platform $Configuration
 
 } finally {
     # No git cleanup; leave workspace state as-is.

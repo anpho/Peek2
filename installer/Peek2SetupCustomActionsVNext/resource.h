@@ -3,8 +3,8 @@
 // Used by Resource.rc
 
 #define FILE_DESCRIPTION "PowerToys Setup Custom Actions"
-#define INTERNAL_NAME "PowerToysSetupCustomActionsVNext"
-#define ORIGINAL_FILENAME "PowerToysSetupCustomActionsVNext.dll"
+#define INTERNAL_NAME "Peek2SetupCustomActionsVNext"
+#define ORIGINAL_FILENAME "Peek2SetupCustomActionsVNext.dll"
 
 // Next default values for new objects
 // 

@@ -101,11 +101,11 @@ finally {
 
 # The installer is built by the WiX bootstrapper. Its name carries the version, so it
 # is renamed to the name that is published.
-$installerDirectory = Join-Path $repoRoot "installer\PowerToysSetupVNext\$Platform\$Configuration"
+$installerDirectory = Join-Path $repoRoot "installer\Peek2SetupVNext\$Platform\$Configuration"
 $installer = $null
 if (Test-Path $installerDirectory) {
     $installer = Get-ChildItem -Path $installerDirectory -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -like '*Setup*' } |
+        Where-Object { $_.Name -like 'Peek2*Setup*' } |
         Sort-Object LastWriteTime -Descending |
         Select-Object -First 1
 }

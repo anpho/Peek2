@@ -145,7 +145,7 @@ function Get-ProjectSolutionDir {
 
     # Returns the $(SolutionDir) (with a trailing '\') that a solution build gives this project, or $null
     # when the project is outside a PowerToys repo/worktree. Checks PowerToys.slnx first, then the nearest
-    # parent folder whose .sln/.slnx lists the project (e.g. installer\PowerToysSetup.slnx), then falls
+    # parent folder whose .sln/.slnx lists the project (e.g. installer\Peek2Setup.slnx), then falls
     # back to the repo root.
     $projectFull = [System.IO.Path]::GetFullPath($ProjectPath)
     $repoRoot = (Get-ProjectRepoRoot $projectFull).TrimEnd('\')

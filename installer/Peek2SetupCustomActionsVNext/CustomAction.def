@@ -1,4 +1,4 @@
-LIBRARY "PowerToysSetupCustomActionsVNext"
+LIBRARY "Peek2SetupCustomActionsVNext"
 
 EXPORTS
 	LaunchPowerToysCA

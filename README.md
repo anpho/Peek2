@@ -173,5 +173,4 @@ doc/                       开发文档
 ## 许可证
 
 本项目基于 [Microsoft PowerToys](https://github.com/microsoft/PowerToys)，
-遵循 [MIT 许可证](LICENSE)。第三方组件的声明见 [NOTICE.md](NOTICE.md)，
-WTL 的许可见 `3rd-party/wtl/MS-PL.txt`。
+遵循 [MIT 许可证](LICENSE)。WTL 的许可见 `3rd-party/wtl/MS-PL.txt`。

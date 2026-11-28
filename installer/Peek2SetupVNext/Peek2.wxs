@@ -1,0 +1,64 @@
+﻿<?define UpgradeCode="6341382d-c0a9-4238-9188-be9607e3fab2"?>
+
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util" xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
+
+    <?include $(sys.CURRENTDIR)\Common.wxi?>
+
+    <Bundle Name="Peek2 $(var.Peek2Platform)" Version="$(var.Version)" Manufacturer="Microsoft Corporation" IconSourceFile="$(var.BinDir)svgs\icon.ico" UpgradeCode="$(var.UpgradeCode)">
+        <BootstrapperApplication>
+            <bal:WixStandardBootstrapperApplication 
+                LicenseFile="$(var.RepoDir)\installer\License.rtf" 
+                LogoFile="$(var.RepoDir)\installer\Peek2SetupVNext\Images\logo44.png" 
+                SuppressOptionsUI="no" 
+                SuppressRepair="yes" 
+                Theme="rtfLicense" 
+                ThemeFile="$(var.RepoDir)\installer\Peek2SetupVNext\RtfTheme.xml"/>
+            <Payload Name="icon.ico" SourceFile="$(var.BinDir)svgs\icon.ico" Compressed="yes" />
+            <Payload Name="SilentFilesInUseBAFunction.dll" SourceFile="$(var.RepoDir)installer\$(var.Peek2Platform)\Release\SilentFilesInUseBAFunction.dll" Compressed="yes" bal:BAFunctions="yes" />
+        </BootstrapperApplication>
+
+
+        <?if $(var.PerUser) = "true" ?>
+            <Variable Name="InstallFolder" Type="formatted" Value="[LocalAppDataFolder]PowerToys" bal:Overridable="yes" />
+        <?else?>
+            <Variable Name="InstallFolder" Type="formatted" Value="$(var.PlatformProgramFiles)PowerToys" bal:Overridable="yes" />
+        <?endif?>
+
+        <Log Disable="no" Prefix="peek2-bootstrapper-msi-$(var.Version)" Extension=".log" />
+
+        <!-- Store Bundle UpgradeCode for CustomAction -->
+        <Variable Name="BundleUpgradeCode" Type="string" Value="$(var.UpgradeCode)" />
+
+      <!-- Only install/upgrade if the version is greater or equal than the currently installed version of Peek2, to handle the case in which Peek2 was installed from old MSI (before WiX bootstrapper was used) -->
+      <!-- If the previous installation is a bundle installation, just let WiX run its logic. -->
+      <Variable Name="MinimumVersion" Type="version" Value="0.0.0.0" />
+      <Variable Name="TargetPeek2Version" Type="version" Value="$(var.Version)" />
+      <Variable Name="DetectedPeek2Version" Type="version" Value="0.0.0.0" />
+      <Variable Name="DetectedPeek2UserVersion" Type="version" Value="0.0.0.0" />
+
+      <util:ProductSearch Id="SearchInstalledPeek2Version" Variable="DetectedPeek2Version" UpgradeCode="42B84BF7-5FBF-473B-9C8B-049DC16F7708" Result="version" />
+      <util:ProductSearch Id="SearchInstalledPeek2UserVersion" Variable="DetectedPeek2UserVersion" UpgradeCode="D8B559DB-4C98-487A-A33F-50A8EEE42726" Result="version" />
+
+      <?if $(var.PerUser) = "true" ?>
+        <bal:Condition Message="Peek2 is already installed on this system for all users. We recommend first uninstalling that version before installing this one." Condition="MinimumVersion &gt;= DetectedPeek2Version OR WixBundleInstalled" />
+        <bal:Condition Message="The same or later version of Peek2 is already installed." Condition="TargetPeek2Version &gt;= DetectedPeek2UserVersion OR WixBundleInstalled" />
+      <?else?>
+        <bal:Condition Message="Peek2 is already installed on this system for current user. We recommend first uninstalling that version before installing this one." Condition="MinimumVersion &gt;= DetectedPeek2UserVersion OR WixBundleInstalled" />
+        <bal:Condition Message="A later version of Peek2 is already installed." Condition="TargetPeek2Version &gt;= DetectedPeek2Version OR WixBundleInstalled" />
+      <?endif?>
+
+      <Variable Name="DetectedWindowsBuildNumber" Type="version" Value="0" />
+      <util:RegistrySearch Id="SearchWindowsBuildNumber" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Value="CurrentBuildNumber" Result="value" Variable="DetectedWindowsBuildNumber" />
+      <bal:Condition Message="This application is only supported on Windows 10 version v2004 (build 19041) or higher." Condition="DetectedWindowsBuildNumber &gt;= 19041 OR WixBundleInstalled" />
+    
+        <Chain>
+            <ExePackage DisplayName="Closing Peek2 application" Name="terminate_peek2.cmd" Cache="remove" Compressed="yes" Id="TerminatePeek2" SourceFile="terminate_peek2.cmd" Permanent="yes" PerMachine="$(var.PerMachineYesNo)" Vital="no">
+            </ExePackage>
+            <MsiPackage DisplayName="Peek2" SourceFile="$(var.Peek2Platform)\Release\$(var.MSIPath)\$(var.MSIName)" Compressed="yes" bal:DisplayInternalUICondition="false">
+                <MsiProperty Name="BOOTSTRAPPERINSTALLFOLDER" Value="[InstallFolder]" />
+                <MsiProperty Name="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+                <MsiProperty Name="BUNDLEINFO" Value="[BundleUpgradeCode]" />
+            </MsiPackage>
+        </Chain>
+    </Bundle>
+</Wix>

@@ -235,7 +235,7 @@
   </Package>
 
   <Fragment>
-    <Binary Id="PTCustomActions" SourceFile="$(var.PowerToysSetupCustomActionsVNext.TargetPath)" />
+    <Binary Id="PTCustomActions" SourceFile="$(var.Peek2SetupCustomActionsVNext.TargetPath)" />
   </Fragment>
 
   <!-- Installation directory structure -->
