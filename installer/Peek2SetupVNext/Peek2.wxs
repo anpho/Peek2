@@ -52,7 +52,9 @@
       <bal:Condition Message="This application is only supported on Windows 10 version v2004 (build 19041) or higher." Condition="DetectedWindowsBuildNumber &gt;= 19041 OR WixBundleInstalled" />
     
         <Chain>
-            <ExePackage DisplayName="Closing Peek2 application" Name="terminate_peek2.cmd" Cache="remove" Compressed="yes" Id="TerminatePeek2" SourceFile="terminate_peek2.cmd" Permanent="yes" PerMachine="$(var.PerMachineYesNo)" Vital="no">
+            <!-- The script closes the program that is running, it is not installed, so it
+                 always has to run. -->
+            <ExePackage DisplayName="Closing Peek2 application" Name="terminate_peek2.cmd" Cache="remove" Compressed="yes" Id="TerminatePeek2" SourceFile="terminate_peek2.cmd" Permanent="yes" PerMachine="$(var.PerMachineYesNo)" Vital="no" DetectCondition="0">
             </ExePackage>
             <MsiPackage DisplayName="Peek2" SourceFile="$(var.Peek2Platform)\Release\$(var.MSIPath)\$(var.MSIName)" Compressed="yes" bal:DisplayInternalUICondition="false">
                 <MsiProperty Name="BOOTSTRAPPERINSTALLFOLDER" Value="[InstallFolder]" />
