@@ -51,6 +51,15 @@ private:
     bool m_mouse_tracked = false;
     bool m_dragging = false;
 
+    // Offscreen surface the preview is drawn on. The finished frame is copied over the
+    // window in one step, so that the window keeps showing the previous frame while a
+    // page is rendered or a picture is scaled.
+    HDC m_buffer_dc = nullptr;
+    HBITMAP m_buffer = nullptr;
+    HGDIOBJ m_buffer_old = nullptr;
+    int m_buffer_width = 0;
+    int m_buffer_height = 0;
+
     int OnCreate(LPCREATESTRUCT);
     void OnDestroy();
     BOOL OnEraseBackground(HDC);
@@ -66,4 +75,6 @@ private:
 
     void CreatePreviewer();
     void DestroyPreviewer();
+    bool EnsureBuffer(int width, int height);
+    void ReleaseBuffer();
 };

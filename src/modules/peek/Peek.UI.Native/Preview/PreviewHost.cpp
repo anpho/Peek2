@@ -19,6 +19,7 @@ int PreviewHost::OnCreate(LPCREATESTRUCT)
 void PreviewHost::OnDestroy()
 {
     DestroyPreviewer();
+    ReleaseBuffer();
 }
 
 BOOL PreviewHost::OnEraseBackground(HDC)
@@ -193,17 +194,109 @@ void PreviewHost::OnPaint(HDC)
     {
         RECT client{};
         GetClientRect(&client);
-        if (m_previewer)
+        const int width = client.right - client.left;
+        const int height = client.bottom - client.top;
+
+        // The preview is drawn onto an offscreen surface and copied over the window in a
+        // single step. Rendering a document page or scaling a picture takes a moment, and
+        // the window would show an empty frame while that happens.
+        if (EnsureBuffer(width, height))
+        {
+            HDC target = m_buffer_dc;
+
+            if (m_previewer)
+            {
+                m_previewer->Paint(target, client);
+            }
+            else
+            {
+                FillRect(target, &client, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+            }
+
+            BitBlt(dc,
+                   0,
+                   0,
+                   width,
+                   height,
+                   m_buffer_dc,
+                   0,
+                   0,
+                   SRCCOPY);
+        }
+        else if (m_previewer)
         {
             m_previewer->Paint(dc, client);
-        }
-        else
-        {
-            FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
         }
     }
 
     EndPaint(&ps);
+}
+
+bool PreviewHost::EnsureBuffer(int width, int height)
+{
+    if (width <= 0 || height <= 0)
+    {
+        return false;
+    }
+
+    if (m_buffer && m_buffer_width == width && m_buffer_height == height)
+    {
+        return true;
+    }
+
+    ReleaseBuffer();
+
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+
+    void* pixels = nullptr;
+    m_buffer = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+    if (!m_buffer)
+    {
+        return false;
+    }
+
+    m_buffer_dc = CreateCompatibleDC(nullptr);
+    if (!m_buffer_dc)
+    {
+        DeleteObject(m_buffer);
+        m_buffer = nullptr;
+        return false;
+    }
+
+    m_buffer_old = SelectObject(m_buffer_dc, m_buffer);
+    m_buffer_width = width;
+    m_buffer_height = height;
+    return true;
+}
+
+void PreviewHost::ReleaseBuffer()
+{
+    if (m_buffer_dc)
+    {
+        if (m_buffer_old)
+        {
+            SelectObject(m_buffer_dc, m_buffer_old);
+            m_buffer_old = nullptr;
+        }
+
+        DeleteDC(m_buffer_dc);
+        m_buffer_dc = nullptr;
+    }
+
+    if (m_buffer)
+    {
+        DeleteObject(m_buffer);
+        m_buffer = nullptr;
+    }
+
+    m_buffer_width = 0;
+    m_buffer_height = 0;
 }
 
 void PreviewHost::OnSize(UINT, CSize)

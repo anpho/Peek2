@@ -212,15 +212,20 @@ void PagedPreviewer::EnsurePageBitmap()
     render_width = std::clamp(render_width, 16, 4096);
     render_height = std::clamp(render_height, 16, 4096);
 
-    if (m_page_bitmap && m_page_render_page == m_current_page &&
-        std::abs(m_page_render_zoom - m_zoom) < 0.001 && m_page_request_width == render_width &&
-        m_page_request_height == render_height)
+    if (m_attempt_page == m_current_page && std::abs(m_attempt_zoom - m_zoom) < 0.001 &&
+        m_attempt_width == render_width && m_attempt_height == render_height)
     {
         return;
     }
 
-    ReleasePage();
+    m_attempt_page = m_current_page;
+    m_attempt_zoom = m_zoom;
+    m_attempt_width = render_width;
+    m_attempt_height = render_height;
 
+    // The new page is rendered into a separate bitmap first. The old one stays in place
+    // until the new one is ready, so the preview never shows an empty page while the
+    // document is being rendered.
     HBITMAP bitmap = RenderPage(m_current_page, render_width, render_height);
     if (!bitmap)
     {
@@ -232,6 +237,11 @@ void PagedPreviewer::EnsurePageBitmap()
     {
         DeleteObject(bitmap);
         return;
+    }
+
+    if (m_page_bitmap)
+    {
+        DeleteObject(m_page_bitmap);
     }
 
     m_page_bitmap = bitmap;

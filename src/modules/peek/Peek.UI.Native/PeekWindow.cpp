@@ -122,6 +122,13 @@ int PeekWindow::OnCreate(LPCREATESTRUCT)
 {
     ApplyDarkModeAttribute(m_hWnd, m_dark_mode);
 
+    // The desktop window manager draws a thin line along the top of every window with a
+    // frame. The preview has no frame of its own, so the line is switched off. The drop
+    // shadow is not touched: it is drawn by the window manager as the system settings ask
+    // for it, so it disappears together with the shadow of every other window.
+    const COLORREF no_border = DWMWA_COLOR_NONE;
+    DwmSetWindowAttribute(m_hWnd, DWMWA_BORDER_COLOR, &no_border, sizeof(no_border));
+
     HICON icon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),
                                                MAKEINTRESOURCEW(IDI_PEEK_ICON),
                                                IMAGE_ICON,

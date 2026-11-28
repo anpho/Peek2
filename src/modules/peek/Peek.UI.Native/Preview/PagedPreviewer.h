@@ -68,6 +68,13 @@ private:
     int m_page_render_width = 0;
     int m_page_render_height = 0;
 
+    // The state the page was last rendered for. A failed render is not repeated until
+    // the zoom level changes again.
+    size_t m_attempt_page = static_cast<size_t>(-1);
+    double m_attempt_zoom = -1.0;
+    int m_attempt_width = 0;
+    int m_attempt_height = 0;
+
     double m_zoom = 1.0;
     int m_pan_x = 0;
     int m_pan_y = 0;
