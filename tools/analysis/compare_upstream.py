@@ -7,9 +7,37 @@ import os
 import subprocess
 
 BASE = "9ddd86d"   # the last commit of the upstream project
+UPSTREAM_URL = "https://github.com/microsoft/PowerToys.git"
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 SOURCE = [".cs", ".xaml", ".cpp", ".h", ".hpp", ".c", ".cc", ".ts", ".tsx", ".js", ".py", ".ps1", ".rc"]
+
+
+def git(*args):
+    return subprocess.run(["git"] + list(args), cwd=ROOT, capture_output=True, text=True)
+
+
+def resolve_base():
+    """The commit of the upstream that this project started from.
+
+    The history of the upstream is not part of this repository, so the commit
+    is fetched from the upstream when it is not in the local repository.
+    """
+    if git("cat-file", "-e", f"{BASE}^{{commit}}").returncode == 0:
+        return BASE
+
+    if not git("remote", "get-url", "upstream").returncode == 0:
+        git("remote", "add", "upstream", UPSTREAM_URL)
+
+    print(f"the base commit is not in this repository, fetching it from the upstream ...")
+    if git("fetch", "--quiet", "upstream", BASE).returncode == 0:
+        return "FETCH_HEAD"
+
+    if git("fetch", "--quiet", "upstream", "main").returncode == 0:
+        if git("cat-file", "-e", f"{BASE}^{{commit}}").returncode == 0:
+            return BASE
+
+    raise SystemExit(f"the base commit {BASE} of the upstream could not be read")
 
 
 def tree(rev):
@@ -57,7 +85,7 @@ def show(rev, label):
     return blobs, lines
 
 
-up_blobs, up_lines = show(BASE, "upstream PowerToys")
+up_blobs, up_lines = show(resolve_base(), "upstream PowerToys")
 now_blobs, now_lines = show("HEAD", "Peek2")
 
 
