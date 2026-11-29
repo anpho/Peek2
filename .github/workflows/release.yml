@@ -76,11 +76,27 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          gh release create $tag `
-            artifacts\release\peek2.zip `
-            artifacts\release\peek2_setup.exe `
-            --title "Peek2 $env:PEEK2_VERSION" `
-            --notes "Peek2 $env:PEEK2_VERSION, based on PowerToys Peek."
+          $version = $env:PEEK2_VERSION
+
+          # Prefer the notes kept in the repository; fall back to a one-liner.
+          $notesFile = Join-Path 'doc\release-notes' "$tag.md"
+          if (-not (Test-Path $notesFile)) {
+            $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+            "Peek2 $version, based on PowerToys Peek." | Out-File -FilePath $notesFile -Encoding utf8
+          }
+
+          $assets = 'artifacts\release\peek2.zip', 'artifacts\release\peek2_setup.exe'
+
+          # The release may already exist: a tag created by publishing a draft replaces
+          # this step, and the tag push arrives afterwards. Update it in place instead of
+          # failing on an existing release.
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit $tag --title "Peek2 $version" --notes-file $notesFile
+            gh release upload $tag $assets --clobber
+          } else {
+            gh release create $tag $assets --title "Peek2 $version" --notes-file $notesFile
+          }
 
       - name: Upload the release files
         if: always()
