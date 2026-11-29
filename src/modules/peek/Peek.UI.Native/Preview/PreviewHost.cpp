@@ -12,6 +12,8 @@
 #include "TextPreviewer.h"
 #include "TiffPreviewer.h"
 
+#include <cstring>
+
 int PreviewHost::OnCreate(LPCREATESTRUCT)
 {
     return 0;
@@ -226,6 +228,13 @@ void PreviewHost::OnPaint(HDC)
         return;
     }
 
+    // A child preview surface does not always cover the whole client area (for example
+    // while a video is letterboxed). Clear the background first so that stale pixels can
+    // never show through around it.
+    RECT host_client{};
+    GetClientRect(&host_client);
+    FillRect(dc, &host_client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+
     // When the preview has a window of its own, it is only drawn when that window
     // is not shown yet.
     if (!m_host || !::IsWindowVisible(m_host))
@@ -298,6 +307,10 @@ bool PreviewHost::EnsureBuffer(int width, int height)
     {
         return false;
     }
+
+    // A DIB section starts with undefined contents. Clear it so a preview that does not
+    // paint every pixel cannot leave colored noise in the window.
+    std::memset(pixels, 0, static_cast<size_t>(width) * height * 4);
 
     m_buffer_dc = CreateCompatibleDC(nullptr);
     if (!m_buffer_dc)

@@ -4,7 +4,7 @@
 
     <?include $(sys.CURRENTDIR)\Common.wxi?>
 
-    <Bundle Name="Peek2 $(var.Peek2Platform)" Version="$(var.Version)" Manufacturer="anpho" IconSourceFile="$(var.BinDir)svgs\icon.ico" UpgradeCode="$(var.UpgradeCode)">
+    <Bundle Name="Peek2 $(var.Peek2Platform)" Version="$(var.Version)" Manufacturer="anpho" IconSourceFile="$(var.BinDir)Peek2.ico" UpgradeCode="$(var.UpgradeCode)">
         <BootstrapperApplication>
             <bal:WixStandardBootstrapperApplication 
                 LicenseFile="$(var.RepoDir)\installer\License.rtf" 
@@ -13,7 +13,7 @@
                 SuppressRepair="yes" 
                 Theme="rtfLicense" 
                 ThemeFile="$(var.RepoDir)\installer\Peek2SetupVNext\RtfTheme.xml"/>
-            <Payload Name="icon.ico" SourceFile="$(var.BinDir)svgs\icon.ico" Compressed="yes" />
+            <Payload Name="Peek2.ico" SourceFile="$(var.BinDir)Peek2.ico" Compressed="yes" />
             <Payload Name="SilentFilesInUseBAFunction.dll" SourceFile="$(var.RepoDir)installer\$(var.Peek2Platform)\Release\SilentFilesInUseBAFunction.dll" Compressed="yes" bal:BAFunctions="yes" />
         </BootstrapperApplication>
 

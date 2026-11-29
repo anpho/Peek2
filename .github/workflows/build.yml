@@ -39,7 +39,9 @@ jobs:
           name: Peek2-${{ matrix.configuration }}-x64
           path: |
             x64/${{ matrix.configuration }}/Peek2.exe
-            x64/${{ matrix.configuration }}/svgs/**
-            x64/${{ matrix.configuration }}/bin/**
+            x64/${{ matrix.configuration }}/Peek2.ico
+            x64/${{ matrix.configuration }}/Peek2Update.ico
+            x64/${{ matrix.configuration }}/bin/Peek2.dll
+            x64/${{ matrix.configuration }}/bin/Peek2.UI.exe
           if-no-files-found: error
           retention-days: 7

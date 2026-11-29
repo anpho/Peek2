@@ -87,6 +87,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: peek2-release
-          path: artifacts/release/*
+          path: |
+            artifacts/release/peek2.zip
+            artifacts/release/peek2_setup.exe
           if-no-files-found: warn
           retention-days: 30

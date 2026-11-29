@@ -419,15 +419,9 @@ LRESULT __stdcall tray_icon_window_proc(HWND window, UINT message, WPARAM wparam
 
 static HICON get_icon(Theme theme)
 {
+    static_cast<void>(theme);
     std::wstring icon_path = get_module_folderpath();
-    if (theme == Theme::Dark)
-    {
-        icon_path += update_available ? L"\\svgs\\PowerToysWhiteUpdate.ico" : L"\\svgs\\PowerToysWhite.ico";
-    }
-    else
-    {
-        icon_path += update_available ? L"\\svgs\\PowerToysDarkUpdate.ico" : L"\\svgs\\PowerToysDark.ico";
-    }
+    icon_path += update_available ? L"\\Peek2Update.ico" : L"\\Peek2.ico";
     Logger::trace(L"get_icon: Loading icon from path: {}", icon_path);
 
     HICON icon = static_cast<HICON>(LoadImage(NULL,

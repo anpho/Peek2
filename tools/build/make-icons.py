@@ -340,7 +340,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", default="icon.png", help="the picture to use")
     parser.add_argument("--preview", default="src/modules/peek/Peek.UI.Native/Assets/Peek/Icon.ico")
-    parser.add_argument("--tray", default="src/runner/svgs")
+    parser.add_argument("--tray", default="src/runner")
     arguments = parser.parse_args()
 
     source = read_png(arguments.source)
@@ -352,26 +352,18 @@ def main():
     mask = rounded_mask(source.width, source.height, int(source.width * CORNER_RADIUS))
     color_picture = apply_mask(color_picture, mask)
 
-    # The icon of the notification area is a single color, because it has to stay
-    # readable on the light and on the dark task bar.
-    dark_picture = silhouette(source, (0x3A, 0x3A, 0x3A))
-    white_picture = silhouette(source, (0xFF, 0xFF, 0xFF))
-
+    # Only two icons are shipped: the normal one and one with an update badge. Both sit
+    # next to Peek2.exe, so no extra icon folder is needed.
     update_color = with_badge(color_picture, (0x0A, 0x64, 0xD8))
-    update_dark = with_badge(dark_picture, (0x0A, 0x64, 0xD8))
-    update_white = with_badge(white_picture, (0x0A, 0x64, 0xD8))
 
     targets = [
         (arguments.preview, color_picture),
-        (os.path.join(arguments.tray, "icon.ico"), color_picture),
-        (os.path.join(arguments.tray, "PowerToysDark.ico"), dark_picture),
-        (os.path.join(arguments.tray, "PowerToysWhite.ico"), white_picture),
-        (os.path.join(arguments.tray, "iconUpdate.ico"), update_color),
-        (os.path.join(arguments.tray, "PowerToysDarkUpdate.ico"), update_dark),
-        (os.path.join(arguments.tray, "PowerToysWhiteUpdate.ico"), update_white),
+        (os.path.join(arguments.tray, "Peek2.ico"), color_picture),
+        (os.path.join(arguments.tray, "Peek2Update.ico"), update_color),
     ]
 
     for path, picture in targets:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         copies = scaled_copies(picture, SIZES)
         write_ico([(size, copies[size]) for size in SIZES], path)
         print(f"wrote {path} ({len(SIZES)} sizes)")

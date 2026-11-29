@@ -251,13 +251,10 @@ public:
 
         CComPtr<IDCompositionVisual> root;
         CComPtr<IDCompositionVisual> video;
-        CComPtr<IDCompositionScaleTransform> transform;
         if (FAILED(composition->CreateVisual(&root)) ||
             FAILED(composition->CreateVisual(&video)) ||
-            FAILED(composition->CreateScaleTransform(&transform)) ||
             FAILED(target->SetRoot(root)) ||
             FAILED(root->AddVisual(video, TRUE, nullptr)) ||
-            FAILED(video->SetTransform(transform)) ||
             FAILED(composition->Commit()))
         {
             return false;
@@ -269,45 +266,14 @@ public:
         m_target.Attach(target.Detach());
         m_root.Attach(root.Detach());
         m_video.Attach(video.Detach());
-        m_transform.Attach(transform.Detach());
         PEEK_TRACE("DComp: visual ready");
         return true;
     }
 
     IUnknown* Visual() const { return m_video.p; }
 
-    // Scales the native video frame uniformly into the client area and centers it. The
-    // host window itself fills the area, so no black border is left around the picture.
-    void SetRect(const SIZE& video, const RECT& bounds)
-    {
-        if (!IsValid())
-        {
-            return;
-        }
-
-        const int width = bounds.right - bounds.left;
-        const int height = bounds.bottom - bounds.top;
-        if (video.cx <= 0 || video.cy <= 0 || width <= 0 || height <= 0)
-        {
-            return;
-        }
-
-        const double scale = std::min(static_cast<double>(width) / video.cx,
-                                      static_cast<double>(height) / video.cy);
-        const float uniform = static_cast<float>(scale);
-        const float offset_x = static_cast<float>((width - static_cast<int>(std::lround(video.cx * scale))) / 2);
-        const float offset_y = static_cast<float>((height - static_cast<int>(std::lround(video.cy * scale))) / 2);
-
-        m_transform->SetScaleX(uniform);
-        m_transform->SetScaleY(uniform);
-        m_video->SetOffsetX(offset_x);
-        m_video->SetOffsetY(offset_y);
-        m_composition->Commit();
-    }
-
     void Shutdown()
     {
-        m_transform.Release();
         m_video.Release();
         m_root.Release();
         m_target.Release();
@@ -323,7 +289,6 @@ private:
     CComPtr<IDCompositionTarget> m_target;
     CComPtr<IDCompositionVisual> m_root;
     CComPtr<IDCompositionVisual> m_video;
-    CComPtr<IDCompositionScaleTransform> m_transform;
 };
 
 // Child window the media engine renders the video into.
@@ -668,6 +633,10 @@ HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
     // The control bar floats above the preview surface.
     CreateControlBar(parent);
 
+    // Apply the size that is known now. DirectComposition can scale the video before the
+    // first frame arrives, so the floating controls are centered from the start.
+    ResizeHost(bounds);
+
     return m_host;
 }
 
@@ -690,6 +659,48 @@ void MediaPreviewer::CreateControlBar(HWND parent)
     m_control_bar->Hide();
 }
 
+void MediaPreviewer::ApplyVideoRect(const RECT& client)
+{
+    if (m_audio_only || !m_engine || m_size.cx <= 0 || m_size.cy <= 0)
+    {
+        return;
+    }
+
+    const int width = client.right - client.left;
+    const int height = client.bottom - client.top;
+    if (width <= 0 || height <= 0)
+    {
+        return;
+    }
+
+    CComQIPtr<IMFMediaEngineEx> engine_ex(m_engine.p);
+    if (!engine_ex)
+    {
+        PEEK_TRACE("MediaEngineEx unavailable; video keeps its native size");
+        return;
+    }
+
+    const double scale = std::min(static_cast<double>(width) / m_size.cx,
+                                  static_cast<double>(height) / m_size.cy);
+    const int video_width = std::max(1, static_cast<int>(std::lround(m_size.cx * scale)));
+    const int video_height = std::max(1, static_cast<int>(std::lround(m_size.cy * scale)));
+
+    // UpdateVideoStream uses coordinates relative to the playback window or visual.
+    // The border color fills the letterbox, so no stale GDI pixels can show through.
+    RECT destination{
+        (width - video_width) / 2,
+        (height - video_height) / 2,
+        (width - video_width) / 2 + video_width,
+        (height - video_height) / 2 + video_height,
+    };
+    const MFARGB black{ 0, 0, 0, 255 };
+
+    const HRESULT hr = engine_ex->UpdateVideoStream(nullptr, &destination, &black);
+    PEEK_TRACE("UpdateVideoStream(%ldx%ld in %ldx%ld) hr=0x%08X",
+               static_cast<long>(video_width), static_cast<long>(video_height),
+               static_cast<long>(width), static_cast<long>(height), static_cast<unsigned>(hr));
+}
+
 void MediaPreviewer::ResizeHost(const RECT& bounds)
 {
     if (!m_host)
@@ -700,10 +711,9 @@ void MediaPreviewer::ResizeHost(const RECT& bounds)
     const bool composition_ready = m_using_composition && m_composition && m_composition->IsValid();
     if (!m_first_frame.load(std::memory_order_relaxed) && !composition_ready)
     {
-        // The engine creates its surface when the legacy render window appears. Resizing the
-        // window while that happens leads to a crash, so the new bounds are applied as soon as
-        // the first frame was rendered. A DirectComposition visual has no such restriction and
-        // must be scaled immediately so the initial window is already correct.
+        // The engine creates its surface when the legacy playback window appears. Resizing
+        // that window while the surface is created can crash, so the bounds are applied as
+        // soon as the first frame is rendered. The visual mode has no such restriction.
         m_pending_bounds = bounds;
         m_has_pending_bounds = true;
         return;
@@ -712,39 +722,15 @@ void MediaPreviewer::ResizeHost(const RECT& bounds)
     const int width = bounds.right - bounds.left;
     const int height = bounds.bottom - bounds.top;
 
-    if (m_using_composition && m_composition && m_composition->IsValid())
-    {
-        // The host fills the client area; the composition visual is scaled inside it.
-        SetWindowPos(m_host, nullptr, bounds.left, bounds.top, width, height,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
-        m_composition->SetRect(m_size, { 0, 0, width, height });
-    }
-    else
-    {
-        // Fallback for legacy HWND mode: the engine window itself is letterboxed to the
-        // video's aspect ratio, so the picture is never stretched.
-        int video_width = width;
-        int video_height = height;
-        if (m_size.cx > 0 && m_size.cy > 0 && width > 0 && height > 0)
-        {
-            const double scale = std::min(static_cast<double>(width) / m_size.cx,
-                                          static_cast<double>(height) / m_size.cy);
-            video_width = std::max(1, static_cast<int>(std::lround(m_size.cx * scale)));
-            video_height = std::max(1, static_cast<int>(std::lround(m_size.cy * scale)));
-        }
-
-        SetWindowPos(m_host,
-                     nullptr,
-                     bounds.left + (width - video_width) / 2,
-                     bounds.top + (height - video_height) / 2,
-                     video_width,
-                     video_height,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
-    }
+    // Keep the playback surface as large as the preview area in both render modes. The
+    // media engine scales the picture inside it and paints the letterbox black.
+    SetWindowPos(m_host, nullptr, bounds.left, bounds.top, width, height,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    ApplyVideoRect({ 0, 0, width, height });
 
     if (m_control_bar)
     {
-        // The controls are anchored to the picture, so they follow the window.
+        // The controls are anchored to the surface, so they follow the window.
         m_control_bar->Layout();
     }
 }
@@ -754,6 +740,8 @@ void MediaPreviewer::PaintPlaceholder(HDC dc, const RECT& client)
 {
     // Until the engine has rendered, the icon and the name of the file are shown,
     // so that the window does not stay empty.
+    FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+
     const int dpi = static_cast<int>(m_dpi == 0 ? 96 : m_dpi);
     const int icon_size = MulDiv(64, dpi, 96);
     const int padding = MulDiv(32, dpi, 96);

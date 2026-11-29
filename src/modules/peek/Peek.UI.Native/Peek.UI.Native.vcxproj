@@ -107,7 +107,5 @@
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Target Name="CopyPeekAssets" AfterTargets="Build">
-    <MakeDir Directories="$(OutDir)Assets\Peek" />
-    <Copy SourceFiles="$(ProjectDir)Assets\Peek\Icon.ico" DestinationFolder="$(OutDir)Assets\Peek" />
   </Target>
 </Project>

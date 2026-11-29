@@ -51,19 +51,13 @@
         </RegistryKey>
         <File Source="$(var.RepoDir)\installer\License.rtf" Id="License.rtf" />
       </Component>
-      <Directory Id="SvgsFolder" Name="svgs">
-        <Component Id="svgs_icons" Guid="A9B7C5D3-E1F2-4A6B-8C9D-0E1F2A3B4C5D" Bitness="always64">
-          <RegistryKey Root="$(var.RegistryScope)" Key="Software\Classes\peek2\components">
-            <RegistryValue Type="string" Name="svgs_icons" Value="" KeyPath="yes" />
-          </RegistryKey>
-          <File Id="icon.ico" Source="$(var.BinDir)svgs\icon.ico" />
-          <File Id="iconUpdate.ico" Source="$(var.BinDir)svgs\iconUpdate.ico" />
-          <File Id="PowerToysWhite.ico" Source="$(var.BinDir)svgs\PowerToysWhite.ico" />
-          <File Id="PowerToysWhiteUpdate.ico" Source="$(var.BinDir)svgs\PowerToysWhiteUpdate.ico" />
-          <File Id="PowerToysDark.ico" Source="$(var.BinDir)svgs\PowerToysDark.ico" />
-          <File Id="PowerToysDarkUpdate.ico" Source="$(var.BinDir)svgs\PowerToysDarkUpdate.ico" />
-        </Component>
-      </Directory>
+      <Component Id="peek2_icons" Guid="A9B7C5D3-E1F2-4A6B-8C9D-0E1F2A3B4C5D" Bitness="always64">
+        <RegistryKey Root="$(var.RegistryScope)" Key="Software\Classes\peek2\components">
+          <RegistryValue Type="string" Name="peek2_icons" Value="" KeyPath="yes" />
+        </RegistryKey>
+        <File Id="Peek2.ico" Name="Peek2.ico" Source="$(var.BinDir)Peek2.ico" />
+        <File Id="Peek2Update.ico" Name="Peek2Update.ico" Source="$(var.BinDir)Peek2Update.ico" />
+      </Component>
     </DirectoryRef>
 
     <DirectoryRef Id="ApplicationProgramsFolder">
@@ -95,7 +89,6 @@
         <RemoveFolder Id="RemoveBaseApplicationsAssetsFolder" Directory="BaseApplicationsAssetsFolder" On="uninstall" />
         <RemoveFolder Id="RemoveBinInstallFolder" Directory="BinInstallFolder" On="uninstall" />
         <RemoveFolder Id="RemoveBinAssetsFolder" Directory="BinAssetsFolder" On="uninstall" />
-        <RemoveFolder Id="RemoveSvgsFolder" Directory="SvgsFolder" On="uninstall" />
         <RemoveFolder Id="RemoveINSTALLFOLDER" Directory="INSTALLFOLDER" On="uninstall" />
       </Component>
       <ComponentRef Id="peek2_exe" />
@@ -103,7 +96,7 @@
       <ComponentRef Id="peek2_per_machine_comp" />
       <ComponentRef Id="peek2_toast_clsid" />
       <ComponentRef Id="License_rtf" />
-      <ComponentRef Id="svgs_icons" />
+      <ComponentRef Id="peek2_icons" />
       <ComponentRef Id="DesktopShortcut" />
       <?if $(var.PerUser) = "true" ?>
       <ComponentRef Id="peek2_env_path_user" />

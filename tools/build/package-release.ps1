@@ -56,31 +56,28 @@ New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 # The files that are needed to run the program. Everything else - the debug symbols,
 # the metadata of the runtime libraries and the intermediate files of the compiler - is
 # left out.
-$portable = @{
-    'Peek2.exe'  = 'Peek2.exe'
-    'svgs'       = 'svgs'
-    'bin'        = 'bin'
-}
+$portable = @(
+    @{ Source = 'Peek2.exe';        Target = 'Peek2.exe' },
+    @{ Source = 'Peek2.ico';        Target = 'Peek2.ico' },
+    @{ Source = 'Peek2Update.ico';  Target = 'Peek2Update.ico' },
+    @{ Source = 'bin\Peek2.dll';    Target = 'bin\Peek2.dll' },
+    @{ Source = 'bin\Peek2.UI.exe'; Target = 'bin\Peek2.UI.exe' }
+)
 
 $stagingDirectory = Join-Path $env:TEMP ("peek2-package-" + [System.Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $stagingDirectory | Out-Null
 
 try {
-    foreach ($entry in $portable.GetEnumerator()) {
-        $source = Join-Path $buildDirectory $entry.Value
+    foreach ($entry in $portable) {
+        $source = Join-Path $buildDirectory $entry.Source
         if (-not (Test-Path $source)) {
             Write-Error "The build is incomplete, $source is missing."
             exit 1
         }
 
-        Copy-Item -Path $source -Destination (Join-Path $stagingDirectory $entry.Key) -Recurse -Force
-    }
-
-    # The symbols and the files of the compiler are not needed to run the program.
-    $unneeded = Get-ChildItem -Path $stagingDirectory -Recurse -File |
-        Where-Object { $_.Extension -in '.pdb', '.lastcodeanalysissucceeded', '.winmd', '.exp', '.lib' }
-    foreach ($file in $unneeded) {
-        Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
+        $target = Join-Path $stagingDirectory $entry.Target
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+        Copy-Item -Path $source -Destination $target -Force
     }
 
     $archive = Join-Path $OutputDirectory 'peek2.zip'

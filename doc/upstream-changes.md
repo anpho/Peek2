@@ -213,7 +213,7 @@
 | 安装目录 | `PowerToys` | **`Peek2`** |
 | 厂商 | `Microsoft Corporation` | **`anpho`** |
 | UpgradeCode | 上游 GUID | **全新 GUID**，与上游的升级路径彻底分离 |
-| 图标 | 上游图标 | 根目录 `icon.png` 生成的全套 .ico（含托盘单色剪影版） |
+| 图标 | 上游图标 | 根目录 `icon.png` 生成的两个 .ico，放在 `Peek2.exe` 同级目录 |
 
 关于对话框与设置窗口里写明「基于 PowerToys Peek」，说明来源。
 安装器向导的图片（banner / dialog / logo）原先仍是上游徽标，`d74220b`

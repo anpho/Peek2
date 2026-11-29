@@ -42,13 +42,14 @@ Function Generate-FileList() {
 
     $fileWxs = Get-Content $wxsFilePath;
 
-    $fileExclusionList = @("*.pdb", "*.lastcodeanalysissucceeded", "createdump.exe", "peek2.exe", "PowerToys.Interop.dll", "PowerToys.Interop.winmd", "PowerToys.GPOWrapper.dll", "PowerToys.GPOWrapper.winmd")
+    $fileExclusionList = @("*.pdb", "*.exp", "*.lib", "*.lastcodeanalysissucceeded", "createdump.exe", "peek2.exe", "PowerToys.Interop.dll", "PowerToys.Interop.winmd", "PowerToys.GPOWrapper.dll", "PowerToys.GPOWrapper.winmd")
 
     if ($null -ne $includeList -and $includeList.Count -gt 0) {
         $fileInclusionList = $includeList
     } else {
-        # Native output only: binaries, WinRT metadata, and self-contained resource files.
-        $fileInclusionList = @("*.dll", "*.exe", "*.winmd", "*.json", "*.png", "*.ico", "*.svg", "*.pri")
+        # Only executables and libraries are installed. Icons are declared explicitly in
+        # Core.wxs and every other build artifact is left out of the package.
+        $fileInclusionList = @("*.dll", "*.exe")
     }
 
     $fileList = Get-ChildItem -Path (Join-Path $depsPath '*') -Include $fileInclusionList -Exclude $fileExclusionList -File -Name
@@ -148,9 +149,5 @@ Generate-FileComponents -fileListName "BaseApplicationsFiles" -wxsFilePath $PSSc
 # module launches bin/Peek2.UI.exe, so both stay in that folder.
 Generate-FileList -fileDepsJson "" -fileListName PeekFiles -wxsFilePath $PSScriptRoot\Peek.wxs -depsPath "$PSScriptRoot\..\..\$platform\$Configuration\bin" -includeList @("*.dll", "*.exe")
 Generate-FileComponents -fileListName "PeekFiles" -wxsFilePath $PSScriptRoot\Peek.wxs
-
-# Peek assets (bin\Assets\Peek\Icon.ico).
-Generate-FileList -fileDepsJson "" -fileListName PeekAssetsFiles -wxsFilePath $PSScriptRoot\Peek.wxs -depsPath "$PSScriptRoot\..\..\$platform\$Configuration\bin\Assets\Peek\"
-Generate-FileComponents -fileListName "PeekAssetsFiles" -wxsFilePath $PSScriptRoot\Peek.wxs
 
 Set-InstallerMedia -Files $installerFiles.ToArray() -ProductWxsPath "$PSScriptRoot\Product.wxs" -ManifestPath "$PSScriptRoot\obj\InstallerMedia.json"

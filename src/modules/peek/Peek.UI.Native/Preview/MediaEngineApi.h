@@ -16,6 +16,18 @@
 struct IMFMediaError;
 struct IMFMediaTimeRange;
 struct IMFMediaEngineSrcElements;
+struct IMFByteStream;
+
+#ifndef _MFVideoNormalizedRect_
+#define _MFVideoNormalizedRect_
+struct MFVideoNormalizedRect
+{
+    float left;
+    float top;
+    float right;
+    float bottom;
+};
+#endif
 
 // Events reported through IMFMediaEngineNotify::EventNotify (values from MF_MEDIA_ENGINE_EVENT).
 constexpr DWORD MF_MEDIA_ENGINE_EVENT_ERROR = 5;
@@ -74,6 +86,18 @@ struct __declspec(uuid("98a1b0bb-03eb-4935-ae7c-93c1fa0e1c93")) IMFMediaEngine :
     virtual HRESULT STDMETHODCALLTYPE GetNativeVideoSize(DWORD* cx, DWORD* cy) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetVideoAspectRatio(DWORD* cx, DWORD* cy) = 0;
     virtual HRESULT STDMETHODCALLTYPE Shutdown() = 0;
+};
+
+// The extended interface is used to scale the playback region without resizing the
+// render window. Only the first three methods are needed; the layout up to
+// UpdateVideoStream must match mfmediaengine.h.
+struct __declspec(uuid("83015ead-b1e6-40d0-a98a-37145ffe1ad1")) IMFMediaEngineEx : public IMFMediaEngine
+{
+    virtual HRESULT STDMETHODCALLTYPE SetSourceFromByteStream(IMFByteStream* byte_stream, BSTR url) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetStatistics(int statistic_id, PROPVARIANT* value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE UpdateVideoStream(const MFVideoNormalizedRect* source,
+                                                        const RECT* destination,
+                                                        const MFARGB* border_color) = 0;
 };
 
 struct __declspec(uuid("4D645ACE-26AA-4688-9BE1-DF3516990B93")) IMFMediaEngineClassFactory : public IUnknown

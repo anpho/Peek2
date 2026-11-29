@@ -82,6 +82,7 @@ private:
     void Pause();
     void PaintAudioCard(HDC dc, const RECT& client);
     void CreateControlBar(HWND parent);
+    void ApplyVideoRect(const RECT& client);
 
     std::filesystem::path m_path;
     std::wstring m_name;
