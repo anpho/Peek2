@@ -85,6 +85,10 @@ public:
 
     virtual void Paint(HDC, const RECT&) {}
 
+    // The color used to clear the parent surface while a hosted preview does not cover
+    // it completely. Previewers that draw their own content do not need it.
+    virtual COLORREF BackgroundColor() const { return RGB(255, 255, 255); }
+
     // Previewers that host a foreign window (shell preview handlers, media, web views)
     // create their child window inside the preview host and report it back here.
     virtual bool RequiresHost() const { return false; }

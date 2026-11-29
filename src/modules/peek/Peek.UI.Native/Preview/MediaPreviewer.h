@@ -38,6 +38,7 @@ public:
     SIZE ContentSize() const override { return m_size; }
 
     void Paint(HDC dc, const RECT& client) override;
+    COLORREF BackgroundColor() const override { return RGB(0, 0, 0); }
     bool RequiresHost() const override { return !m_audio_only; }
     HWND CreateHost(HWND parent, const RECT& bounds) override;
     void ResizeHost(const RECT& bounds) override;
@@ -82,7 +83,7 @@ private:
     void Pause();
     void PaintAudioCard(HDC dc, const RECT& client);
     void CreateControlBar(HWND parent);
-    void ApplyVideoRect(const RECT& client);
+    bool ApplyVideoRect(const RECT& client);
 
     std::filesystem::path m_path;
     std::wstring m_name;

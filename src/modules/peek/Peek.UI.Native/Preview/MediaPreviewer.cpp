@@ -250,11 +250,17 @@ public:
         }
 
         CComPtr<IDCompositionVisual> root;
+        CComPtr<IDCompositionVisual> scale;
         CComPtr<IDCompositionVisual> video;
+        CComPtr<IDCompositionScaleTransform> transform;
         if (FAILED(composition->CreateVisual(&root)) ||
+            FAILED(composition->CreateVisual(&scale)) ||
             FAILED(composition->CreateVisual(&video)) ||
+            FAILED(composition->CreateScaleTransform(&transform)) ||
             FAILED(target->SetRoot(root)) ||
-            FAILED(root->AddVisual(video, TRUE, nullptr)) ||
+            FAILED(root->AddVisual(scale, TRUE, nullptr)) ||
+            FAILED(scale->AddVisual(video, TRUE, nullptr)) ||
+            FAILED(scale->SetTransform(transform)) ||
             FAILED(composition->Commit()))
         {
             return false;
@@ -265,16 +271,50 @@ public:
         m_composition.Attach(composition.Detach());
         m_target.Attach(target.Detach());
         m_root.Attach(root.Detach());
+        m_scale.Attach(scale.Detach());
         m_video.Attach(video.Detach());
+        m_transform.Attach(transform.Detach());
         PEEK_TRACE("DComp: visual ready");
         return true;
     }
 
     IUnknown* Visual() const { return m_video.p; }
 
+    // The media engine owns the video visual and may reset its properties on every
+    // frame. Scaling its parent visual instead survives those updates.
+    void SetRect(const SIZE& video, const RECT& bounds)
+    {
+        if (!IsValid() || !m_transform)
+        {
+            return;
+        }
+
+        const int width = bounds.right - bounds.left;
+        const int height = bounds.bottom - bounds.top;
+        if (video.cx <= 0 || video.cy <= 0 || width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        const double scale = std::min(static_cast<double>(width) / video.cx,
+                                      static_cast<double>(height) / video.cy);
+        const float uniform = static_cast<float>(scale);
+        const float offset_x = static_cast<float>((width - static_cast<int>(std::lround(video.cx * scale))) / 2);
+        const float offset_y = static_cast<float>((height - static_cast<int>(std::lround(video.cy * scale))) / 2);
+
+        m_transform->SetScaleX(uniform);
+        m_transform->SetScaleY(uniform);
+        m_scale->SetOffsetX(offset_x);
+        m_scale->SetOffsetY(offset_y);
+        m_composition->Commit();
+        PEEK_TRACE("DComp: scale %.4f offset %.1f,%.1f", uniform, offset_x, offset_y);
+    }
+
     void Shutdown()
     {
+        m_transform.Release();
         m_video.Release();
+        m_scale.Release();
         m_root.Release();
         m_target.Release();
         m_composition.Release();
@@ -288,7 +328,9 @@ private:
     CComPtr<IDCompositionDevice> m_composition;
     CComPtr<IDCompositionTarget> m_target;
     CComPtr<IDCompositionVisual> m_root;
+    CComPtr<IDCompositionVisual> m_scale;
     CComPtr<IDCompositionVisual> m_video;
+    CComPtr<IDCompositionScaleTransform> m_transform;
 };
 
 // Child window the media engine renders the video into.
@@ -659,25 +701,25 @@ void MediaPreviewer::CreateControlBar(HWND parent)
     m_control_bar->Hide();
 }
 
-void MediaPreviewer::ApplyVideoRect(const RECT& client)
+bool MediaPreviewer::ApplyVideoRect(const RECT& client)
 {
     if (m_audio_only || !m_engine || m_size.cx <= 0 || m_size.cy <= 0)
     {
-        return;
+        return false;
     }
 
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
     if (width <= 0 || height <= 0)
     {
-        return;
+        return false;
     }
 
     CComQIPtr<IMFMediaEngineEx> engine_ex(m_engine.p);
     if (!engine_ex)
     {
-        PEEK_TRACE("MediaEngineEx unavailable; video keeps its native size");
-        return;
+        PEEK_TRACE("MediaEngineEx unavailable; using the window fallback");
+        return false;
     }
 
     const double scale = std::min(static_cast<double>(width) / m_size.cx,
@@ -685,8 +727,6 @@ void MediaPreviewer::ApplyVideoRect(const RECT& client)
     const int video_width = std::max(1, static_cast<int>(std::lround(m_size.cx * scale)));
     const int video_height = std::max(1, static_cast<int>(std::lround(m_size.cy * scale)));
 
-    // UpdateVideoStream uses coordinates relative to the playback window or visual.
-    // The border color fills the letterbox, so no stale GDI pixels can show through.
     RECT destination{
         (width - video_width) / 2,
         (height - video_height) / 2,
@@ -699,6 +739,7 @@ void MediaPreviewer::ApplyVideoRect(const RECT& client)
     PEEK_TRACE("UpdateVideoStream(%ldx%ld in %ldx%ld) hr=0x%08X",
                static_cast<long>(video_width), static_cast<long>(video_height),
                static_cast<long>(width), static_cast<long>(height), static_cast<unsigned>(hr));
+    return SUCCEEDED(hr);
 }
 
 void MediaPreviewer::ResizeHost(const RECT& bounds)
@@ -722,11 +763,28 @@ void MediaPreviewer::ResizeHost(const RECT& bounds)
     const int width = bounds.right - bounds.left;
     const int height = bounds.bottom - bounds.top;
 
-    // Keep the playback surface as large as the preview area in both render modes. The
-    // media engine scales the picture inside it and paints the letterbox black.
     SetWindowPos(m_host, nullptr, bounds.left, bounds.top, width, height,
                  SWP_NOZORDER | SWP_NOACTIVATE);
-    ApplyVideoRect({ 0, 0, width, height });
+
+    if (composition_ready)
+    {
+        // Scale the parent visual. The engine owns the child visual and can overwrite its
+        // transform, but it never touches the parent we put between it and the root.
+        m_composition->SetRect(m_size, { 0, 0, width, height });
+    }
+    else if (!ApplyVideoRect({ 0, 0, width, height }) && m_size.cx > 0 && m_size.cy > 0)
+    {
+        // Last resort for the legacy window: letterbox the window itself.
+        const double scale = std::min(static_cast<double>(width) / m_size.cx,
+                                      static_cast<double>(height) / m_size.cy);
+        const int video_width = std::max(1, static_cast<int>(std::lround(m_size.cx * scale)));
+        const int video_height = std::max(1, static_cast<int>(std::lround(m_size.cy * scale)));
+        SetWindowPos(m_host, nullptr,
+                     bounds.left + (width - video_width) / 2,
+                     bounds.top + (height - video_height) / 2,
+                     video_width, video_height,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
 
     if (m_control_bar)
     {
@@ -1080,6 +1138,12 @@ bool MediaPreviewer::StartEngine(HWND video_window, IUnknown* playback_visual)
     DWORD video_height = 0;
     m_engine->GetNativeVideoSize(&video_width, &video_height);
     PEEK_TRACE("engine has video=%d size=%lux%lu", m_engine->HasVideo() ? 1 : 0, video_width, video_height);
+    if (video_width > 0 && video_height > 0)
+    {
+        // Shell metadata can be missing or report the dimensions of a rotated frame.
+        // The engine is authoritative for the picture it renders.
+        m_size = { static_cast<LONG>(video_width), static_cast<LONG>(video_height) };
+    }
 
     return true;
 }

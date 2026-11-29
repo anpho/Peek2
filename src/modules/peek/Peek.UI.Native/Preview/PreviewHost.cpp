@@ -228,19 +228,30 @@ void PreviewHost::OnPaint(HDC)
         return;
     }
 
-    // A child preview surface does not always cover the whole client area (for example
-    // while a video is letterboxed). Clear the background first so that stale pixels can
-    // never show through around it.
-    RECT host_client{};
-    GetClientRect(&host_client);
-    FillRect(dc, &host_client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    RECT client{};
+    GetClientRect(&client);
+
+    // A hosted preview may not cover the whole client area. Clear only that background;
+    // drawn previews are double buffered and must not be cleared here, otherwise a wheel
+    // scroll can show one black frame while the next page is being rendered.
+    if (m_host && ::IsWindowVisible(m_host))
+    {
+        const COLORREF color = m_previewer ? m_previewer->BackgroundColor() : RGB(255, 255, 255);
+        HBRUSH brush = CreateSolidBrush(color);
+        if (brush)
+        {
+            FillRect(dc, &client, brush);
+            DeleteObject(brush);
+        }
+
+        EndPaint(&ps);
+        return;
+    }
 
     // When the preview has a window of its own, it is only drawn when that window
     // is not shown yet.
     if (!m_host || !::IsWindowVisible(m_host))
     {
-        RECT client{};
-        GetClientRect(&client);
         const int width = client.right - client.left;
         const int height = client.bottom - client.top;
 
@@ -308,9 +319,9 @@ bool PreviewHost::EnsureBuffer(int width, int height)
         return false;
     }
 
-    // A DIB section starts with undefined contents. Clear it so a preview that does not
-    // paint every pixel cannot leave colored noise in the window.
-    std::memset(pixels, 0, static_cast<size_t>(width) * height * 4);
+    // A DIB section starts with undefined contents. Clear it to opaque white, the normal
+    // document background, so an unpainted pixel can never leave colored noise.
+    std::memset(pixels, 0xFF, static_cast<size_t>(width) * height * 4);
 
     m_buffer_dc = CreateCompatibleDC(nullptr);
     if (!m_buffer_dc)
