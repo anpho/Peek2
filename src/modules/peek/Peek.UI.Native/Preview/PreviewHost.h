@@ -53,10 +53,16 @@ public:
         MSG_WM_MOUSELEAVE(OnMouseLeave)
         MSG_WM_CAPTURECHANGED(OnCaptureChanged)
         MSG_WM_MOUSEWHEEL(OnMouseWheel)
+        MSG_WM_TIMER(OnTimer)
         MESSAGE_HANDLER(SizeChangedMessage(), OnSizeChanged)
     END_MSG_MAP()
 
 private:
+    // Drives video playback: the media previewer pulls a frame on every tick and asks
+    // for a repaint when it has one.
+    static constexpr UINT_PTR kAnimationTimerId = 2;
+    static constexpr UINT kAnimationIntervalMs = 16;
+
     Delegate* m_delegate = nullptr;
     std::optional<FileItem> m_item;
     std::unique_ptr<IPreviewer> m_previewer;
@@ -87,11 +93,13 @@ private:
     void OnMouseLeave();
     void OnCaptureChanged(HWND);
     BOOL OnMouseWheel(UINT, short, CPoint);
+    void OnTimer(UINT_PTR);
     LRESULT OnSizeChanged(UINT, WPARAM, LPARAM, BOOL&);
 
     void CreatePreviewer();
     void DestroyPreviewer();
     void SetPreviewer(std::unique_ptr<IPreviewer> previewer);
+    void UpdateAnimationTimer();
     bool EnsureBuffer(int width, int height);
     void ReleaseBuffer();
 };

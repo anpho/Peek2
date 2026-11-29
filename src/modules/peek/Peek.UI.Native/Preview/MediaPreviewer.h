@@ -6,7 +6,6 @@
 #include <atomic>
 #include <mutex>
 
-class MediaHostWindow;
 class VideoFrameSurface;
 
 struct IMFMediaEngine;
@@ -17,6 +16,10 @@ struct IMFMediaEngineNotify;
 // that the Windows media player, Photos and the Movies & TV app use. It therefore uses the
 // system decoders - including the ones installed as media extensions (H.265/HEVC, AV1, VP9) -
 // and the system audio and video renderers.
+//
+// The engine runs in frame-server mode: it decodes into a WIC bitmap that is drawn on the
+// preview surface itself. The picture therefore always matches the client area - resizing,
+// maximising and restoring the window scale the video with it.
 //
 // While the pointer rests on the preview a floating control bar shows up above the video with a
 // play/pause button, the playback speed and a seek bar.
@@ -39,13 +42,15 @@ public:
 
     void Paint(HDC dc, const RECT& client) override;
     COLORREF BackgroundColor() const override { return RGB(0, 0, 0); }
-    bool RequiresHost() const override { return !m_audio_only; }
     HWND CreateHost(HWND parent, const RECT& bounds) override;
     void ResizeHost(const RECT& bounds) override;
     void DestroyHost() override;
-    void SetFocusToPreview() override;
     void OnSurfaceClick() override;
     void OnPointerHover(bool hovered) override;
+
+    // Drives the playback: pulls a frame from the engine and updates the hosting surface.
+    bool WantsAnimation() const override { return !m_audio_only; }
+    void OnAnimationTick() override;
 
     // MediaControlBar::Delegate
     void OnTogglePlayPause() override;
@@ -58,12 +63,6 @@ public:
 
     // Called by the engine notification object.
     void OnEngineEvent(DWORD event, DWORD_PTR param1);
-
-    // Called by the render timer to pull a frame from the media engine and show it.
-    void OnRenderTimer();
-
-    // Blits the current video frame to the given device context (used on WM_PAINT).
-    void PaintSurfaceToDC(HDC dc);
 
     // Draws the picture of the video, which is shown until the engine has rendered
     // the first frame.
@@ -84,6 +83,7 @@ private:
     void PaintAudioCard(HDC dc, const RECT& client);
     void CreateControlBar(HWND parent);
     void UpdateVideoSizeFromEngine();
+    void InvalidateSurface();
 
     std::filesystem::path m_path;
     std::wstring m_name;
@@ -93,24 +93,22 @@ private:
     std::atomic_bool m_playing{ false };
     bool m_failed = false;
     double m_rate = 1.0;
-    SIZE m_size{ 560, 220 };
+    SIZE m_size{ 960, 540 };
 
-    // The last bounds the playback surface was asked to use.
+    // The client area the video is drawn into.
     RECT m_bounds{};
+    bool m_force_redraw = true;
 
     // The icon of the file, shown while the engine starts.
     HICON m_icon = nullptr;
 
-    std::unique_ptr<MediaHostWindow> m_host_window;
     std::unique_ptr<VideoFrameSurface> m_surface;
     std::unique_ptr<MediaControlBar> m_control_bar;
-    HWND m_host = nullptr;
     HWND m_parent = nullptr;
 
     CComPtr<IMFMediaEngine> m_engine;
     CComPtr<IMFMediaEngineClassFactory> m_factory;
     CComPtr<IMFMediaEngineNotify> m_notify;
 
-    std::mutex m_state_mutex;
     std::atomic_bool m_first_frame{ false };
 };

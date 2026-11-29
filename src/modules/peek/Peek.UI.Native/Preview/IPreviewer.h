@@ -89,13 +89,19 @@ public:
     // it completely. Previewers that draw their own content do not need it.
     virtual COLORREF BackgroundColor() const { return RGB(255, 255, 255); }
 
-    // Previewers that host a foreign window (shell preview handlers, media, web views)
-    // create their child window inside the preview host and report it back here.
+    // Previewers that host a foreign window (shell preview handlers, web views) create
+    // their child window inside the preview host and report it back here.
     virtual bool RequiresHost() const { return false; }
     virtual HWND CreateHost(HWND, const RECT&) { return nullptr; }
     virtual void ResizeHost(const RECT&) {}
     virtual void DestroyHost() {}
     virtual void SetFocusToPreview() {}
+
+    // Animated previews (video) ask the host to call OnAnimationTick on a timer instead
+    // of owning a window of their own. They draw straight into the preview surface, so
+    // the picture always matches the client area it is given.
+    virtual bool WantsAnimation() const { return false; }
+    virtual void OnAnimationTick() {}
 
     // Vertical-only scrolling. The client area keeps the size it was given, so the
     // window never grows a horizontal scrollbar. The cursor is given in client

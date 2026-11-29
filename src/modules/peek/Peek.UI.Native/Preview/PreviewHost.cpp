@@ -21,6 +21,7 @@ int PreviewHost::OnCreate(LPCREATESTRUCT)
 
 void PreviewHost::OnDestroy()
 {
+    KillTimer(kAnimationTimerId);
     DestroyPreviewer();
     ReleaseBuffer();
 }
@@ -68,6 +69,8 @@ void PreviewHost::SetDpi(UINT dpi)
 
 void PreviewHost::DestroyPreviewer()
 {
+    KillTimer(kAnimationTimerId);
+
     if (m_previewer)
     {
         m_previewer->DestroyHost();
@@ -75,6 +78,32 @@ void PreviewHost::DestroyPreviewer()
     }
 
     m_host = nullptr;
+}
+
+void PreviewHost::UpdateAnimationTimer()
+{
+    if (m_previewer && m_previewer->WantsAnimation())
+    {
+        SetTimer(kAnimationTimerId, kAnimationIntervalMs);
+    }
+    else
+    {
+        KillTimer(kAnimationTimerId);
+    }
+}
+
+void PreviewHost::OnTimer(UINT_PTR timer)
+{
+    if (timer != kAnimationTimerId)
+    {
+        return;
+    }
+
+    // The previewer fetches the next frame and asks for a repaint when it has one.
+    if (m_previewer)
+    {
+        m_previewer->OnAnimationTick();
+    }
 }
 
 void PreviewHost::SetPreviewer(std::unique_ptr<IPreviewer> previewer)
@@ -86,6 +115,8 @@ void PreviewHost::SetPreviewer(std::unique_ptr<IPreviewer> previewer)
         // content, so it is set as soon as the previewer is known.
         m_previewer->SetDpi(m_dpi);
     }
+
+    UpdateAnimationTimer();
 }
 
 void PreviewHost::CreatePreviewer()
