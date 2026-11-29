@@ -535,3 +535,13 @@ void PreviewHost::OnMouseLeave()
         m_delegate->OnPointerHover(false);
     }
 }
+
+LRESULT PreviewHost::OnSizeChanged(UINT, WPARAM, LPARAM, BOOL&)
+{
+    if (m_delegate)
+    {
+        m_delegate->OnPreviewSizeChanged();
+    }
+
+    return 0;
+}

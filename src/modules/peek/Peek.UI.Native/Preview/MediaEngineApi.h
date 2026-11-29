@@ -30,6 +30,8 @@ struct MFVideoNormalizedRect
 #endif
 
 // Events reported through IMFMediaEngineNotify::EventNotify (values from MF_MEDIA_ENGINE_EVENT).
+constexpr DWORD MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA = 10;
+constexpr DWORD MF_MEDIA_ENGINE_EVENT_LOADEDDATA = 11;
 constexpr DWORD MF_MEDIA_ENGINE_EVENT_ERROR = 5;
 constexpr DWORD MF_MEDIA_ENGINE_EVENT_PLAY = 8;
 constexpr DWORD MF_MEDIA_ENGINE_EVENT_PAUSE = 9;

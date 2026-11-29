@@ -46,6 +46,7 @@ public:
 
     // PreviewHost::Delegate
     void OnPointerHover(bool hovered) override;
+    void OnPreviewSizeChanged() override;
 
     // FloatingToolbar::Delegate
     void OnToolbarOpenWith() override;

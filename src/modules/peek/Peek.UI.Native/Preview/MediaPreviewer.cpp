@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "MediaPreviewer.h"
 #include "MediaEngineApi.h"
+#include "PreviewHost.h"
 
 #include "Trace.h"
 
@@ -8,8 +9,6 @@
 #include <dcomp.h>
 #include <dxgi.h>
 #include <mfapi.h>
-#include <mfidl.h>
-#include <propkey.h>
 
 #include <atomic>
 
@@ -25,6 +24,24 @@ namespace
 
     constexpr SIZE kDefaultVideoSize{ 960, 540 };
     constexpr SIZE kAudioSize{ 560, 220 };
+
+    constexpr const wchar_t* kAudioExtensions[] = {
+        L".mp3", L".m4a", L".aac", L".wav", L".wma", L".flac", L".ogg", L".oga", L".opus", L".aiff", L".amr"
+    };
+
+    bool IsLikelyAudio(const std::filesystem::path& path)
+    {
+        const auto extension = path.extension().wstring();
+        for (const auto* candidate : kAudioExtensions)
+        {
+            if (_wcsicmp(extension.c_str(), candidate) == 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     std::atomic<int> g_mf_users{ 0 };
 
@@ -48,140 +65,6 @@ namespace
         {
             MFShutdown();
         }
-    }
-
-    // Reads the first frame of the video into a bitmap. The engine needs a moment before
-    // it renders, and the preview shows the picture of the video in the meantime.
-    // Reads the native frame size of the first video stream so the preview window can be sized
-    // before the engine is started.
-    HRESULT InspectVideoSize(const std::filesystem::path& path, SIZE& video_size, bool& has_video)
-    {
-        video_size = kDefaultVideoSize;
-        has_video = false;
-
-        CComPtr<IMFSourceResolver> resolver;
-        HRESULT hr = MFCreateSourceResolver(&resolver);
-        if (FAILED(hr))
-        {
-            return hr;
-        }
-
-        MF_OBJECT_TYPE object_type = MF_OBJECT_INVALID;
-        CComPtr<IUnknown> unknown;
-        hr = resolver->CreateObjectFromURL(path.c_str(), MF_RESOLUTION_MEDIASOURCE, nullptr, &object_type, &unknown);
-        if (FAILED(hr))
-        {
-            return hr;
-        }
-
-        CComQIPtr<IMFMediaSource> source(unknown);
-        if (!source)
-        {
-            return E_NOINTERFACE;
-        }
-
-        CComPtr<IMFPresentationDescriptor> descriptor;
-        if (FAILED(source->CreatePresentationDescriptor(&descriptor)))
-        {
-            return E_FAIL;
-        }
-
-        DWORD count = 0;
-        descriptor->GetStreamDescriptorCount(&count);
-        for (DWORD index = 0; index < count; ++index)
-        {
-            BOOL selected = FALSE;
-            CComPtr<IMFStreamDescriptor> stream;
-            if (FAILED(descriptor->GetStreamDescriptorByIndex(index, &selected, &stream)) || !stream)
-            {
-                continue;
-            }
-
-            CComPtr<IMFMediaTypeHandler> handler;
-            if (FAILED(stream->GetMediaTypeHandler(&handler)) || !handler)
-            {
-                continue;
-            }
-
-            GUID major{};
-            if (FAILED(handler->GetMajorType(&major)) || major != MFMediaType_Video)
-            {
-                continue;
-            }
-
-            has_video = true;
-
-            CComPtr<IMFMediaType> type;
-            if (SUCCEEDED(handler->GetCurrentMediaType(&type)) && type)
-            {
-                UINT32 width = 0;
-                UINT32 height = 0;
-                if (SUCCEEDED(MFGetAttributeSize(type, MF_MT_FRAME_SIZE, &width, &height)) &&
-                    width > 0 && height > 0)
-                {
-                    video_size.cx = static_cast<LONG>(width);
-                    video_size.cy = static_cast<LONG>(height);
-                }
-            }
-
-            break;
-        }
-
-        return S_OK;
-    }
-
-    // Reads the frame size from the Shell property store. This avoids opening the file a
-    // second time just to size the window before the media engine starts.
-    HRESULT ReadShellVideoSize(const std::filesystem::path& path, SIZE& video_size, bool& has_video)
-    {
-        video_size = kDefaultVideoSize;
-        has_video = false;
-
-        CComPtr<IPropertyStore> store;
-        HRESULT hr = SHGetPropertyStoreFromParsingName(path.c_str(), nullptr, GPS_DEFAULT,
-                                                       IID_PPV_ARGS(&store));
-        if (FAILED(hr) || !store)
-        {
-            return hr;
-        }
-
-        LONG width = 0;
-        LONG height = 0;
-        PROPVARIANT value{};
-        if (SUCCEEDED(store->GetValue(PKEY_Video_FrameWidth, &value)))
-        {
-            if (value.vt == VT_UI4 && value.uintVal > 0 && value.uintVal <= static_cast<ULONG>(LONG_MAX))
-            {
-                width = static_cast<LONG>(value.uintVal);
-            }
-            else if (value.vt == VT_I4 && value.lVal > 0)
-            {
-                width = value.lVal;
-            }
-            PropVariantClear(&value);
-        }
-
-        if (SUCCEEDED(store->GetValue(PKEY_Video_FrameHeight, &value)))
-        {
-            if (value.vt == VT_UI4 && value.uintVal > 0 && value.uintVal <= static_cast<ULONG>(LONG_MAX))
-            {
-                height = static_cast<LONG>(value.uintVal);
-            }
-            else if (value.vt == VT_I4 && value.lVal > 0)
-            {
-                height = value.lVal;
-            }
-            PropVariantClear(&value);
-        }
-
-        if (width <= 0 || height <= 0)
-        {
-            return E_FAIL;
-        }
-
-        video_size = { width, height };
-        has_video = true;
-        return S_OK;
     }
 }
 
@@ -546,7 +429,9 @@ bool MediaPreviewer::Load(const FileItem& item)
 {
     m_path = item.path;
     m_name = item.name;
-    m_audio_only = false;
+    // Audio only files can be identified from the extension. For everything else the
+    // engine reports the real size as soon as it has read the stream metadata.
+    m_audio_only = IsLikelyAudio(item.path);
     m_failed = false;
     m_first_frame = false;
     m_using_composition = false;
@@ -565,34 +450,9 @@ bool MediaPreviewer::Load(const FileItem& item)
 
     m_mf_started = true;
 
-    SIZE video_size{};
-    bool has_video = false;
-    HRESULT size_result = ReadShellVideoSize(m_path, video_size, has_video);
-    if (FAILED(size_result) || !has_video)
-    {
-        // Some containers do not expose frame dimensions to the Shell. Opening the source
-        // once here is the fallback; the common case avoids that extra open.
-        PEEK_TRACE("Load: shell size unavailable, opening media source");
-        size_result = InspectVideoSize(m_path, video_size, has_video);
-    }
-    if (FAILED(size_result))
-    {
-        PEEK_TRACE("Load: cannot inspect %ls", m_path.c_str());
-        return false;
-    }
-
-    m_audio_only = !has_video;
-    m_size = has_video ? video_size : kAudioSize;
-
-    // The icon of the file is shown until the engine has rendered its first frame,
-    // which takes a moment.
-    SHFILEINFOW info{};
-    if (SHGetFileInfoW(m_path.c_str(), FILE_ATTRIBUTE_NORMAL, &info, sizeof(info), SHGFI_ICON | SHGFI_LARGEICON))
-    {
-        m_icon = info.hIcon;
-    }
-
-    PEEK_TRACE("Load: has_video=%d size=%ldx%ld", has_video ? 1 : 0, m_size.cx, m_size.cy);
+    // The media engine streams the file. Nothing is opened here, so a large video starts
+    // playing immediately instead of waiting for a property store or a second media source.
+    m_size = m_audio_only ? kAudioSize : kDefaultVideoSize;
     return true;
 }
 
@@ -670,6 +530,11 @@ HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
         {
             m_composition.reset();
         }
+
+        // The video surface is shown immediately. The engine streams the file and paints
+        // black until its first decoded frame is ready, so there is no information page
+        // in between.
+        ::ShowWindow(m_host, SW_SHOWNA);
     }
 
     // The control bar floats above the preview surface.
@@ -742,12 +607,51 @@ bool MediaPreviewer::ApplyVideoRect(const RECT& client)
     return SUCCEEDED(hr);
 }
 
+void MediaPreviewer::UpdateVideoSizeFromEngine()
+{
+    if (m_audio_only || !m_engine)
+    {
+        return;
+    }
+
+    DWORD video_width = 0;
+    DWORD video_height = 0;
+    const HRESULT hr = m_engine->GetNativeVideoSize(&video_width, &video_height);
+    PEEK_TRACE("GetNativeVideoSize hr=0x%08X %lux%lu", static_cast<unsigned>(hr), video_width, video_height);
+    if (FAILED(hr) || video_width == 0 || video_height == 0)
+    {
+        return;
+    }
+
+    const SIZE size{ static_cast<LONG>(video_width), static_cast<LONG>(video_height) };
+    if (size.cx == m_size.cx && size.cy == m_size.cy)
+    {
+        return;
+    }
+
+    m_size = size;
+
+    // Rescale the surface with the bounds it already has; the top level window resizes
+    // itself afterwards once the content size has changed.
+    if (m_host && m_bounds.right > m_bounds.left && m_bounds.bottom > m_bounds.top)
+    {
+        ResizeHost(m_bounds);
+    }
+
+    if (m_parent)
+    {
+        ::PostMessageW(m_parent, PreviewHost::SizeChangedMessage(), 0, 0);
+    }
+}
+
 void MediaPreviewer::ResizeHost(const RECT& bounds)
 {
     if (!m_host)
     {
         return;
     }
+
+    m_bounds = bounds;
 
     const bool composition_ready = m_using_composition && m_composition && m_composition->IsValid();
     if (!m_first_frame.load(std::memory_order_relaxed) && !composition_ready)
@@ -1134,16 +1038,9 @@ bool MediaPreviewer::StartEngine(HWND video_window, IUnknown* playback_visual)
         m_playing.store(true, std::memory_order_relaxed);
     }
 
-    DWORD video_width = 0;
-    DWORD video_height = 0;
-    m_engine->GetNativeVideoSize(&video_width, &video_height);
-    PEEK_TRACE("engine has video=%d size=%lux%lu", m_engine->HasVideo() ? 1 : 0, video_width, video_height);
-    if (video_width > 0 && video_height > 0)
-    {
-        // Shell metadata can be missing or report the dimensions of a rotated frame.
-        // The engine is authoritative for the picture it renders.
-        m_size = { static_cast<LONG>(video_width), static_cast<LONG>(video_height) };
-    }
+    // The dimensions are known as soon as the engine has read the stream metadata. The
+    // window is resized when that happens instead of before playback starts.
+    UpdateVideoSizeFromEngine();
 
     return true;
 }
@@ -1197,6 +1094,12 @@ void MediaPreviewer::OnEngineEvent(DWORD event, DWORD_PTR param1)
     case MF_MEDIA_ENGINE_EVENT_ERROR:
         PEEK_TRACE("media engine error param1=0x%llX", static_cast<unsigned long long>(param1));
         m_failed = true;
+        break;
+
+    case MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA:
+    case MF_MEDIA_ENGINE_EVENT_LOADEDDATA:
+    case MF_MEDIA_ENGINE_EVENT_CANPLAY:
+        UpdateVideoSizeFromEngine();
         break;
 
     case MF_MEDIA_ENGINE_EVENT_FIRSTFRAMEREADY:

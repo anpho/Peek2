@@ -871,6 +871,23 @@ void PeekWindow::OnPointerHover(bool hovered)
     }
 }
 
+void PeekWindow::OnPreviewSizeChanged()
+{
+    if (!m_visible)
+    {
+        return;
+    }
+
+    // A video reports its dimensions only after its metadata has been read from the
+    // stream. Resize the window as soon as they are known.
+    if (!IsZoomed())
+    {
+        ResizeToPreview();
+    }
+
+    LayoutChildren();
+}
+
 void PeekWindow::OnTimer(UINT_PTR timer)
 {
     if (timer == kPointerTimerId)

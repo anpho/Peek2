@@ -84,6 +84,7 @@ private:
     void PaintAudioCard(HDC dc, const RECT& client);
     void CreateControlBar(HWND parent);
     bool ApplyVideoRect(const RECT& client);
+    void UpdateVideoSizeFromEngine();
 
     std::filesystem::path m_path;
     std::wstring m_name;
@@ -100,6 +101,9 @@ private:
     // surface leads to a crash.
     RECT m_pending_bounds{};
     bool m_has_pending_bounds = false;
+
+    // The last bounds the playback surface was asked to use.
+    RECT m_bounds{};
 
     // The icon of the file, shown while the engine starts.
     HICON m_icon = nullptr;

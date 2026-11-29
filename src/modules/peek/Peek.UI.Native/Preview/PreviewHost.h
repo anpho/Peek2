@@ -13,6 +13,10 @@ public:
         virtual ~Delegate() = default;
 
         virtual void OnPointerHover(bool hovered) = 0;
+
+        // The previewer learned the size of its content after the window was shown
+        // (for example a video whose metadata was read from the stream).
+        virtual void OnPreviewSizeChanged() = 0;
     };
 
     DECLARE_WND_CLASS_EX(L"Peek.PreviewHost", CS_HREDRAW | CS_VREDRAW, COLOR_WINDOW)
@@ -33,6 +37,9 @@ public:
     // content into the given area, so that the content fills the area completely.
     SIZE FitToArea(SIZE available) const;
 
+    // Posted by a previewer when the natural size of its content becomes known.
+    static constexpr UINT SizeChangedMessage() { return WM_APP + 0x2C; }
+
     BEGIN_MSG_MAP(PreviewHost)
         MSG_WM_CREATE(OnCreate)
         MSG_WM_DESTROY(OnDestroy)
@@ -46,6 +53,7 @@ public:
         MSG_WM_MOUSELEAVE(OnMouseLeave)
         MSG_WM_CAPTURECHANGED(OnCaptureChanged)
         MSG_WM_MOUSEWHEEL(OnMouseWheel)
+        MESSAGE_HANDLER(SizeChangedMessage(), OnSizeChanged)
     END_MSG_MAP()
 
 private:
@@ -79,6 +87,7 @@ private:
     void OnMouseLeave();
     void OnCaptureChanged(HWND);
     BOOL OnMouseWheel(UINT, short, CPoint);
+    LRESULT OnSizeChanged(UINT, WPARAM, LPARAM, BOOL&);
 
     void CreatePreviewer();
     void DestroyPreviewer();
