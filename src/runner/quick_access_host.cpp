@@ -186,7 +186,7 @@ namespace QuickAccessHost
         {
             interop_auth::CallerPolicy qa_caller_policy;
             qa_caller_policy.enabled = true;
-            qa_caller_policy.expectedDirectory = get_module_folderpath() + L"\\WinUI3Apps";
+            qa_caller_policy.expectedDirectory = get_module_folderpath() + L"\\bin";
             qa_caller_policy.allowedBasenames = { L"PowerToys.QuickAccess.exe" };
             qa_caller_policy.expectedVersion = interop_auth::GetOwnModuleVersion();
             qa_caller_policy.requireMicrosoftSignature = true;
@@ -205,7 +205,7 @@ namespace QuickAccessHost
             return;
         }
 
-        const std::wstring exe_path = get_module_folderpath() + L"\\WinUI3Apps\\PowerToys.QuickAccess.exe";
+        const std::wstring exe_path = get_module_folderpath() + L"\\bin\\PowerToys.QuickAccess.exe";
         if (GetFileAttributesW(exe_path.c_str()) == INVALID_FILE_ATTRIBUTES)
         {
             Logger::warn(L"QuickAccessHost: missing Quick Access executable at {}", exe_path);

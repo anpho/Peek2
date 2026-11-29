@@ -126,9 +126,9 @@ void DetectAiCapabilitiesAsync(bool skipSettingsCheck)
                 }
             }
 
-            // Get ImageResizer.exe path (located in WinUI3Apps folder)
+            // Get ImageResizer.exe path (located in bin folder)
             std::wstring imageResizerPath = get_module_folderpath();
-            imageResizerPath += L"\\WinUI3Apps\\PowerToys.ImageResizer.exe";
+            imageResizerPath += L"\\bin\\PowerToys.ImageResizer.exe";
 
             if (!std::filesystem::exists(imageResizerPath))
             {
@@ -303,7 +303,7 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
 
         // Peek-only build: load no other PowerToys modules.
         std::vector<std::wstring_view> knownModules = {
-            L"WinUI3Apps/PowerToys.Peek.dll",
+            L"bin/Peek2.dll",
         };
 
         for (auto moduleSubdir : knownModules)

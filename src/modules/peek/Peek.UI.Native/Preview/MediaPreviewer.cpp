@@ -697,11 +697,13 @@ void MediaPreviewer::ResizeHost(const RECT& bounds)
         return;
     }
 
-    if (!m_first_frame.load(std::memory_order_relaxed))
+    const bool composition_ready = m_using_composition && m_composition && m_composition->IsValid();
+    if (!m_first_frame.load(std::memory_order_relaxed) && !composition_ready)
     {
-        // The engine creates its surface when the render window appears. Resizing the window
-        // while that happens leads to a crash, so the new bounds are applied as soon as the
-        // first frame was rendered.
+        // The engine creates its surface when the legacy render window appears. Resizing the
+        // window while that happens leads to a crash, so the new bounds are applied as soon as
+        // the first frame was rendered. A DirectComposition visual has no such restriction and
+        // must be scaled immediately so the initial window is already correct.
         m_pending_bounds = bounds;
         m_has_pending_bounds = true;
         return;

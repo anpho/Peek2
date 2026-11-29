@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
-  <assemblyIdentity version="1.0.0.0" name="PowerToys.Peek.UI"/>
+  <assemblyIdentity version="1.0.0.0" name="Peek2.UI"/>
 
   <!-- TaskDialogIndirect (and themed controls) live in Common-Controls v6, which is only
        loaded when the process declares the side-by-side dependency. Without this the

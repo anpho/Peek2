@@ -75,7 +75,7 @@ const std::wstring text = i18n::Format(StringId::CounterFormat,
 
 ```powershell
 $env:PEEK_LANG = "zh-CN"
-x64\Debug\WinUI3Apps\PowerToys.Peek.UI.exe --settings
+x64\Debug\bin\Peek2.UI.exe --settings
 ```
 
 找不到对应语言的译文时，程序会回退到英文；再找不到就显示 `?`，

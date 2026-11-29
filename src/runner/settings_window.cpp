@@ -453,7 +453,7 @@ BOOL run_settings_non_elevated(LPCWSTR executable_path, LPWSTR executable_args, 
     // Arg 1: executable path.
     std::wstring executable_path = get_module_folderpath();
 
-    executable_path.append(L"\\WinUI3Apps\\PowerToys.Settings.exe");
+    executable_path.append(L"\\bin\\PowerToys.Settings.exe");
 
     // Args 2,3: pipe server. Generate unique names for the pipes, if getting a UUID is possible.
     std::wstring powertoys_pipe_name(L"\\\\.\\pipe\\powertoys_runner_");
@@ -605,7 +605,7 @@ BOOL run_settings_non_elevated(LPCWSTR executable_path, LPWSTR executable_args, 
         // Runner's own version is accepted (signature check is compiled out in Debug).
         interop_auth::CallerPolicy settings_caller_policy;
         settings_caller_policy.enabled = true;
-        settings_caller_policy.expectedDirectory = get_module_folderpath() + L"\\WinUI3Apps";
+        settings_caller_policy.expectedDirectory = get_module_folderpath() + L"\\bin";
         settings_caller_policy.allowedBasenames = { L"PowerToys.Settings.exe" };
         settings_caller_policy.expectedVersion = interop_auth::GetOwnModuleVersion();
         settings_caller_policy.requireMicrosoftSignature = true;
@@ -714,7 +714,7 @@ namespace
             return true;
         }
 
-        const std::wstring executable = get_module_folderpath() + L"\\WinUI3Apps\\PowerToys.Peek.UI.exe";
+        const std::wstring executable = get_module_folderpath() + L"\\bin\\Peek2.UI.exe";
 
         SHELLEXECUTEINFOW info{ sizeof(info) };
         info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;

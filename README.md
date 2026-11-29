@@ -83,7 +83,7 @@
 点击托盘图标 → `Settings`，或直接运行：
 
 ```powershell
-x64\Release\WinUI3Apps\PowerToys.Peek.UI.exe --settings
+x64\Release\bin\Peek2.UI.exe --settings
 ```
 
 | 选项 | 说明 |
@@ -170,8 +170,8 @@ CI 会从 `v*` tag 取版本号（去掉 `v`），用 `versionSetting.ps1 -DevEn
 
 ```
 x64/Release/Peek2.exe                         # 托盘图标与热键宿主
-x64/Release/WinUI3Apps/PowerToys.Peek.UI.exe  # 预览窗口（原生，无 WinAppSDK）
-x64/Release/WinUI3Apps/PowerToys.Peek.dll     # Shell 扩展（预览处理器）
+x64/Release/bin/Peek2.UI.exe  # 预览窗口（原生，无 WinAppSDK）
+x64/Release/bin/Peek2.dll     # Shell 扩展（预览处理器）
 ```
 
 > **提示**：如果 `cl.exe` 报 `MSB6001`，多半是环境里同时存在 `http_proxy` 与 `HTTP_PROXY`
@@ -239,8 +239,8 @@ Release 构建的运行时产物共 3 个二进制、约 2.1 MB：
 | 文件 | 大小 | 说明 |
 | --- | --- | --- |
 | `Peek2.exe` | 1.11 MB | 托盘图标与热键宿主 |
-| `WinUI3Apps/PowerToys.Peek.UI.exe` | 0.51 MB | 预览窗口 |
-| `WinUI3Apps/PowerToys.Peek.dll` | 0.50 MB | Shell 扩展（预览处理器） |
+| `bin/Peek2.UI.exe` | 0.51 MB | 预览窗口 |
+| `bin/Peek2.dll` | 0.50 MB | Shell 扩展（预览处理器） |
 
 去掉 .NET 与 Windows App SDK 之后，安装包比上游小了约 **99%**，并且不再需要用户机器上
 预装任何运行时。

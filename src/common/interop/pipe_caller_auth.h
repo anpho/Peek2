@@ -35,7 +35,7 @@ namespace interop_auth
         std::optional<DWORD> expectedClientPid;
 
         // Canonical directory the caller image must live under (runner-relative, e.g.
-        // <module folder>\WinUI3Apps). Derived at runtime, not hardcoded, so it adapts to Debug/Release.
+        // <module folder>\bin). Derived at runtime, not hardcoded, so it adapts to Debug/Release.
         std::wstring expectedDirectory;
 
         // Allowed image basenames, e.g. { L"PowerToys.Settings.exe" }.

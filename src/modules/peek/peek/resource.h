@@ -6,8 +6,8 @@
 // Non-localizable
 
 #define FILE_DESCRIPTION "PowerToys Peek"
-#define INTERNAL_NAME "PowerToys.Peek"
-#define ORIGINAL_FILENAME "PowerToys.Peek.dll"
+#define INTERNAL_NAME "Peek2"
+#define ORIGINAL_FILENAME "Peek2.dll"
 
 // Non-localizable
 //////////////////////////////

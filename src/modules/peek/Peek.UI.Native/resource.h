@@ -20,5 +20,5 @@
 #define IDC_PEEK_BASED_ON 1015
 
 #define FILE_DESCRIPTION "Peek2"
-#define INTERNAL_NAME "PowerToys.Peek.UI"
-#define ORIGINAL_FILENAME "PowerToys.Peek.UI.exe"
+#define INTERNAL_NAME "Peek2.UI"
+#define ORIGINAL_FILENAME "Peek2.UI.exe"

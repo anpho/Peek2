@@ -142,8 +142,8 @@
         <Directory Id="INSTALLFOLDER" Name="Peek2">
           <Directory Id="BaseApplicationsAssetsFolder" Name="Assets">
           </Directory>
-          <Directory Id="WinUI3AppsInstallFolder" Name="WinUI3Apps">
-            <Directory Id="WinUI3AppsAssetsFolder" Name="Assets">
+          <Directory Id="BinInstallFolder" Name="bin">
+            <Directory Id="BinAssetsFolder" Name="Assets">
             </Directory>
           </Directory>
           <Directory Id="ToolsFolder" Name="Tools" />

@@ -492,7 +492,7 @@ UINT __stdcall TerminateProcessesCA(MSIHANDLE hInstall)
 
     // Peek-only build: only the Peek UI and the runner can be running from this install.
     static constexpr const wchar_t* processesToTerminate[] = {
-        L"PowerToys.Peek.UI.exe",
+        L"Peek2.UI.exe",
         L"Peek2.exe",
     };
 

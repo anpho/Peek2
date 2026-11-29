@@ -169,7 +169,7 @@ if (-not $Force) {
     }
 }
 
-$cmdpalOutputPath = Join-Path $repoRoot "$Platform\$Configuration\WinUI3Apps\CmdPal"
+$cmdpalOutputPath = Join-Path $repoRoot "$Platform\$Configuration\bin\CmdPal"
 $buildOutputPath = Join-Path $repoRoot "$Platform\$Configuration"
 
 # Clean should be done first before any other steps

@@ -143,14 +143,14 @@ if ($platform -ceq "arm64") {
 Generate-FileList -fileDepsJson "" -fileListName BaseApplicationsFiles -wxsFilePath $PSScriptRoot\BaseApplications.wxs -depsPath "$PSScriptRoot\..\..\$platform\$Configuration"
 Generate-FileComponents -fileListName "BaseApplicationsFiles" -wxsFilePath $PSScriptRoot\BaseApplications.wxs
 
-# WinUI3Apps output: the native Peek module (PowerToys.Peek.dll) and Peek UI executable
-# (PowerToys.Peek.UI.exe). The runner loads the module from WinUI3Apps/PowerToys.Peek.dll and the
-# module launches WinUI3Apps/PowerToys.Peek.UI.exe, so both stay in that folder.
-Generate-FileList -fileDepsJson "" -fileListName PeekFiles -wxsFilePath $PSScriptRoot\Peek.wxs -depsPath "$PSScriptRoot\..\..\$platform\$Configuration\WinUI3Apps" -includeList @("*.dll", "*.exe")
+# bin output: the native Peek module (Peek2.dll) and Peek UI executable
+# (Peek2.UI.exe). The runner loads the module from bin/Peek2.dll and the
+# module launches bin/Peek2.UI.exe, so both stay in that folder.
+Generate-FileList -fileDepsJson "" -fileListName PeekFiles -wxsFilePath $PSScriptRoot\Peek.wxs -depsPath "$PSScriptRoot\..\..\$platform\$Configuration\bin" -includeList @("*.dll", "*.exe")
 Generate-FileComponents -fileListName "PeekFiles" -wxsFilePath $PSScriptRoot\Peek.wxs
 
-# Peek assets (WinUI3Apps\Assets\Peek\Icon.ico).
-Generate-FileList -fileDepsJson "" -fileListName PeekAssetsFiles -wxsFilePath $PSScriptRoot\Peek.wxs -depsPath "$PSScriptRoot\..\..\$platform\$Configuration\WinUI3Apps\Assets\Peek\"
+# Peek assets (bin\Assets\Peek\Icon.ico).
+Generate-FileList -fileDepsJson "" -fileListName PeekAssetsFiles -wxsFilePath $PSScriptRoot\Peek.wxs -depsPath "$PSScriptRoot\..\..\$platform\$Configuration\bin\Assets\Peek\"
 Generate-FileComponents -fileListName "PeekAssetsFiles" -wxsFilePath $PSScriptRoot\Peek.wxs
 
 Set-InstallerMedia -Files $installerFiles.ToArray() -ProductWxsPath "$PSScriptRoot\Product.wxs" -ManifestPath "$PSScriptRoot\obj\InstallerMedia.json"

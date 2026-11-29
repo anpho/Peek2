@@ -23,8 +23,8 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup>
-    <OutDir>$(RepoRoot)$(Platform)\$(Configuration)\WinUI3Apps\</OutDir>
-    <TargetName>PowerToys.Peek</TargetName>
+    <OutDir>$(RepoRoot)$(Platform)\$(Configuration)\bin\</OutDir>
+    <TargetName>Peek2</TargetName>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>

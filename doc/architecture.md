@@ -4,7 +4,7 @@
 
 ```
                  ┌────────────────────────┐
-   资源管理器    │  PowerToys.Peek.dll    │  Shell 扩展：注册预览处理器与缩略图
+   资源管理器    │  Peek2.dll    │  Shell 扩展：注册预览处理器与缩略图
    ───────────► │  (src/modules/peek)    │
                  └────────────────────────┘
 
@@ -15,7 +15,7 @@
                              │ 命名事件 / 命令行
                              ▼
                  ┌────────────────────────┐
-                 │  PowerToys.Peek.UI.exe │  预览窗口：原生 C++20 + WTL
+                 │  Peek2.UI.exe │  预览窗口：原生 C++20 + WTL
                  │  (Peek.UI.Native)      │
                  └────────────────────────┘
 ```
@@ -101,8 +101,8 @@ struct IPreviewer
 沿用上游 PowerToys 的 C++ 程序，负责：
 
 - 托盘图标与右键菜单（设置、**项目主页**、关闭）；
-- 加载 `PowerToys.Peek.dll` 模块并注册热键；
-- 收到热键后启动 `PowerToys.Peek.UI.exe`，两者通过命名事件通信；
+- 加载 `Peek2.dll` 模块并注册热键；
+- 收到热键后启动 `Peek2.UI.exe`，两者通过命名事件通信；
 - 托盘菜单中的“项目主页”会打开 <https://github.com/anpho/Peek2>。
 
 ## Shell 扩展（peek）

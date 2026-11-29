@@ -206,7 +206,7 @@
 | 对象 | 改前 | 改后 |
 | --- | --- | --- |
 | 托盘程序 | `PowerToys.exe` | **`Peek2.exe`** |
-| 预览窗口 | `PowerToys.Peek.UI.exe` | 保持（Shell 扩展需重新注册） |
+| 预览窗口 | `Peek2.UI.exe` | 从 `PowerToys.Peek.UI.exe` 改名 |
 | 安装器工程 | `PowerToysSetupVNext/` 等 | `Peek2SetupVNext/`、`Peek2SetupCustomActionsVNext/` |
 | 安装包 | `PowerToysUserSetup-…` | `Peek2UserSetup-…` |
 | 版本资源 | ProductName=PowerToys | ProductName=**Peek2** |
@@ -407,7 +407,7 @@ git diff FETCH_HEAD 11916bd -- src/modules/peek/Peek.UI.Native/Preview/IPreviewe
 1. **PDF 页面尺寸的单位**：`Windows.Data.Pdf` 的 `PdfPage.Size` 是 **DIP（1/96 英寸）**，
    不是点。早期按点换算会让页面被放大 4/3、比屏幕还高。本项目按 DIP 换算，
    PDF 在屏幕上保持真实物理尺寸。
-2. **Shell 扩展仍叫 `PowerToys.Peek.dll`**：改了会影响扩展注册与升级路径，保持原样。
+2. **Shell 扩展改名为 `Peek2.dll`**：不再沿用上游的 `PowerToys.Peek.dll` 名称，相关加载与安装路径已同步更新。
 3. **安装目录已改为 `Peek2`**：安装器使用全新 UpgradeCode，厂商改为 `anpho`，
    产品名为 `Peek2`，与上游的升级路径彻底分离，不再为兼容旧升级路径保留 `PowerToys` 目录名。
 4. **ETW 提供程序换了 GUID**：见 2.2，否则会覆盖上游在 `WINEVT\Publishers` 下的注册。

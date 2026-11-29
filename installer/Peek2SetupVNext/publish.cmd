@@ -9,5 +9,5 @@ IF /I "%PlatformArg%"=="x64" SET PlatformArg=x64
 SET VCToolsVersion=!VCToolsVersion!
 SET ClearDevCommandPromptEnvVars=false
 
-rem Peek-only build: Peek.UI is built into the WinUI3Apps output by the normal solution
+rem Peek-only build: Peek.UI is built into the bin output by the normal solution
 rem build, so no extra per-module Publish step is needed here.

@@ -59,7 +59,7 @@ New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $portable = @{
     'Peek2.exe'  = 'Peek2.exe'
     'svgs'       = 'svgs'
-    'WinUI3Apps' = 'WinUI3Apps'
+    'bin'        = 'bin'
 }
 
 $stagingDirectory = Join-Path $env:TEMP ("peek2-package-" + [System.Guid]::NewGuid().ToString('N'))
