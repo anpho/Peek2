@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        configuration: [Debug, Release]
+        configuration: [Release]
 
     steps:
       - name: Checkout
@@ -40,6 +40,6 @@ jobs:
           path: |
             x64/${{ matrix.configuration }}/Peek2.exe
             x64/${{ matrix.configuration }}/svgs/**
-            x64/${{ matrix.configuration }}/WinUI3Apps/**
+            x64/${{ matrix.configuration }}/bin/**
           if-no-files-found: error
           retention-days: 7
