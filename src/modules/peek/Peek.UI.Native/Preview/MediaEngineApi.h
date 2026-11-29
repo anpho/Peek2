@@ -88,6 +88,11 @@ struct __declspec(uuid("98a1b0bb-03eb-4935-ae7c-93c1fa0e1c93")) IMFMediaEngine :
     virtual HRESULT STDMETHODCALLTYPE GetNativeVideoSize(DWORD* cx, DWORD* cy) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetVideoAspectRatio(DWORD* cx, DWORD* cy) = 0;
     virtual HRESULT STDMETHODCALLTYPE Shutdown() = 0;
+    virtual HRESULT STDMETHODCALLTYPE TransferVideoFrame(IUnknown* destination_surface,
+                                                         const MFVideoNormalizedRect* source,
+                                                         const RECT* destination,
+                                                         const MFARGB* border_color) = 0;
+    virtual HRESULT STDMETHODCALLTYPE OnVideoStreamTick(LONGLONG* pts) = 0;
 };
 
 // The extended interface is used to scale the playback region without resizing the
@@ -116,3 +121,4 @@ constexpr GUID MF_MEDIA_ENGINE_CALLBACK = { 0xc60381b8, 0x83a4, 0x41f8, { 0xa3, 
 constexpr GUID MF_MEDIA_ENGINE_PLAYBACK_HWND = { 0xd988879b, 0x67c9, 0x4d92, { 0xba, 0xa7, 0x6e, 0xad, 0xd4, 0x46, 0x03, 0x9d } };
 constexpr GUID MF_MEDIA_ENGINE_PLAYBACK_VISUAL = { 0x6debd26f, 0x6ab9, 0x4d7e, { 0xb0, 0xee, 0xc6, 0x1a, 0x73, 0xff, 0xad, 0x15 } };
 constexpr GUID MF_MEDIA_ENGINE_DXGI_MANAGER = { 0x065702da, 0x1094, 0x486d, { 0x86, 0x17, 0xee, 0x7c, 0xc4, 0xee, 0x46, 0x48 } };
+constexpr GUID MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT = { 0x5066893c, 0x8cf9, 0x42bc, { 0x8b, 0x8a, 0x47, 0x22, 0x12, 0xe5, 0x27, 0x26 } };

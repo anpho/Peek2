@@ -5,12 +5,7 @@
 
 #include "Trace.h"
 
-#include <d3d11.h>
-#include <dcomp.h>
-#include <dxgi.h>
 #include <mfapi.h>
-
-#include <atomic>
 
 namespace
 {
@@ -66,16 +61,39 @@ namespace
             MFShutdown();
         }
     }
+
+    // DXGI_FORMAT_B8G8R8A8_UNORM – the pixel format TransferVideoFrame produces.
+    constexpr UINT32 kTransferPixelFormat = 87;
+
+    // Computes the letterboxed destination rectangle inside the surface.
+    RECT ComputeDestRect(const SIZE& video, int surface_w, int surface_h)
+    {
+        if (video.cx <= 0 || video.cy <= 0 || surface_w <= 0 || surface_h <= 0)
+        {
+            return { 0, 0, surface_w, surface_h };
+        }
+
+        const double scale = std::min(static_cast<double>(surface_w) / video.cx,
+                                      static_cast<double>(surface_h) / video.cy);
+        const int w = std::max(1, static_cast<int>(std::lround(video.cx * scale)));
+        const int h = std::max(1, static_cast<int>(std::lround(video.cy * scale)));
+
+        return {
+            (surface_w - w) / 2,
+            (surface_h - h) / 2,
+            (surface_w - w) / 2 + w,
+            (surface_h - h) / 2 + h,
+        };
+    }
 }
 
-// Direct composition layer that lets the media engine render into a visual instead of a
-// fixed-size legacy video window. The visual can be scaled uniformly to any client area,
-// which is what makes resizing and maximizing keep the picture's proportions.
-class VideoComposition
+// Frame-server video surface. The media engine writes each frame into a WIC bitmap
+// via TransferVideoFrame; the bitmap is then blitted to the host window with GDI.
+// This gives us full control over scaling: the engine letterboxes the video into
+// whatever destination rectangle we hand it, and the window can be resized freely.
+class VideoFrameSurface
 {
 public:
-    bool IsValid() const { return m_video != nullptr; }
-
     bool Initialize(HWND host)
     {
         if (!host)
@@ -83,140 +101,151 @@ public:
             return false;
         }
 
-        constexpr D3D_FEATURE_LEVEL levels[] = {
-            D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1,
-            D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_9_3,  D3D_FEATURE_LEVEL_9_1,
-        };
+        m_host = host;
 
-        CComPtr<ID3D11Device> device;
-        HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
-                                       D3D11_CREATE_DEVICE_BGRA_SUPPORT |
-                                       D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS,
-                                       levels, ARRAYSIZE(levels), D3D11_SDK_VERSION,
-                                       &device, nullptr, nullptr);
-        if (FAILED(hr) || !device)
+        HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr,
+                                      CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&m_wic));
+        if (FAILED(hr) || !m_wic)
         {
-            PEEK_TRACE("DComp: D3D11CreateDevice failed hr=0x%08X", static_cast<unsigned>(hr));
+            PEEK_TRACE("WIC: CoCreateInstance failed hr=0x%08X", static_cast<unsigned>(hr));
             return false;
         }
 
-        CComPtr<IDXGIDevice> dxgi_device;
-        if (FAILED(device->QueryInterface(IID_PPV_ARGS(&dxgi_device))))
-        {
-            return false;
-        }
+        RECT client{};
+        GetClientRect(host, &client);
+        const int w = client.right - client.left;
+        const int h = client.bottom - client.top;
+        return Resize(w > 0 ? w : 1, h > 0 ? h : 1);
+    }
 
-        CComPtr<IDCompositionDevice2> device2;
-        hr = DCompositionCreateDevice2(dxgi_device.p, IID_PPV_ARGS(&device2));
-        if (FAILED(hr) || !device2)
-        {
-            PEEK_TRACE("DComp: DCompositionCreateDevice2 failed hr=0x%08X", static_cast<unsigned>(hr));
-            return false;
-        }
-
-        CComPtr<IDCompositionDesktopDevice> desktop;
-        if (FAILED(device2->QueryInterface(IID_PPV_ARGS(&desktop))))
+    bool Resize(int width, int height)
+    {
+        if (!m_wic || width <= 0 || height <= 0)
         {
             return false;
         }
 
-        CComPtr<IDCompositionTarget> target;
-        if (FAILED(desktop->CreateTargetForHwnd(host, TRUE, &target)))
+        if (m_bitmap && m_width == width && m_height == height)
         {
+            return true;
+        }
+
+        m_bitmap.Release();
+        const HRESULT hr = m_wic->CreateBitmap(width, height, GUID_WICPixelFormat32bppBGRA,
+                                               WICBitmapCacheOnLoad, &m_bitmap);
+        if (FAILED(hr) || !m_bitmap)
+        {
+            PEEK_TRACE("WIC: CreateBitmap(%d,%d) hr=0x%08X", width, height, static_cast<unsigned>(hr));
+            m_width = 0;
+            m_height = 0;
             return false;
         }
 
-        CComPtr<IDCompositionDevice> composition;
-        if (FAILED(device2->QueryInterface(IID_PPV_ARGS(&composition))))
-        {
-            return false;
-        }
-
-        CComPtr<IDCompositionVisual> root;
-        CComPtr<IDCompositionVisual> scale;
-        CComPtr<IDCompositionVisual> video;
-        CComPtr<IDCompositionScaleTransform> transform;
-        if (FAILED(composition->CreateVisual(&root)) ||
-            FAILED(composition->CreateVisual(&scale)) ||
-            FAILED(composition->CreateVisual(&video)) ||
-            FAILED(composition->CreateScaleTransform(&transform)) ||
-            FAILED(target->SetRoot(root)) ||
-            FAILED(root->AddVisual(scale, TRUE, nullptr)) ||
-            FAILED(scale->AddVisual(video, TRUE, nullptr)) ||
-            FAILED(scale->SetTransform(transform)) ||
-            FAILED(composition->Commit()))
-        {
-            return false;
-        }
-
-        m_device.Attach(device.Detach());
-        m_device2.Attach(device2.Detach());
-        m_composition.Attach(composition.Detach());
-        m_target.Attach(target.Detach());
-        m_root.Attach(root.Detach());
-        m_scale.Attach(scale.Detach());
-        m_video.Attach(video.Detach());
-        m_transform.Attach(transform.Detach());
-        PEEK_TRACE("DComp: visual ready");
+        m_width = width;
+        m_height = height;
+        PEEK_TRACE("Surface: bitmap %dx%d", width, height);
         return true;
     }
 
-    IUnknown* Visual() const { return m_video.p; }
-
-    // The media engine owns the video visual and may reset its properties on every
-    // frame. Scaling its parent visual instead survives those updates.
-    void SetRect(const SIZE& video, const RECT& bounds)
+    // Pulls the current frame from the engine and draws it on the host window.
+    void Render(IMFMediaEngine* engine, const SIZE& video)
     {
-        if (!IsValid() || !m_transform)
+        if (!engine || !m_bitmap || m_width <= 0 || m_height <= 0)
         {
             return;
         }
 
-        const int width = bounds.right - bounds.left;
-        const int height = bounds.bottom - bounds.top;
-        if (video.cx <= 0 || video.cy <= 0 || width <= 0 || height <= 0)
+        // Drive the engine's frame delivery. Must be called periodically.
+        LONGLONG pts = 0;
+        engine->OnVideoStreamTick(&pts);
+
+        // TransferVideoFrame scales and letterboxes the video into the destination rect
+        // and fills the remaining area with the border colour.
+        const RECT dest = ComputeDestRect(video, m_width, m_height);
+        const MFARGB black{ 0, 0, 0, 255 };
+
+        const HRESULT hr = engine->TransferVideoFrame(m_bitmap, nullptr, &dest, &black);
+        if (SUCCEEDED(hr))
         {
-            return;
+            m_has_frame = true;
+            BlitToWindow();
         }
-
-        const double scale = std::min(static_cast<double>(width) / video.cx,
-                                      static_cast<double>(height) / video.cy);
-        const float uniform = static_cast<float>(scale);
-        const float offset_x = static_cast<float>((width - static_cast<int>(std::lround(video.cx * scale))) / 2);
-        const float offset_y = static_cast<float>((height - static_cast<int>(std::lround(video.cy * scale))) / 2);
-
-        m_transform->SetScaleX(uniform);
-        m_transform->SetScaleY(uniform);
-        m_scale->SetOffsetX(offset_x);
-        m_scale->SetOffsetY(offset_y);
-        m_composition->Commit();
-        PEEK_TRACE("DComp: scale %.4f offset %.1f,%.1f", uniform, offset_x, offset_y);
     }
+
+    // Blits the current bitmap contents to the host window (called from WM_PAINT too).
+    void PaintToDC(HDC dc)
+    {
+        if (!dc || !m_bitmap || m_width <= 0 || m_height <= 0)
+        {
+            return;
+        }
+
+        WICRect rect{ 0, 0, m_width, m_height };
+        CComPtr<IWICBitmapLock> lock;
+        if (FAILED(m_bitmap->Lock(&rect, WICBitmapLockRead, &lock)) || !lock)
+        {
+            return;
+        }
+
+        UINT data_size = 0;
+        BYTE* data = nullptr;
+        if (FAILED(lock->GetDataPointer(&data_size, &data)) || !data)
+        {
+            return;
+        }
+
+        BITMAPINFO bmi{};
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = m_width;
+        bmi.bmiHeader.biHeight = -m_height; // top-down
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+
+        SetDIBitsToDevice(dc, 0, 0, m_width, m_height,
+                          0, 0, 0, m_height,
+                          data, &bmi, DIB_RGB_COLORS);
+    }
+
+    bool HasFrame() const { return m_has_frame; }
+    bool IsValid() const { return m_bitmap != nullptr; }
 
     void Shutdown()
     {
-        m_transform.Release();
-        m_video.Release();
-        m_scale.Release();
-        m_root.Release();
-        m_target.Release();
-        m_composition.Release();
-        m_device2.Release();
-        m_device.Release();
+        m_bitmap.Release();
+        m_wic.Release();
+        m_width = 0;
+        m_height = 0;
+        m_has_frame = false;
+        m_host = nullptr;
     }
 
 private:
-    CComPtr<ID3D11Device> m_device;
-    CComPtr<IDCompositionDevice2> m_device2;
-    CComPtr<IDCompositionDevice> m_composition;
-    CComPtr<IDCompositionTarget> m_target;
-    CComPtr<IDCompositionVisual> m_root;
-    CComPtr<IDCompositionVisual> m_scale;
-    CComPtr<IDCompositionVisual> m_video;
-    CComPtr<IDCompositionScaleTransform> m_transform;
+    void BlitToWindow()
+    {
+        if (!m_host)
+        {
+            return;
+        }
+
+        HDC dc = GetDC(m_host);
+        if (dc)
+        {
+            PaintToDC(dc);
+            ReleaseDC(m_host, dc);
+        }
+    }
+
+    HWND m_host = nullptr;
+    CComPtr<IWICImagingFactory> m_wic;
+    CComPtr<IWICBitmap> m_bitmap;
+    int m_width = 0;
+    int m_height = 0;
+    bool m_has_frame = false;
 };
 
-// Child window the media engine renders the video into.
+// Child window the media engine renders the video into. A periodic timer pulls
+// frames from the engine in frame-server mode.
 class MediaHostWindow : public CWindowImpl<MediaHostWindow>
 {
 public:
@@ -225,23 +254,56 @@ public:
     void SetOwner(MediaPreviewer* owner) { m_owner = owner; }
 
     BEGIN_MSG_MAP(MediaHostWindow)
+        MSG_WM_CREATE(OnCreate)
+        MSG_WM_DESTROY(OnDestroy)
+        MSG_WM_TIMER(OnTimer)
         MSG_WM_ERASEBKGND(OnEraseBackground)
+        MSG_WM_PAINT(OnPaint)
         MSG_WM_LBUTTONDOWN(OnLButtonDown)
         MSG_WM_MOUSEMOVE(OnMouseMove)
         MSG_WM_MOUSELEAVE(OnMouseLeave)
-        MESSAGE_HANDLER(MediaPreviewer::FirstFrameMessage(), OnFirstFrame)
     END_MSG_MAP()
 
 private:
-    BOOL OnEraseBackground(HDC dc)
+    static constexpr UINT_PTR kRenderTimerId = 1;
+    static constexpr UINT kRenderIntervalMs = 16; // ~60 fps
+
+    int OnCreate(LPCREATESTRUCT)
     {
-        RECT client{};
-        GetClientRect(&client);
-        FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        SetTimer(kRenderTimerId, kRenderIntervalMs);
+        return 0;
+    }
+
+    void OnDestroy()
+    {
+        KillTimer(kRenderTimerId);
+    }
+
+    void OnTimer(UINT_PTR id)
+    {
+        if (id == kRenderTimerId && m_owner)
+        {
+            m_owner->OnRenderTimer();
+        }
+    }
+
+    BOOL OnEraseBackground(HDC)
+    {
+        // Prevent flickering: the render timer / WM_PAINT paints every pixel.
         return TRUE;
     }
 
-    // Clicking the picture toggles the playback.
+    void OnPaint(HDC)
+    {
+        PAINTSTRUCT ps{};
+        HDC dc = BeginPaint(&ps);
+        if (m_owner)
+        {
+            m_owner->PaintSurfaceToDC(dc);
+        }
+        EndPaint(&ps);
+    }
+
     void OnLButtonDown(UINT, CPoint)
     {
         if (m_owner)
@@ -273,17 +335,6 @@ private:
         {
             m_owner->OnPointerHover(false);
         }
-    }
-
-    // The engine rendered its first frame, so the window can be resized now.
-    LRESULT OnFirstFrame(UINT, WPARAM, LPARAM, BOOL&)
-    {
-        if (m_owner)
-        {
-            m_owner->OnFirstFrameReady();
-        }
-
-        return 0;
     }
 
     MediaPreviewer* m_owner = nullptr;
@@ -434,7 +485,6 @@ bool MediaPreviewer::Load(const FileItem& item)
     m_audio_only = IsLikelyAudio(item.path);
     m_failed = false;
     m_first_frame = false;
-    m_using_composition = false;
     if (m_icon)
     {
         DestroyIcon(m_icon);
@@ -473,15 +523,10 @@ HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
     if (m_audio_only)
     {
         // Audio only files are shown as a card; the engine just renders the sound.
-        StartEngine(nullptr, nullptr);
+        StartEngine();
     }
     else
     {
-        // The media engine renders the video into this child window. The window object has to stay
-        // alive as long as the window exists, otherwise the ATL window wrapper destroys it.
-        m_host_window = std::make_unique<MediaHostWindow>();
-        m_host_window->SetOwner(this);
-
         // The render window is created with the size of the video, so that it usually does
         // not have to be resized at all.
         RECT host_rect{ 0, 0, m_size.cx, m_size.cy };
@@ -490,8 +535,9 @@ HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
             host_rect = bounds;
         }
 
-        // The window stays hidden until the engine has rendered, so that the picture
-        // of the video is shown in the meantime.
+        m_host_window = std::make_unique<MediaHostWindow>();
+        m_host_window->SetOwner(this);
+
         if (!m_host_window->Create(parent, host_rect, nullptr, WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS))
         {
             m_host_window.reset();
@@ -500,20 +546,18 @@ HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
 
         m_host = m_host_window->m_hWnd;
 
-        // Render through a DirectComposition visual when possible. The legacy playback
-        // window keeps the video at its native size and ignores later resizes.
-        m_composition = std::make_unique<VideoComposition>();
-        IUnknown* playback_visual = nullptr;
-        if (m_composition->Initialize(m_host))
+        // Create the WIC bitmap surface that TransferVideoFrame writes to.
+        m_surface = std::make_unique<VideoFrameSurface>();
+        const int w = host_rect.right - host_rect.left;
+        const int h = host_rect.bottom - host_rect.top;
+        if (!m_surface->Initialize(m_host) || !m_surface->Resize(w > 0 ? w : 1, h > 0 ? h : 1))
         {
-            playback_visual = m_composition->Visual();
-        }
-        else
-        {
-            m_composition.reset();
+            m_surface.reset();
         }
 
-        if (!StartEngine(m_host, playback_visual))
+        // Frame-server mode: no playback HWND / visual. The engine writes frames to
+        // the WIC bitmap through TransferVideoFrame, called by the render timer.
+        if (!StartEngine())
         {
             if (m_host_window->IsWindow())
             {
@@ -521,14 +565,9 @@ HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
             }
 
             m_host_window.reset();
-            m_composition.reset();
+            m_surface.reset();
             m_host = nullptr;
             return nullptr;
-        }
-
-        if (!m_using_composition)
-        {
-            m_composition.reset();
         }
 
         // The video surface is shown immediately. The engine streams the file and paints
@@ -540,8 +579,7 @@ HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
     // The control bar floats above the preview surface.
     CreateControlBar(parent);
 
-    // Apply the size that is known now. DirectComposition can scale the video before the
-    // first frame arrives, so the floating controls are centered from the start.
+    // Apply the size that is known now so the floating controls are centred from the start.
     ResizeHost(bounds);
 
     return m_host;
@@ -549,8 +587,6 @@ HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
 
 void MediaPreviewer::CreateControlBar(HWND parent)
 {
-    // The controls float above the picture. The media engine renders the video through
-    // DirectComposition, so they cannot live inside the preview window.
     const HWND owner = GetAncestor(parent, GA_ROOT);
 
     m_control_bar = std::make_unique<MediaControlBar>();
@@ -564,47 +600,6 @@ void MediaPreviewer::CreateControlBar(HWND parent)
 
     m_control_bar->Layout();
     m_control_bar->Hide();
-}
-
-bool MediaPreviewer::ApplyVideoRect(const RECT& client)
-{
-    if (m_audio_only || !m_engine || m_size.cx <= 0 || m_size.cy <= 0)
-    {
-        return false;
-    }
-
-    const int width = client.right - client.left;
-    const int height = client.bottom - client.top;
-    if (width <= 0 || height <= 0)
-    {
-        return false;
-    }
-
-    CComQIPtr<IMFMediaEngineEx> engine_ex(m_engine.p);
-    if (!engine_ex)
-    {
-        PEEK_TRACE("MediaEngineEx unavailable; using the window fallback");
-        return false;
-    }
-
-    const double scale = std::min(static_cast<double>(width) / m_size.cx,
-                                  static_cast<double>(height) / m_size.cy);
-    const int video_width = std::max(1, static_cast<int>(std::lround(m_size.cx * scale)));
-    const int video_height = std::max(1, static_cast<int>(std::lround(m_size.cy * scale)));
-
-    RECT destination{
-        (width - video_width) / 2,
-        (height - video_height) / 2,
-        (width - video_width) / 2 + video_width,
-        (height - video_height) / 2 + video_height,
-    };
-    const MFARGB black{ 0, 0, 0, 255 };
-
-    const HRESULT hr = engine_ex->UpdateVideoStream(nullptr, &destination, &black);
-    PEEK_TRACE("UpdateVideoStream(%ldx%ld in %ldx%ld) hr=0x%08X",
-               static_cast<long>(video_width), static_cast<long>(video_height),
-               static_cast<long>(width), static_cast<long>(height), static_cast<unsigned>(hr));
-    return SUCCEEDED(hr);
 }
 
 void MediaPreviewer::UpdateVideoSizeFromEngine()
@@ -653,41 +648,16 @@ void MediaPreviewer::ResizeHost(const RECT& bounds)
 
     m_bounds = bounds;
 
-    const bool composition_ready = m_using_composition && m_composition && m_composition->IsValid();
-    if (!m_first_frame.load(std::memory_order_relaxed) && !composition_ready)
-    {
-        // The engine creates its surface when the legacy playback window appears. Resizing
-        // that window while the surface is created can crash, so the bounds are applied as
-        // soon as the first frame is rendered. The visual mode has no such restriction.
-        m_pending_bounds = bounds;
-        m_has_pending_bounds = true;
-        return;
-    }
-
     const int width = bounds.right - bounds.left;
     const int height = bounds.bottom - bounds.top;
 
     SetWindowPos(m_host, nullptr, bounds.left, bounds.top, width, height,
                  SWP_NOZORDER | SWP_NOACTIVATE);
 
-    if (composition_ready)
+    // Resize the WIC bitmap so TransferVideoFrame writes at the new resolution.
+    if (m_surface && width > 0 && height > 0)
     {
-        // Scale the parent visual. The engine owns the child visual and can overwrite its
-        // transform, but it never touches the parent we put between it and the root.
-        m_composition->SetRect(m_size, { 0, 0, width, height });
-    }
-    else if (!ApplyVideoRect({ 0, 0, width, height }) && m_size.cx > 0 && m_size.cy > 0)
-    {
-        // Last resort for the legacy window: letterbox the window itself.
-        const double scale = std::min(static_cast<double>(width) / m_size.cx,
-                                      static_cast<double>(height) / m_size.cy);
-        const int video_width = std::max(1, static_cast<int>(std::lround(m_size.cx * scale)));
-        const int video_height = std::max(1, static_cast<int>(std::lround(m_size.cy * scale)));
-        SetWindowPos(m_host, nullptr,
-                     bounds.left + (width - video_width) / 2,
-                     bounds.top + (height - video_height) / 2,
-                     video_width, video_height,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
+        m_surface->Resize(width, height);
     }
 
     if (m_control_bar)
@@ -696,7 +666,6 @@ void MediaPreviewer::ResizeHost(const RECT& bounds)
         m_control_bar->Layout();
     }
 }
-
 
 void MediaPreviewer::PaintPlaceholder(HDC dc, const RECT& client)
 {
@@ -745,31 +714,26 @@ void MediaPreviewer::PaintPlaceholder(HDC dc, const RECT& client)
     DeleteObject(font);
 }
 
-void MediaPreviewer::OnFirstFrameReady()
-{
-    if (m_host)
-    {
-        ::ShowWindow(m_host, SW_SHOWNA);
-    }
-
-    if (!m_has_pending_bounds)
-    {
-        return;
-    }
-
-    m_has_pending_bounds = false;
-    const RECT bounds = m_pending_bounds;
-    ResizeHost(bounds);
-}
-
 void MediaPreviewer::DestroyHost()
 {
+    // Destroy the host window first so the render timer stops before the engine goes away.
+    if (m_host_window)
+    {
+        if (m_host_window->IsWindow())
+        {
+            m_host_window->DestroyWindow();
+        }
+
+        m_host_window.reset();
+    }
+    m_host = nullptr;
+
     StopEngine();
 
-    if (m_composition)
+    if (m_surface)
     {
-        m_composition->Shutdown();
-        m_composition.reset();
+        m_surface->Shutdown();
+        m_surface.reset();
     }
 
     if (m_control_bar)
@@ -782,17 +746,6 @@ void MediaPreviewer::DestroyHost()
         m_control_bar.reset();
     }
 
-    if (m_host_window)
-    {
-        if (m_host_window->IsWindow())
-        {
-            m_host_window->DestroyWindow();
-        }
-
-        m_host_window.reset();
-    }
-
-    m_host = nullptr;
     m_parent = nullptr;
 }
 
@@ -911,7 +864,7 @@ double MediaPreviewer::PlaybackRate() const
     return m_rate;
 }
 
-bool MediaPreviewer::StartEngine(HWND video_window, IUnknown* playback_visual)
+bool MediaPreviewer::StartEngine()
 {
     StopEngine();
 
@@ -924,8 +877,6 @@ bool MediaPreviewer::StartEngine(HWND video_window, IUnknown* playback_visual)
 
     if (!m_notify)
     {
-        // Keep ownership in a unique_ptr until the window is known to be alive; the
-        // COM reference is only handed to CComPtr once construction has succeeded.
         auto notify = std::make_unique<EngineNotify>(this);
         if (!notify->IsWindow())
         {
@@ -934,69 +885,27 @@ bool MediaPreviewer::StartEngine(HWND video_window, IUnknown* playback_visual)
         m_notify.Attach(notify.release());
     }
 
-    m_using_composition = false;
-
-    // The media engine creates its own Direct3D device. Handing it a device of our own makes
-    // the hardware decoders for HEVC and AV1 crash while they render the first frame, so the
-    // engine gets to manage the device on its own.
-    auto build_attributes = [&](IUnknown* visual) -> CComPtr<IMFAttributes> {
-        CComPtr<IMFAttributes> result;
-        if (FAILED(MFCreateAttributes(&result, 2)) || !result)
-        {
-            return nullptr;
-        }
-
-        HRESULT attribute_result = result->SetUnknown(MF_MEDIA_ENGINE_CALLBACK, m_notify.p);
-        PEEK_TRACE("SetUnknown(callback) hr=0x%08X", static_cast<unsigned>(attribute_result));
-
-        if (visual)
-        {
-            attribute_result = result->SetUnknown(MF_MEDIA_ENGINE_PLAYBACK_VISUAL, visual);
-            PEEK_TRACE("SetUnknown(playback visual) hr=0x%08X", static_cast<unsigned>(attribute_result));
-        }
-        else if (video_window)
-        {
-            attribute_result = result->SetUINT64(MF_MEDIA_ENGINE_PLAYBACK_HWND, reinterpret_cast<UINT64>(video_window));
-            PEEK_TRACE("SetUINT64(playback hwnd) hr=0x%08X", static_cast<unsigned>(attribute_result));
-        }
-
-        return result;
-    };
-
-    CComPtr<IMFAttributes> attributes = build_attributes(playback_visual);
-    if (!attributes)
+    // Frame-server mode: no MF_MEDIA_ENGINE_PLAYBACK_HWND and no MF_MEDIA_ENGINE_PLAYBACK_VISUAL.
+    // The application pulls frames with OnVideoStreamTick + TransferVideoFrame.
+    CComPtr<IMFAttributes> attributes;
+    if (FAILED(MFCreateAttributes(&attributes, 3)) || !attributes)
     {
         return false;
     }
 
-    bool visual_mode = false;
+    HRESULT attribute_result = attributes->SetUnknown(MF_MEDIA_ENGINE_CALLBACK, m_notify.p);
+    PEEK_TRACE("SetUnknown(callback) hr=0x%08X", static_cast<unsigned>(attribute_result));
+
+    attribute_result = attributes->SetUINT32(MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, kTransferPixelFormat);
+    PEEK_TRACE("SetUINT32(video output format) hr=0x%08X", static_cast<unsigned>(attribute_result));
+
     hr = m_factory->CreateInstance(0, attributes.p, &m_engine);
-    PEEK_TRACE("MediaEngine CreateInstance(visual=%d) hr=0x%08X engine=%p",
-               playback_visual ? 1 : 0, static_cast<unsigned>(hr), static_cast<void*>(m_engine.p));
-    if (SUCCEEDED(hr) && m_engine)
-    {
-        visual_mode = playback_visual != nullptr;
-    }
-    else if (playback_visual)
-    {
-        // Fall back to the legacy playback window on systems that reject the visual mode.
-        m_engine.Release();
-        attributes = build_attributes(nullptr);
-        if (!attributes)
-        {
-            return false;
-        }
-
-        hr = m_factory->CreateInstance(0, attributes.p, &m_engine);
-        PEEK_TRACE("MediaEngine CreateInstance(hwnd fallback) hr=0x%08X", static_cast<unsigned>(hr));
-    }
-
+    PEEK_TRACE("MediaEngine CreateInstance(frame-server) hr=0x%08X engine=%p",
+               static_cast<unsigned>(hr), static_cast<void*>(m_engine.p));
     if (FAILED(hr) || !m_engine)
     {
         return false;
     }
-
-    m_using_composition = visual_mode;
 
     BSTR source = SysAllocString(m_path.c_str());
     if (!source)
@@ -1105,13 +1014,6 @@ void MediaPreviewer::OnEngineEvent(DWORD event, DWORD_PTR param1)
     case MF_MEDIA_ENGINE_EVENT_FIRSTFRAMEREADY:
         PEEK_TRACE("media engine first frame ready");
         m_first_frame = true;
-
-        // The event arrives on the thread of the engine, so the resize of the render window
-        // has to happen on the thread that owns it.
-        if (m_host)
-        {
-            ::PostMessageW(m_host, FirstFrameMessage(), 0, 0);
-        }
         break;
 
     case MF_MEDIA_ENGINE_EVENT_ENDED:
@@ -1131,18 +1033,41 @@ void MediaPreviewer::OnEngineEvent(DWORD event, DWORD_PTR param1)
     }
 }
 
+void MediaPreviewer::OnRenderTimer()
+{
+    if (m_audio_only || !m_engine || !m_surface)
+    {
+        return;
+    }
+
+    m_surface->Render(m_engine, m_size);
+
+    if (!m_first_frame.load(std::memory_order_relaxed) && m_surface->HasFrame())
+    {
+        m_first_frame = true;
+    }
+}
+
+void MediaPreviewer::PaintSurfaceToDC(HDC dc)
+{
+    if (m_surface)
+    {
+        m_surface->PaintToDC(dc);
+    }
+}
+
 void MediaPreviewer::Paint(HDC dc, const RECT& client)
 {
+    if (m_audio_only)
+    {
+        PaintAudioCard(dc, client);
+        return;
+    }
+
     // Until the engine has rendered, the icon and the name of the file are shown.
     if (!m_first_frame.load(std::memory_order_relaxed))
     {
         PaintPlaceholder(dc, client);
-        return;
-    }
-
-    if (m_audio_only)
-    {
-        PaintAudioCard(dc, client);
     }
 }
 

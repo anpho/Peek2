@@ -7,7 +7,7 @@
 #include <mutex>
 
 class MediaHostWindow;
-class VideoComposition;
+class VideoFrameSurface;
 
 struct IMFMediaEngine;
 struct IMFMediaEngineClassFactory;
@@ -59,15 +59,15 @@ public:
     // Called by the engine notification object.
     void OnEngineEvent(DWORD event, DWORD_PTR param1);
 
-    // Called on the main thread when the first frame was rendered.
-    void OnFirstFrameReady();
+    // Called by the render timer to pull a frame from the media engine and show it.
+    void OnRenderTimer();
+
+    // Blits the current video frame to the given device context (used on WM_PAINT).
+    void PaintSurfaceToDC(HDC dc);
 
     // Draws the picture of the video, which is shown until the engine has rendered
     // the first frame.
     void PaintPlaceholder(HDC dc, const RECT& client);
-
-    // The message that tells the render window that the first frame is ready.
-    static constexpr UINT FirstFrameMessage() { return WM_APP + 0x2A; }
 
     // Media engine events are delivered on the engine thread. They are posted to a
     // message-only window so that they are handled on the UI thread that owns the
@@ -77,13 +77,12 @@ public:
 private:
     class EngineNotify;
 
-    bool StartEngine(HWND video_window, IUnknown* playback_visual);
+    bool StartEngine();
     void StopEngine();
     void Play();
     void Pause();
     void PaintAudioCard(HDC dc, const RECT& client);
     void CreateControlBar(HWND parent);
-    bool ApplyVideoRect(const RECT& client);
     void UpdateVideoSizeFromEngine();
 
     std::filesystem::path m_path;
@@ -96,12 +95,6 @@ private:
     double m_rate = 1.0;
     SIZE m_size{ 560, 220 };
 
-    // The bounds the render window should get. They are applied as soon as the engine has
-    // rendered its first frame, because resizing the window while the engine creates its
-    // surface leads to a crash.
-    RECT m_pending_bounds{};
-    bool m_has_pending_bounds = false;
-
     // The last bounds the playback surface was asked to use.
     RECT m_bounds{};
 
@@ -109,7 +102,7 @@ private:
     HICON m_icon = nullptr;
 
     std::unique_ptr<MediaHostWindow> m_host_window;
-    std::unique_ptr<VideoComposition> m_composition;
+    std::unique_ptr<VideoFrameSurface> m_surface;
     std::unique_ptr<MediaControlBar> m_control_bar;
     HWND m_host = nullptr;
     HWND m_parent = nullptr;
@@ -120,5 +113,4 @@ private:
 
     std::mutex m_state_mutex;
     std::atomic_bool m_first_frame{ false };
-    bool m_using_composition = false;
 };
