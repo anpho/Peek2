@@ -111,4 +111,7 @@ private:
     CComPtr<IMFMediaEngineNotify> m_notify;
 
     std::atomic_bool m_first_frame{ false };
+
+    // Timing origin for startup diagnostics (PEEK_TRACE).
+    ULONGLONG m_start_tick = 0;
 };

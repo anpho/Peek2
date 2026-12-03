@@ -6,6 +6,7 @@
 #include "Trace.h"
 
 #include <mfapi.h>
+#include <propkey.h>
 
 #include <cstring>
 
@@ -66,6 +67,60 @@ namespace
 
     // DXGI_FORMAT_B8G8R8A8_UNORM - the pixel format TransferVideoFrame produces.
     constexpr UINT32 kTransferPixelFormat = 87;
+
+    // The Shell property store carries the frame dimensions for indexed media without
+    // opening the stream. Reading it here gives the window a near-correct size on the
+    // first paint; the media engine still corrects it later through the metadata events
+    // (the Shell can report stale dimensions or miss rotated frames).
+    HRESULT ReadShellVideoSize(const std::filesystem::path& path, SIZE& video_size)
+    {
+        video_size = kDefaultVideoSize;
+
+        CComPtr<IPropertyStore> store;
+        HRESULT hr = SHGetPropertyStoreFromParsingName(path.c_str(), nullptr, GPS_DEFAULT,
+                                                       IID_PPV_ARGS(&store));
+        if (FAILED(hr) || !store)
+        {
+            return hr;
+        }
+
+        LONG width = 0;
+        LONG height = 0;
+        PROPVARIANT value{};
+        if (SUCCEEDED(store->GetValue(PKEY_Video_FrameWidth, &value)))
+        {
+            if (value.vt == VT_UI4 && value.uintVal > 0 && value.uintVal <= static_cast<ULONG>(LONG_MAX))
+            {
+                width = static_cast<LONG>(value.uintVal);
+            }
+            else if (value.vt == VT_I4 && value.lVal > 0)
+            {
+                width = value.lVal;
+            }
+            PropVariantClear(&value);
+        }
+
+        if (SUCCEEDED(store->GetValue(PKEY_Video_FrameHeight, &value)))
+        {
+            if (value.vt == VT_UI4 && value.uintVal > 0 && value.uintVal <= static_cast<ULONG>(LONG_MAX))
+            {
+                height = static_cast<LONG>(value.uintVal);
+            }
+            else if (value.vt == VT_I4 && value.lVal > 0)
+            {
+                height = value.lVal;
+            }
+            PropVariantClear(&value);
+        }
+
+        if (width <= 0 || height <= 0)
+        {
+            return E_FAIL;
+        }
+
+        video_size = { width, height };
+        return S_OK;
+    }
 }
 
 // Frame-server surface for the media engine. The engine decodes each frame into a WIC
@@ -101,6 +156,8 @@ public:
         const int requested_width = width;
         const int requested_height = height;
 
+        CComPtr<IWICBitmap> previous;
+        bool had_frame = false;
         if (m_bitmap)
         {
             if (requested_width <= m_width && requested_height <= m_height)
@@ -110,8 +167,11 @@ public:
                 return true;
             }
 
-            // Grow to the largest size seen so far, in one step. The frame that is being
-            // shown is superseded by the next one anyway.
+            // Grow to the largest size seen so far, in one step. Keep the old bitmap
+            // alive: it is stretched into the new one below so the window never shows
+            // a black gap while the engine produces the next frame.
+            previous = m_bitmap;
+            had_frame = m_has_frame;
             width = std::max(requested_width, m_width);
             height = std::max(requested_height, m_height);
             m_bitmap.Release();
@@ -134,7 +194,37 @@ public:
         m_height = height;
         m_used_width = requested_width;
         m_used_height = requested_height;
-        PEEK_TRACE("Surface: bitmap %dx%d used %dx%d", width, height, requested_width, requested_height);
+
+        // The reallocation happens exactly when the video's real dimensions arrive and
+        // the window jumps from the default size. Stretch the frame already on screen
+        // into the new bitmap so the picture survives the resize instead of going black
+        // until the next OnVideoStreamTick delivers a frame.
+        if (previous && had_frame)
+        {
+            CComPtr<IWICBitmapScaler> scaler;
+            if (SUCCEEDED(m_wic->CreateBitmapScaler(&scaler)) &&
+                SUCCEEDED(scaler->Initialize(previous, width, height, WICBitmapInterpolationModeFant)))
+            {
+                const WICRect rect{ 0, 0, width, height };
+                CComPtr<IWICBitmapLock> lock;
+                if (SUCCEEDED(m_bitmap->Lock(&rect, WICBitmapLockWrite, &lock)))
+                {
+                    UINT stride = 0;
+                    UINT size = 0;
+                    BYTE* data = nullptr;
+                    if (SUCCEEDED(lock->GetStride(&stride)) &&
+                        SUCCEEDED(lock->GetDataPointer(&size, &data)) &&
+                        size >= stride * static_cast<UINT>(height) &&
+                        SUCCEEDED(scaler->CopyPixels(nullptr, stride, stride * static_cast<UINT>(height), data)))
+                    {
+                        m_has_frame = true;
+                    }
+                }
+            }
+        }
+
+        PEEK_TRACE("Surface: bitmap %dx%d used %dx%d kept_frame=%d",
+                   width, height, requested_width, requested_height, m_has_frame ? 1 : 0);
         return true;
     }
 
@@ -407,8 +497,6 @@ bool MediaPreviewer::Load(const FileItem& item)
 {
     m_path = item.path;
     m_name = item.name;
-    // Audio only files can be identified from the extension. For everything else the
-    // engine reports the real size as soon as it has read the stream metadata.
     m_audio_only = IsLikelyAudio(item.path);
     m_failed = false;
     m_first_frame = false;
@@ -418,6 +506,7 @@ bool MediaPreviewer::Load(const FileItem& item)
         m_icon = nullptr;
     }
 
+    const ULONGLONG load_start = GetTickCount64();
     PEEK_TRACE("Load media %ls autoplay=%d", m_path.c_str(), m_auto_play ? 1 : 0);
 
     if (!AcquireMediaFoundation())
@@ -427,9 +516,21 @@ bool MediaPreviewer::Load(const FileItem& item)
 
     m_mf_started = true;
 
-    // The media engine streams the file. Nothing is opened here, so a large video starts
-    // playing immediately instead of waiting for a property store or a second media source.
+    // Default first, then try the Shell cache. The read is bounded to the property store
+    // (no stream is opened), so it normally costs well under a millisecond; if the file
+    // is not indexed it simply fails and the window opens at the default size as before.
     m_size = m_audio_only ? kAudioSize : kDefaultVideoSize;
+    if (!m_audio_only)
+    {
+        SIZE shell_size{};
+        if (SUCCEEDED(ReadShellVideoSize(m_path, shell_size)))
+        {
+            m_size = shell_size;
+        }
+    }
+
+    PEEK_TRACE("Load: shell size %ldx%ld, elapsed=%llums",
+               m_size.cx, m_size.cy, GetTickCount64() - load_start);
     return true;
 }
 
@@ -440,6 +541,7 @@ SIZE MediaPreviewer::PreferredSize() const
 
 HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
 {
+    m_start_tick = GetTickCount64();
     m_parent = parent;
     m_bounds = bounds;
 
@@ -506,7 +608,9 @@ void MediaPreviewer::UpdateVideoSizeFromEngine()
     DWORD video_width = 0;
     DWORD video_height = 0;
     const HRESULT hr = m_engine->GetNativeVideoSize(&video_width, &video_height);
-    PEEK_TRACE("GetNativeVideoSize hr=0x%08X %lux%lu", static_cast<unsigned>(hr), video_width, video_height);
+    PEEK_TRACE("GetNativeVideoSize hr=0x%08X %lux%lu elapsed=%llums",
+               static_cast<unsigned>(hr), video_width, video_height,
+               GetTickCount64() - m_start_tick);
     if (FAILED(hr) || video_width == 0 || video_height == 0)
     {
         return;
@@ -582,7 +686,8 @@ void MediaPreviewer::OnAnimationTick()
         if (!m_first_frame.load(std::memory_order_relaxed))
         {
             m_first_frame = true;
-            PEEK_TRACE("media engine first frame drawn");
+            PEEK_TRACE("media engine first frame drawn, elapsed=%llums",
+                       GetTickCount64() - m_start_tick);
         }
 
         InvalidateSurface();
@@ -772,10 +877,12 @@ double MediaPreviewer::PlaybackRate() const
 
 bool MediaPreviewer::StartEngine()
 {
+    const ULONGLONG engine_start = GetTickCount64();
     StopEngine();
 
     HRESULT hr = CoCreateInstance(CLSID_MFMediaEngineClassFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&m_factory));
-    PEEK_TRACE("CoCreateInstance(MediaEngineClassFactory) hr=0x%08X", static_cast<unsigned>(hr));
+    PEEK_TRACE("CoCreateInstance(MediaEngineClassFactory) hr=0x%08X elapsed=%llums",
+               static_cast<unsigned>(hr), GetTickCount64() - engine_start);
     if (FAILED(hr) || !m_factory)
     {
         return false;
@@ -821,14 +928,16 @@ bool MediaPreviewer::StartEngine()
 
     hr = m_engine->SetSource(source);
     SysFreeString(source);
-    PEEK_TRACE("MediaEngine SetSource hr=0x%08X", static_cast<unsigned>(hr));
+    PEEK_TRACE("MediaEngine SetSource hr=0x%08X elapsed=%llums",
+               static_cast<unsigned>(hr), GetTickCount64() - engine_start);
     if (FAILED(hr))
     {
         return false;
     }
 
     hr = m_engine->Load();
-    PEEK_TRACE("MediaEngine Load hr=0x%08X", static_cast<unsigned>(hr));
+    PEEK_TRACE("MediaEngine Load hr=0x%08X elapsed=%llums",
+               static_cast<unsigned>(hr), GetTickCount64() - engine_start);
     if (FAILED(hr))
     {
         return false;
@@ -854,6 +963,7 @@ bool MediaPreviewer::StartEngine()
     }
 
     // The dimensions are known as soon as the engine has read the stream metadata.
+    PEEK_TRACE("Engine ready, elapsed=%llums", GetTickCount64() - engine_start);
     UpdateVideoSizeFromEngine();
 
     m_force_redraw = true;
