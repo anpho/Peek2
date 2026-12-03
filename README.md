@@ -138,7 +138,7 @@ $env:PEEK_LANG = "zh-CN"
 
 ### 环境要求
 
-- Windows 10 1803 及以上（需要在 Windows 10/11 上编译）
+- Windows 10 2004（build 19041）及以上（需要在 Windows 10/11 上编译）
 - Visual Studio 2022 17.4+ 或 Visual Studio 2026，安装“使用 C++ 的桌面开发”工作负载
 - Windows 10/11 SDK（10.0.19041 或更高）
 - Git、.NET SDK（仅还原 NuGet 包时需要）
@@ -229,7 +229,7 @@ doc/                       开发文档
 | NuGet 依赖 | 118 个包 | 9 个包 |
 | vcpkg 依赖 | libwebp、spdlog | libwebp、spdlog |
 | 源码级第三方 | 无（走 NuGet 与 vcpkg） | WTL 10.1（唯一的源码依赖） |
-| 运行时依赖 | .NET 运行时 + Windows App SDK + WebView2 | 仅系统自带组件 |
+| 运行时依赖 | .NET 运行时 + Windows App SDK + WebView2 | 无（C++ 运行时全静态链接） |
 | 发布包体积 | 约 309 MB | **2.8 MB**（安装包）/ **1.4 MB**（免安装 zip） |
 
 > 文件数与源码体积不含第三方源码目录：上游把第三方库放在 NuGet 与 vcpkg 里，没有这个目录；

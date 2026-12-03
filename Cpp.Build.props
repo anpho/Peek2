@@ -118,23 +118,11 @@
     </Link>
   </ItemDefinitionGroup>
 
-  <!-- Hybrid CRT: the VC++ runtime and STL stay static (/MT); the UCRT comes from the in-box ucrtbase.dll.
-       Every module shares that UCRT, so don't change process-wide CRT state. -->
-  <PropertyGroup>
-    <EnableHybridCRT Condition="'$(EnableHybridCRT)' == ''">true</EnableHybridCRT>
-  </PropertyGroup>
-  <ItemDefinitionGroup Condition="'$(EnableHybridCRT)' == 'true' and '$(Configuration)' == 'Debug'">
-    <Link>
-      <IgnoreSpecificDefaultLibraries>%(IgnoreSpecificDefaultLibraries);libucrtd.lib</IgnoreSpecificDefaultLibraries>
-      <AdditionalOptions>%(AdditionalOptions) /defaultlib:ucrtd.lib</AdditionalOptions>
-    </Link>
-  </ItemDefinitionGroup>
-  <ItemDefinitionGroup Condition="'$(EnableHybridCRT)' == 'true' and '$(Configuration)' == 'Release'">
-    <Link>
-      <IgnoreSpecificDefaultLibraries>%(IgnoreSpecificDefaultLibraries);libucrt.lib</IgnoreSpecificDefaultLibraries>
-      <AdditionalOptions>%(AdditionalOptions) /defaultlib:ucrt.lib</AdditionalOptions>
-    </Link>
-  </ItemDefinitionGroup>
+  <!-- Fully static CRT (/MT): the VC++ runtime, STL and UCRT are all linked into each binary.
+       This keeps the shipped executables free of any VC++ runtime DLL dependency (including
+       ucrtbase.dll and its api-ms-win-crt-* API Set forwarders), which otherwise fail to load
+       on stripped-down Windows images. Each module owns its private CRT state — never pass CRT
+       objects (FILE*, malloc'd memory, std::string across DLL boundaries) between modules. -->
 
   <!-- Global props OverrideWindowsTargetPlatformVersion-->
   <PropertyGroup Label="Globals">
