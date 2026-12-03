@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <mutex>
+#include <thread>
 
 class VideoFrameSurface;
 
@@ -81,6 +82,10 @@ private:
     void Play();
     void Pause();
     void PaintAudioCard(HDC dc, const RECT& client);
+    void PaintLoading(HDC dc, const RECT& client);
+    void LoadCover();
+    void CollectCover();
+    void ReleaseCover();
     void CreateControlBar(HWND parent);
     void UpdateVideoSizeFromEngine();
     void InvalidateSurface();
@@ -99,8 +104,17 @@ private:
     RECT m_bounds{};
     bool m_force_redraw = true;
 
-    // The icon of the file, shown while the engine starts.
-    HICON m_icon = nullptr;
+    // The Shell thumbnail of the file, shown while the engine starts. Kept as an
+    // HBITMAP so it can be produced on a worker thread and drawn on the UI thread.
+    HBITMAP m_cover = nullptr;
+    int m_cover_width = 0;
+    int m_cover_height = 0;
+    ULONGLONG m_spinner_tick = 0;
+    std::thread m_cover_thread;
+    std::atomic_bool m_cover_done{ false };
+    HBITMAP m_pending_cover = nullptr;
+    int m_pending_width = 0;
+    int m_pending_height = 0;
 
     std::unique_ptr<VideoFrameSurface> m_surface;
     std::unique_ptr<MediaControlBar> m_control_bar;
@@ -111,4 +125,9 @@ private:
     CComPtr<IMFMediaEngineNotify> m_notify;
 
     std::atomic_bool m_first_frame{ false };
+
+#ifdef _DEBUG
+    // Timing origin for startup diagnostics (PEEK_TRACE_TIMING, Debug only).
+    ULONGLONG m_start_tick = 0;
+#endif
 };

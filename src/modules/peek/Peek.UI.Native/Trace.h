@@ -70,3 +70,11 @@ namespace peek_trace
 }
 
 #define PEEK_TRACE(...) ::peek_trace::Write(__VA_ARGS__)
+
+// Startup timing instrumentation is development-only: it adds GetTickCount64 calls
+// and trace formatting to the hot preview path, so it is compiled out of Release.
+#ifdef _DEBUG
+#define PEEK_TRACE_TIMING(...) PEEK_TRACE(__VA_ARGS__)
+#else
+#define PEEK_TRACE_TIMING(...) ((void)0)
+#endif

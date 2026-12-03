@@ -6,6 +6,7 @@
 #include "Trace.h"
 
 #include <mfapi.h>
+#include <propkey.h>
 
 #include <cstring>
 
@@ -66,6 +67,60 @@ namespace
 
     // DXGI_FORMAT_B8G8R8A8_UNORM - the pixel format TransferVideoFrame produces.
     constexpr UINT32 kTransferPixelFormat = 87;
+
+    // The Shell property store carries the frame dimensions for indexed media without
+    // opening the stream. Reading it here gives the window a near-correct size on the
+    // first paint; the media engine still corrects it later through the metadata events
+    // (the Shell can report stale dimensions or miss rotated frames).
+    HRESULT ReadShellVideoSize(const std::filesystem::path& path, SIZE& video_size)
+    {
+        video_size = kDefaultVideoSize;
+
+        CComPtr<IPropertyStore> store;
+        HRESULT hr = SHGetPropertyStoreFromParsingName(path.c_str(), nullptr, GPS_DEFAULT,
+                                                       IID_PPV_ARGS(&store));
+        if (FAILED(hr) || !store)
+        {
+            return hr;
+        }
+
+        LONG width = 0;
+        LONG height = 0;
+        PROPVARIANT value{};
+        if (SUCCEEDED(store->GetValue(PKEY_Video_FrameWidth, &value)))
+        {
+            if (value.vt == VT_UI4 && value.uintVal > 0 && value.uintVal <= static_cast<ULONG>(LONG_MAX))
+            {
+                width = static_cast<LONG>(value.uintVal);
+            }
+            else if (value.vt == VT_I4 && value.lVal > 0)
+            {
+                width = value.lVal;
+            }
+            PropVariantClear(&value);
+        }
+
+        if (SUCCEEDED(store->GetValue(PKEY_Video_FrameHeight, &value)))
+        {
+            if (value.vt == VT_UI4 && value.uintVal > 0 && value.uintVal <= static_cast<ULONG>(LONG_MAX))
+            {
+                height = static_cast<LONG>(value.uintVal);
+            }
+            else if (value.vt == VT_I4 && value.lVal > 0)
+            {
+                height = value.lVal;
+            }
+            PropVariantClear(&value);
+        }
+
+        if (width <= 0 || height <= 0)
+        {
+            return E_FAIL;
+        }
+
+        video_size = { width, height };
+        return S_OK;
+    }
 }
 
 // Frame-server surface for the media engine. The engine decodes each frame into a WIC
@@ -101,6 +156,8 @@ public:
         const int requested_width = width;
         const int requested_height = height;
 
+        CComPtr<IWICBitmap> previous;
+        bool had_frame = false;
         if (m_bitmap)
         {
             if (requested_width <= m_width && requested_height <= m_height)
@@ -110,8 +167,11 @@ public:
                 return true;
             }
 
-            // Grow to the largest size seen so far, in one step. The frame that is being
-            // shown is superseded by the next one anyway.
+            // Grow to the largest size seen so far, in one step. Keep the old bitmap
+            // alive: it is stretched into the new one below so the window never shows
+            // a black gap while the engine produces the next frame.
+            previous = m_bitmap;
+            had_frame = m_has_frame;
             width = std::max(requested_width, m_width);
             height = std::max(requested_height, m_height);
             m_bitmap.Release();
@@ -134,7 +194,37 @@ public:
         m_height = height;
         m_used_width = requested_width;
         m_used_height = requested_height;
-        PEEK_TRACE("Surface: bitmap %dx%d used %dx%d", width, height, requested_width, requested_height);
+
+        // The reallocation happens exactly when the video's real dimensions arrive and
+        // the window jumps from the default size. Stretch the frame already on screen
+        // into the new bitmap so the picture survives the resize instead of going black
+        // until the next OnVideoStreamTick delivers a frame.
+        if (previous && had_frame)
+        {
+            CComPtr<IWICBitmapScaler> scaler;
+            if (SUCCEEDED(m_wic->CreateBitmapScaler(&scaler)) &&
+                SUCCEEDED(scaler->Initialize(previous, width, height, WICBitmapInterpolationModeFant)))
+            {
+                const WICRect rect{ 0, 0, width, height };
+                CComPtr<IWICBitmapLock> lock;
+                if (SUCCEEDED(m_bitmap->Lock(&rect, WICBitmapLockWrite, &lock)))
+                {
+                    UINT stride = 0;
+                    UINT size = 0;
+                    BYTE* data = nullptr;
+                    if (SUCCEEDED(lock->GetStride(&stride)) &&
+                        SUCCEEDED(lock->GetDataPointer(&size, &data)) &&
+                        size >= stride * static_cast<UINT>(height) &&
+                        SUCCEEDED(scaler->CopyPixels(nullptr, stride, stride * static_cast<UINT>(height), data)))
+                    {
+                        m_has_frame = true;
+                    }
+                }
+            }
+        }
+
+        PEEK_TRACE("Surface: bitmap %dx%d used %dx%d kept_frame=%d",
+                   width, height, requested_width, requested_height, m_has_frame ? 1 : 0);
         return true;
     }
 
@@ -371,16 +461,113 @@ MediaPreviewer::~MediaPreviewer()
 {
     DestroyHost();
 
-    if (m_icon)
+    if (m_cover_thread.joinable())
     {
-        DestroyIcon(m_icon);
-        m_icon = nullptr;
+        m_cover_thread.join();
     }
+    ReleaseCover();
 
     if (m_mf_started)
     {
         ReleaseMediaFoundation();
         m_mf_started = false;
+    }
+}
+
+void MediaPreviewer::ReleaseCover()
+{
+    if (m_cover)
+    {
+        DeleteObject(m_cover);
+        m_cover = nullptr;
+    }
+    m_cover_width = 0;
+    m_cover_height = 0;
+
+    if (m_pending_cover)
+    {
+        DeleteObject(m_pending_cover);
+        m_pending_cover = nullptr;
+    }
+    m_pending_width = 0;
+    m_pending_height = 0;
+}
+
+void MediaPreviewer::LoadCover()
+{
+    ReleaseCover();
+    m_cover_done = false;
+
+    const std::wstring path = m_path.wstring();
+    m_cover_thread = std::thread([this, path]() {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+        CComPtr<IShellItem> item;
+        HRESULT hr = SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item));
+        if (FAILED(hr) || !item)
+        {
+            m_cover_done = true;
+            return;
+        }
+
+        CComPtr<IShellItemImageFactory> factory;
+        hr = item->QueryInterface(IID_PPV_ARGS(&factory));
+        if (FAILED(hr) || !factory)
+        {
+            m_cover_done = true;
+            return;
+        }
+
+        // A thumbnail is enough for a loading placeholder. BIGGERSIZEOK lets the
+        // Shell reuse an already generated larger image instead of rendering one.
+        const SIZE requested{ 640, 360 };
+        HBITMAP bitmap = nullptr;
+        hr = factory->GetImage(requested, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK, &bitmap);
+        if (SUCCEEDED(hr) && bitmap)
+        {
+            BITMAP info{};
+            if (GetObjectW(bitmap, sizeof(info), &info) == sizeof(info))
+            {
+                m_pending_width = info.bmWidth;
+                m_pending_height = info.bmHeight;
+                m_pending_cover = bitmap;
+            }
+            else
+            {
+                DeleteObject(bitmap);
+            }
+        }
+
+        m_cover_done = true;
+        CoUninitialize();
+    });
+}
+
+void MediaPreviewer::CollectCover()
+{
+    if (!m_cover_done.exchange(false))
+    {
+        return;
+    }
+
+    if (m_cover_thread.joinable())
+    {
+        m_cover_thread.join();
+    }
+
+    if (m_pending_cover)
+    {
+        if (m_cover)
+        {
+            DeleteObject(m_cover);
+        }
+        m_cover = m_pending_cover;
+        m_cover_width = m_pending_width;
+        m_cover_height = m_pending_height;
+        m_pending_cover = nullptr;
+        m_pending_width = 0;
+        m_pending_height = 0;
+        PEEK_TRACE("Cover: %dx%d", m_cover_width, m_cover_height);
     }
 }
 
@@ -407,17 +594,13 @@ bool MediaPreviewer::Load(const FileItem& item)
 {
     m_path = item.path;
     m_name = item.name;
-    // Audio only files can be identified from the extension. For everything else the
-    // engine reports the real size as soon as it has read the stream metadata.
     m_audio_only = IsLikelyAudio(item.path);
     m_failed = false;
     m_first_frame = false;
-    if (m_icon)
-    {
-        DestroyIcon(m_icon);
-        m_icon = nullptr;
-    }
 
+#ifdef _DEBUG
+    const ULONGLONG load_start = GetTickCount64();
+#endif
     PEEK_TRACE("Load media %ls autoplay=%d", m_path.c_str(), m_auto_play ? 1 : 0);
 
     if (!AcquireMediaFoundation())
@@ -427,9 +610,27 @@ bool MediaPreviewer::Load(const FileItem& item)
 
     m_mf_started = true;
 
-    // The media engine streams the file. Nothing is opened here, so a large video starts
-    // playing immediately instead of waiting for a property store or a second media source.
+    // Default first, then try the Shell cache. The read is bounded to the property store
+    // (no stream is opened), so it normally costs well under a millisecond; if the file
+    // is not indexed it simply fails and the window opens at the default size as before.
     m_size = m_audio_only ? kAudioSize : kDefaultVideoSize;
+    if (!m_audio_only)
+    {
+        SIZE shell_size{};
+        if (SUCCEEDED(ReadShellVideoSize(m_path, shell_size)))
+        {
+            m_size = shell_size;
+        }
+    }
+
+    PEEK_TRACE("Load: shell size %ldx%ld", m_size.cx, m_size.cy);
+    PEEK_TRACE_TIMING("Load: shell lookup elapsed=%llums", GetTickCount64() - load_start);
+
+    if (!m_audio_only)
+    {
+        m_spinner_tick = GetTickCount64();
+        LoadCover();
+    }
     return true;
 }
 
@@ -440,6 +641,9 @@ SIZE MediaPreviewer::PreferredSize() const
 
 HWND MediaPreviewer::CreateHost(HWND parent, const RECT& bounds)
 {
+#ifdef _DEBUG
+    m_start_tick = GetTickCount64();
+#endif
     m_parent = parent;
     m_bounds = bounds;
 
@@ -506,7 +710,9 @@ void MediaPreviewer::UpdateVideoSizeFromEngine()
     DWORD video_width = 0;
     DWORD video_height = 0;
     const HRESULT hr = m_engine->GetNativeVideoSize(&video_width, &video_height);
-    PEEK_TRACE("GetNativeVideoSize hr=0x%08X %lux%lu", static_cast<unsigned>(hr), video_width, video_height);
+    PEEK_TRACE("GetNativeVideoSize hr=0x%08X %lux%lu",
+               static_cast<unsigned>(hr), video_width, video_height);
+    PEEK_TRACE_TIMING("size event elapsed=%llums", GetTickCount64() - m_start_tick);
     if (FAILED(hr) || video_width == 0 || video_height == 0)
     {
         return;
@@ -564,6 +770,14 @@ void MediaPreviewer::InvalidateSurface()
 
 void MediaPreviewer::OnAnimationTick()
 {
+    CollectCover();
+
+    // Keep the spinner turning while the first frame is still being decoded.
+    if (!m_first_frame.load(std::memory_order_relaxed) && !m_audio_only && !m_failed)
+    {
+        InvalidateSurface();
+    }
+
     if (m_audio_only || !m_engine || !m_surface)
     {
         return;
@@ -583,10 +797,62 @@ void MediaPreviewer::OnAnimationTick()
         {
             m_first_frame = true;
             PEEK_TRACE("media engine first frame drawn");
+            PEEK_TRACE_TIMING("first frame elapsed=%llums", GetTickCount64() - m_start_tick);
         }
 
         InvalidateSurface();
     }
+}
+
+void MediaPreviewer::PaintLoading(HDC dc, const RECT& client)
+{
+    // The Shell thumbnail is drawn first so the window shows the actual media
+    // instead of a black rectangle while the engine opens the stream.
+    if (m_cover)
+    {
+        HDC cover_dc = CreateCompatibleDC(dc);
+        if (cover_dc)
+        {
+            const HGDIOBJ old = SelectObject(cover_dc, m_cover);
+            const int width = client.right - client.left;
+            const int height = client.bottom - client.top;
+            SetStretchBltMode(dc, COLORONCOLOR);
+            StretchBlt(dc, client.left, client.top, width, height,
+                       cover_dc, 0, 0, m_cover_width, m_cover_height, SRCCOPY);
+            SelectObject(cover_dc, old);
+            DeleteDC(cover_dc);
+        }
+    }
+    else
+    {
+        FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    }
+
+    // Spinner: a rotating arc drawn with a gradient of pen widths is not available
+    // in GDI, so use a single bright arc with a dimmer full ring behind it.
+    const int dpi = static_cast<int>(m_dpi == 0 ? 96 : m_dpi);
+    const int radius = MulDiv(20, dpi, 96);
+    const int cx = (client.left + client.right) / 2;
+    const int cy = (client.top + client.bottom) / 2;
+
+    const HPEN ring_pen = CreatePen(PS_SOLID, MulDiv(3, dpi, 96), RGB(90, 90, 90));
+    const HPEN arc_pen = CreatePen(PS_SOLID, MulDiv(3, dpi, 96), RGB(245, 245, 245));
+    if (ring_pen && arc_pen)
+    {
+        const HGDIOBJ old_pen = SelectObject(dc, ring_pen);
+        Arc(dc, cx - radius, cy - radius, cx + radius, cy + radius, 0, 0, 0, 0);
+
+        const double angle = static_cast<double>(GetTickCount64() - m_spinner_tick) / 1000.0 * 360.0;
+        SelectObject(dc, arc_pen);
+        Arc(dc, cx - radius, cy - radius, cx + radius, cy + radius,
+            cx + static_cast<int>(radius * std::cos(angle * 3.141592653589793 / 180.0)),
+            cy - static_cast<int>(radius * std::sin(angle * 3.141592653589793 / 180.0)),
+            cx + static_cast<int>(radius * std::cos((angle + 90.0) * 3.141592653589793 / 180.0)),
+            cy - static_cast<int>(radius * std::sin((angle + 90.0) * 3.141592653589793 / 180.0)));
+        SelectObject(dc, old_pen);
+    }
+    if (ring_pen) DeleteObject(ring_pen);
+    if (arc_pen) DeleteObject(arc_pen);
 }
 
 void MediaPreviewer::PaintPlaceholder(HDC dc, const RECT& client)
@@ -599,13 +865,7 @@ void MediaPreviewer::PaintPlaceholder(HDC dc, const RECT& client)
     const int icon_size = MulDiv(64, dpi, 96);
     const int padding = MulDiv(32, dpi, 96);
 
-    int icon_left = client.left + (client.right - client.left - icon_size) / 2;
-    int icon_top = client.top + (client.bottom - client.top - icon_size) / 2 - MulDiv(20, dpi, 96);
-
-    if (m_icon)
-    {
-        DrawIconEx(dc, icon_left, icon_top, m_icon, icon_size, icon_size, 0, nullptr, DI_NORMAL);
-    }
+    const int icon_top = client.top + (client.bottom - client.top - icon_size) / 2 - MulDiv(20, dpi, 96);
 
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(200, 200, 200));
@@ -639,6 +899,12 @@ void MediaPreviewer::PaintPlaceholder(HDC dc, const RECT& client)
 void MediaPreviewer::DestroyHost()
 {
     StopEngine();
+
+    if (m_cover_thread.joinable())
+    {
+        m_cover_thread.join();
+    }
+    ReleaseCover();
 
     if (m_surface)
     {
@@ -772,10 +1038,14 @@ double MediaPreviewer::PlaybackRate() const
 
 bool MediaPreviewer::StartEngine()
 {
+#ifdef _DEBUG
+    const ULONGLONG engine_start = GetTickCount64();
+#endif
     StopEngine();
 
     HRESULT hr = CoCreateInstance(CLSID_MFMediaEngineClassFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&m_factory));
     PEEK_TRACE("CoCreateInstance(MediaEngineClassFactory) hr=0x%08X", static_cast<unsigned>(hr));
+    PEEK_TRACE_TIMING("engine create elapsed=%llums", GetTickCount64() - engine_start);
     if (FAILED(hr) || !m_factory)
     {
         return false;
@@ -822,6 +1092,7 @@ bool MediaPreviewer::StartEngine()
     hr = m_engine->SetSource(source);
     SysFreeString(source);
     PEEK_TRACE("MediaEngine SetSource hr=0x%08X", static_cast<unsigned>(hr));
+    PEEK_TRACE_TIMING("SetSource elapsed=%llums", GetTickCount64() - engine_start);
     if (FAILED(hr))
     {
         return false;
@@ -829,6 +1100,7 @@ bool MediaPreviewer::StartEngine()
 
     hr = m_engine->Load();
     PEEK_TRACE("MediaEngine Load hr=0x%08X", static_cast<unsigned>(hr));
+    PEEK_TRACE_TIMING("engine Load elapsed=%llums", GetTickCount64() - engine_start);
     if (FAILED(hr))
     {
         return false;
@@ -854,6 +1126,7 @@ bool MediaPreviewer::StartEngine()
     }
 
     // The dimensions are known as soon as the engine has read the stream metadata.
+    PEEK_TRACE_TIMING("Engine ready elapsed=%llums", GetTickCount64() - engine_start);
     UpdateVideoSizeFromEngine();
 
     m_force_redraw = true;
@@ -969,8 +1242,7 @@ void MediaPreviewer::Paint(HDC dc, const RECT& client)
     }
     else
     {
-        // A plain black area: no information page flashes up before the video.
-        FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        PaintLoading(dc, client);
     }
 }
 
