@@ -2,7 +2,7 @@
 
 ## 环境要求
 
-- Windows 10 1803 及以上（编译与运行都在 Windows 上）
+- Windows 10 2004（build 19041）及以上（编译与运行都在 Windows 上）
 - Visual Studio 2022 17.4+ 或 Visual Studio 2026
   - 工作负载：**使用 C++ 的桌面开发**
   - 单个组件：MSVC v143、适用于 Windows 10/11 的 Windows SDK、C++ ATL

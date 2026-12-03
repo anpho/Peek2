@@ -19,7 +19,7 @@
 | └ C# / XAML | 703,103 / 47,602 | **0 / 0** |
 | └ C++ | 570,136 | 88,318 |
 | 功能模块 | 32 | 1（Peek） |
-| 运行时依赖 | .NET + Windows App SDK + WebView2 | 仅系统自带组件 |
+| 运行时依赖 | .NET + Windows App SDK + WebView2 | 无（C++ 运行时全静态链接） |
 | 发布包 | 约 309 MB | **2.9 MB**（安装包）/ 1.6 MB（免安装） |
 
 > 统计口径见 `tools/analysis/compare_upstream.py`（上游基线不在本仓库，脚本会自动取回）。
