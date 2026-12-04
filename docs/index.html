@@ -243,7 +243,7 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                 <a class="button" href="https://github.com/anpho/Peek2">查看源码</a>
             </div>
             <p style="margin:.8rem 0 0;color:var(--fg-soft);font-size:.9rem">
-                发布包将在首个 <code>v*</code> tag 推送后提供；在此之前可从源码构建。
+                当前版本 <strong>0.1.1</strong> · 查看 <a href="https://github.com/anpho/Peek2/releases">全部发布</a> 与 <a href="https://github.com/anpho/Peek2/blob/main/doc/release-notes/v0.1.1.md">更新说明</a>。
             </p>
         </div>
         <div class="shot">
@@ -253,7 +253,7 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
 
     <div class="stats">
         <div class="stat"><b>2.9 MB</b><span>安装包体积</span></div>
-        <div class="stat"><b>0</b><span>运行时依赖（仅系统自带组件）</span></div>
+        <div class="stat"><b>0</b><span>运行时依赖（C++ 运行时全静态链接）</span></div>
         <div class="stat"><b>C++20</b><span>原生 Win32 + WTL 实现</span></div>
         <div class="stat"><b>92,100</b><span>行代码</span></div>
     </div>
@@ -278,7 +278,7 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                     <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
                     自己的文档渲染
                 </h3>
-                <p>PDF 与 TIFF 用系统的 PDF 引擎渲染，多页文档在左侧带缩略图条，可以直接跳页。渲染用双倍位图，缩放后依然清晰。</p>
+                <p>PDF 与 TIFF 多页文档在左侧带缩略图条，可直接跳页并左右旋转。页面在后台渲染，缩放时先用缓存即时响应，清晰版随后跟上。</p>
             </div>
 
             <div class="card">
@@ -302,7 +302,7 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                     <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 4 20 12 6 20"/></svg>
                     音视频播放
                 </h3>
-                <p>用系统的媒体引擎播放，视频与音频都支持，播放控件悬浮在画面下方，不占地方。</p>
+                <p>用系统媒体引擎播放，自动支持 H.265 / AV1 / VP9 等媒体扩展。视频窗口跟随画面尺寸，打开时先显示封面与加载指示，首帧到达后无缝切换；音频则是一张卡片：左侧封面、右侧标题 / 作者 / 专辑，底部控制条常驻。</p>
             </div>
 
             <div class="card">
@@ -311,6 +311,30 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                     逐张浏览
                 </h3>
                 <p>左右方向键在选中的文件之间移动，窗口会按新文件的内容重新计算大小。空格或 Esc 关闭预览。</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                    文件夹统计
+                </h3>
+                <p>预览文件夹时显示其中的文件总数与总大小。统计在后台进行并持续刷新，大文件夹也能立刻看到不断更新的数字，无需等待。</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+                    Office 与更多类型
+                </h3>
+                <p><code>.pptx</code> 等 Office 文档交给资源管理器使用的 Shell 预览处理器；没有对应处理器时回退到图标与文件信息卡片。</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    零运行时依赖
+                </h3>
+                <p>C++ 运行时、STL 与 UCRT 全部静态链接，不依赖 <code>ucrtbase.dll</code> 或 VC 运行库，也不需要 .NET、Windows App SDK 或 WebView2。精简版 Windows 上同样可以直接启动。</p>
             </div>
 
             <div class="card">
@@ -342,7 +366,7 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                     <tr><td>代码行数</td><td>1,424,697</td><td class="right"><strong>92,100</strong></td></tr>
                     <tr><td>C# / XAML 行数</td><td>703,103 / 47,602</td><td class="right"><strong>0 / 0</strong></td></tr>
                     <tr><td>功能模块</td><td>32</td><td class="right"><strong>1（Peek）</strong></td></tr>
-                    <tr><td>运行时依赖</td><td>.NET 运行时 + Windows App SDK + WebView2</td><td class="right"><strong>仅系统自带组件</strong></td></tr>
+                    <tr><td>运行时依赖</td><td>.NET 运行时 + Windows App SDK + WebView2</td><td class="right"><strong>无（C++ 运行时全静态链接）</strong></td></tr>
                     <tr><td>发布包体积</td><td>约 309 MB</td><td class="right"><strong>2.9 MB / 1.6 MB</strong></td></tr>
                 </tbody>
             </table>
@@ -381,8 +405,12 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
             <div class="keyrow"><kbd>空格</kbd><span>打开 / 关闭预览</span></div>
             <div class="keyrow"><kbd>Esc</kbd><span>关闭预览</span></div>
             <div class="keyrow"><kbd>← →</kbd><span>上一个 / 下一个文件</span></div>
+            <div class="keyrow"><kbd>↑ ↓</kbd><span>同上</span></div>
+            <div class="keyrow"><kbd>Alt + ← →</kbd><span>同上（备用）</span></div>
             <div class="keyrow"><kbd>Ctrl + 滚轮</kbd><span>缩放</span></div>
             <div class="keyrow"><kbd>Ctrl + 0</kbd><span>恢复原始大小</span></div>
+            <div class="keyrow"><kbd>PageUp / PageDown</kbd><span>滚动文本预览</span></div>
+            <div class="keyrow"><kbd>Ctrl + W</kbd><span>关闭预览</span></div>
             <div class="keyrow"><kbd>Delete</kbd><span>把文件移到回收站</span></div>
         </div>
     </div>
@@ -399,13 +427,13 @@ cd Peek2
 .\tools\build\build-essentials.cmd
 
 #（可选）指定版本；不执行则用 src\Version.props 中的当前值
-.\tools\build\versionSetting.ps1 -versionNumber 0.1.0 -DevEnvironment 'Local'
+.\tools\build\versionSetting.ps1 -versionNumber 0.1.1 -DevEnvironment 'Local'
 
 # 构建整个解决方案（含 Shell 扩展）
 .\tools\build\build.ps1 -Platform x64 -Configuration Release
 
 # 构建安装器（若上面设了版本，这里传同一个值；否则去掉 -Version）
-.\tools\build\build-installer.ps1 -Platform x64 -Configuration Release -Version 0.1.0 -Force -SkipBuild
+.\tools\build\build-installer.ps1 -Platform x64 -Configuration Release -Version 0.1.1 -Force -SkipBuild
 
 # 打包发布文件（peek2.zip 与 peek2_setup.exe）
 .\tools\build\package-release.ps1 -Platform x64 -Configuration Release</code></pre>
