@@ -145,7 +145,12 @@ function RunMSBuild {
 
     Push-Location $script:RepoRoot
     try {
-        & msbuild.exe @cmd
+        # The output has to go to the host explicitly. Callers assign the result of
+        # BuildProjectsInDirectory to a variable, and an unredirected native command
+        # writes to the output stream, so every line MSBuild printed ended up in that
+        # variable instead of the log. That is why a failed CI build reported only
+        # "Build failed" with no diagnostics at all.
+        & msbuild.exe @cmd | Out-Host
         if ($LASTEXITCODE -ne 0) {
             if ($inCI) {
                 Write-Error ("Build failed: {0}  {1}" -f $Solution, $ExtraArgs)
