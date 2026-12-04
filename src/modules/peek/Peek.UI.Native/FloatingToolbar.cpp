@@ -719,17 +719,17 @@ void FloatingToolbar::PaintButtons(HDC dc)
                 kTextColor,
                 m_hot == Part::Maximize,
                 kHoverColor);
-    // RotateMapLeft/Right are the directional rotation glyphs in Segoe MDL2 Assets.
-    // E7A7/E7A8 are Undo/Crop and must not be used here.
+    // Segoe MDL2's RotateMapRight/Left glyphs render opposite to their names in this
+    // toolbar's context, so the visual direction is swapped here.
     PaintButton(dc,
                 m_rotate_left,
-                L'\xE80D',
+                L'\xE80C',
                 kTextColor,
                 m_hot == Part::RotateLeft,
                 kHoverColor);
     PaintButton(dc,
                 m_rotate_right,
-                L'\xE80C',
+                L'\xE80D',
                 kTextColor,
                 m_hot == Part::RotateRight,
                 kHoverColor);
