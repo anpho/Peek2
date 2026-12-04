@@ -16,7 +16,6 @@
 #include <common/utils/elevation.h>
 #include <common/Themes/theme_listener.h>
 #include <common/Themes/theme_helpers.h>
-#include "bug_report.h"
 #include <common/updating/updateState.h>
 
 namespace
@@ -170,12 +169,6 @@ void handle_tray_command(HWND window, const WPARAM command_id, LPARAM lparam)
             about_box_shown = false;
         }
         break;
-    case ID_REPORT_BUG_COMMAND:
-    {
-        launch_bug_report();
-        break;
-    }
-
     case ID_PROJECT_HOMEPAGE_MENU_COMMAND:
     {
         RunNonElevatedEx(kProjectUrl, L"", L"");
@@ -290,13 +283,11 @@ LRESULT __stdcall tray_icon_window_proc(HWND window, UINT message, WPARAM wparam
                     static std::wstring close_menuitem_label = GET_RESOURCE_STRING(IDS_CLOSE_MENU_TEXT);
                     static std::wstring about_menuitem_label = GET_RESOURCE_STRING(IDS_ABOUT_MENU_TEXT);
                     static std::wstring project_homepage_menuitem_label = GET_RESOURCE_STRING(IDS_PROJECT_HOMEPAGE_MENU_TEXT);
-                    static std::wstring report_bug_menuitem_label = GET_RESOURCE_STRING(IDS_SUBMIT_BUG_TEXT);
 
                     change_menu_item_text(ID_SETTINGS_MENU_COMMAND, settings_menuitem_label.data());
                     change_menu_item_text(ID_CLOSE_MENU_COMMAND, close_menuitem_label.data());
                     change_menu_item_text(ID_ABOUT_MENU_COMMAND, about_menuitem_label.data());
                     change_menu_item_text(ID_PROJECT_HOMEPAGE_MENU_COMMAND, project_homepage_menuitem_label.data());
-                    change_menu_item_text(ID_REPORT_BUG_COMMAND, report_bug_menuitem_label.data());
                 }
                 if (!h_sub_menu)
                 {
@@ -404,14 +395,6 @@ static void handle_theme_change()
     }
 }
 
-void update_bug_report_menu_status(bool isRunning)
-{
-    if (h_sub_menu != nullptr)
-    {
-        EnableMenuItem(h_sub_menu, ID_REPORT_BUG_COMMAND, MF_BYCOMMAND | (isRunning ? MF_GRAYED : MF_ENABLED));
-    }
-}
-
 void start_tray_icon(bool isProcessElevated, bool theme_adaptive)
 {
     theme_adaptive_enabled = theme_adaptive;
@@ -471,19 +454,6 @@ void start_tray_icon(bool isProcessElevated, bool theme_adaptive)
 
         tray_icon_created = Shell_NotifyIcon(NIM_ADD, &tray_icon_data) == TRUE;
         theme_listener.AddSystemThemeChangedHandler(&handle_theme_change);
-
-        // Register callback to update bug report menu item status
-        BugReportManager::instance().register_callback([](bool isRunning) {
-            const auto callback = [](PVOID data) {
-                const std::unique_ptr<bool> running{ static_cast<bool*>(data) };
-                update_bug_report_menu_status(*running);
-            };
-            auto running = std::make_unique<bool>(isRunning);
-            if (dispatch_run_on_main_ui_thread(callback, running.get()))
-            {
-                running.release();
-            }
-        });
     }
 }
 
@@ -566,8 +536,6 @@ void stop_tray_icon()
 {
     if (tray_icon_created)
     {
-        // Clear bug report callbacks
-        BugReportManager::instance().clear_callbacks();
         SendMessage(tray_icon_hwnd, WM_CLOSE, 0, 0);
     }
 }

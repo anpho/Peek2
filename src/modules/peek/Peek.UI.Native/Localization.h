@@ -45,6 +45,9 @@ enum class StringId : int
     BasedOnLabel = 33,
     TooltipRotateLeft = 34,
     TooltipRotateRight = 35,
+    FileCountFormat = 36,
+    FolderSizeFormat = 37,
+    FolderStatsPending = 38,
 };
 
 namespace i18n

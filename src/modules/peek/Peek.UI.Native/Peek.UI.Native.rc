@@ -83,6 +83,9 @@ BEGIN
     33 "Based on PowerToys Peek"
     34 "Rotate left"
     35 "Rotate right"
+    36 "Files: {0}"
+    37 "Folder size: {0}"
+    38 "Calculating..."
 END
 
 STRINGTABLE
@@ -123,6 +126,9 @@ BEGIN
     33 "基于 PowerToys Peek"
     34 "向左旋转"
     35 "向右旋转"
+    36 "文件数：{0}"
+    37 "文件夹大小：{0}"
+    38 "正在计算..."
 END
 
 1 VERSIONINFO
