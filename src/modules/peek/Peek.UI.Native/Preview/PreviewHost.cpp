@@ -6,7 +6,6 @@
 #include "InfoPreviewer.h"
 #include "MediaPreviewer.h"
 #include "PdfPreviewer.h"
-#include "PptxPreviewer.h"
 #include "ShellPreviewHandlerPreviewer.h"
 #include "ShellThumbnailPreviewer.h"
 #include "HtmlPreviewer.h"
@@ -203,20 +202,6 @@ void PreviewHost::CreatePreviewer()
         }
 
         PEEK_TRACE("CreatePreviewer: tiff preview failed");
-    }
-
-    // PowerPoint documents are converted to a temporary PDF so that they use the same
-    // page sized window and thumbnail strip as every other paged document.
-    if (PptxPreviewer::IsSupported(*m_item))
-    {
-        auto previewer = std::make_unique<PptxPreviewer>();
-        if (previewer->Load(*m_item))
-        {
-            SetPreviewer(std::move(previewer));
-            return;
-        }
-
-        PEEK_TRACE("CreatePreviewer: pptx preview failed");
     }
 
     // The documents written in markdown and the web pages are drawn by the

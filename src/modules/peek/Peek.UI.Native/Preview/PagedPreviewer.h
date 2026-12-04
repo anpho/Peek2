@@ -67,7 +67,6 @@ protected:
     virtual bool SupportsAsyncRendering() const { return false; }
 
     void StopWorker();
-    size_t CurrentPage() const { return m_current_page; }
 
 private:
     struct Thumbnail

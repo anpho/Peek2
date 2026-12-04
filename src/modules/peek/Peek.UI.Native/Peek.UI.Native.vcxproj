@@ -56,7 +56,6 @@
     <ClInclude Include="Preview\MediaPreviewer.h" />
     <ClInclude Include="Preview\PagedPreviewer.h" />
     <ClInclude Include="Preview\PdfPreviewer.h" />
-    <ClInclude Include="Preview\PptxPreviewer.h" />
     <ClInclude Include="Preview\PreviewHost.h" />
     <ClInclude Include="Preview\ShellPreviewHandlerPreviewer.h" />
     <ClInclude Include="Preview\TextFile.h" />
@@ -89,7 +88,6 @@
     <ClCompile Include="Preview\MediaPreviewer.cpp" />
     <ClCompile Include="Preview\PagedPreviewer.cpp" />
     <ClCompile Include="Preview\PdfPreviewer.cpp" />
-    <ClCompile Include="Preview\PptxPreviewer.cpp" />
     <ClCompile Include="Preview\PreviewHost.cpp" />
     <ClCompile Include="Preview\ShellPreviewHandlerPreviewer.cpp" />
     <ClCompile Include="Preview\ShellThumbnailPreviewer.cpp" />
