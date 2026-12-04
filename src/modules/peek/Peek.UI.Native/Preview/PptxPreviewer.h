@@ -1,20 +1,25 @@
 #pragma once
 
-#include "PdfPreviewer.h"
+#include "PagedPreviewer.h"
 
+#include <atomic>
+#include <condition_variable>
 #include <filesystem>
-#include <memory>
-#include <string>
+#include <mutex>
+#include <thread>
+#include <vector>
 
-// Converts a PowerPoint presentation into a temporary PDF on load and shows that PDF
-// with PdfPreviewer. Presentations therefore get the same auto sizing, page thumbnail
-// strip, zoom and rotation as every other paged document instead of a fixed-size shell
-// preview with black bars.
+#include <wincodec.h>
+
+// Shows a PowerPoint presentation page by page.
 //
-// The conversion uses late-bound PowerPoint automation (no type library import and no
-// new link dependencies). On a machine without PowerPoint it simply fails and the host
-// falls back to the shell preview handler.
-class PptxPreviewer : public IPreviewer
+// The first version exported the whole deck to a temporary PDF before the preview
+// window could be sized, which made large presentations slow to appear. This previewer
+// instead exports slides one at a time through late-bound PowerPoint automation. It
+// waits only for the slide count/size and the first slide, then lets the rest of the
+// deck catch up in the background. PagedPreviewer renders every exported slide on its
+// worker thread, so the UI still gets immediate zoom/pan feedback.
+class PptxPreviewer : public PagedPreviewer
 {
 public:
     ~PptxPreviewer() override;
@@ -23,37 +28,30 @@ public:
 
     bool Load(const FileItem& item) override;
 
-    SIZE PreferredSize() const override;
-    SIZE ContentSize() const override;
-    SIZE ChromeSize() const override;
-
-    void SetDpi(UINT dpi) override;
-    void SetHostWindow(HWND window) override;
-    void OnRenderCompleted() override;
-
-    void Paint(HDC dc, const RECT& client) override;
-    bool Scroll(int steps, POINT cursor) override;
-    bool Zoom(int steps, POINT cursor) override;
-    bool ResetZoom() override;
-
-    bool CanRotate() const override;
-    int Rotation() const override;
-    bool Rotate(int steps) override;
-
-    void OnSurfaceClick() override;
-    void OnPointerHover(bool hovered) override;
-    bool OnPointerDown(POINT point) override;
-    void OnPointerMove(POINT point) override;
-    void OnPointerUp() override;
+protected:
+    size_t OpenDocument(const FileItem& item) override;
+    HBITMAP RenderPage(size_t index, int width, int height) override;
+    SIZE DocumentPageNaturalSize(size_t index) const override;
+    bool SupportsAsyncRendering() const override { return true; }
 
 private:
-    static bool ConvertToPdf(const FileItem& item, const std::wstring& pdf_path);
-    static std::wstring MakeTempPdfPath();
+    void ExportThread(FileItem item);
+    bool WaitForSlideCount();
+    void StopExport();
+    void DeleteTempDirectory();
+    std::wstring SlidePath(size_t index) const;
+    HBITMAP DecodeSlide(const std::wstring& path, int width, int height);
 
-    // Removes the converted PDF. The document is released first, so no WinRT handle is
-    // still holding the file open.
-    void DeleteTempPdf();
+    mutable std::mutex m_metadata_mutex;
+    std::condition_variable m_metadata_cv;
+    std::vector<SIZE> m_slide_sizes;
+    bool m_metadata_ready = false;
 
-    std::unique_ptr<PdfPreviewer> m_pdf;
-    std::wstring m_temp_pdf;
+    std::atomic<bool> m_stop_export{ false };
+    std::atomic<size_t> m_requested_slide{ 0 };
+    std::thread m_export_thread;
+    std::wstring m_temp_directory;
+
+    // Created on the render worker, so it is used by one thread at a time.
+    CComPtr<IWICImagingFactory> m_factory;
 };

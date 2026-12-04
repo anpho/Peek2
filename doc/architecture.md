@@ -41,7 +41,7 @@ Preview/                 各类型的预览实现
   TextPreviewer.*        纯文本
   PdfPreviewer.*         PDF（Windows.Data.Pdf 渲染为 PNG 后交给 WIC，异步渲染 + 位图缓存）
   TiffPreviewer.*        多帧 TIFF
-  PptxPreviewer.*        PowerPoint：转换为临时 PDF 后委托 PdfPreviewer
+  PptxPreviewer.*        PowerPoint：COM 逐页导出 PNG，首屏优先并在后台继续加载
   PagedPreviewer.*       分页文档的公共实现：缩略图条 + 整页 + 缩放平移 + 旋转
   MediaPreviewer.*       音视频（IMFMediaEngine）
   MediaControlBar.*      媒体播放控制条（分层窗口）

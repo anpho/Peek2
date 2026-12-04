@@ -3,6 +3,9 @@
 
 #include "Trace.h"
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <system_error>
 
@@ -13,9 +16,6 @@ namespace
     // MsoTriState values used by the PowerPoint object model.
     constexpr LONG kMsoTrue = -1;
     constexpr LONG kMsoFalse = 0;
-
-    // PpSaveAsFileType.ppSaveAsPDF
-    constexpr LONG kPpSaveAsPdf = 32;
 
     HRESULT GetDispId(IDispatch* dispatch, const wchar_t* name, DISPID* id)
     {
@@ -66,8 +66,58 @@ namespace
         return CallDispatch(dispatch, id, DISPATCH_PROPERTYGET, nullptr, 0, result);
     }
 
-    // Best effort shutdown. Nothing here is allowed to leave a POWERPNT.EXE behind,
-    // so every step is attempted even when a previous one failed.
+    HRESULT GetLongProperty(IDispatch* dispatch, DISPID id, LONG* value)
+    {
+        CComVariant result;
+        const HRESULT hr = GetProperty(dispatch, id, &result);
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+
+        if (result.vt == VT_I4)
+        {
+            *value = result.lVal;
+            return S_OK;
+        }
+
+        if (result.vt == VT_I2)
+        {
+            *value = result.iVal;
+            return S_OK;
+        }
+
+        // PowerPoint reports slide dimensions as Single/Float points.
+        if (result.vt == VT_R4)
+        {
+            *value = static_cast<LONG>(std::lround(result.fltVal));
+            return S_OK;
+        }
+
+        if (result.vt == VT_R8)
+        {
+            *value = static_cast<LONG>(std::lround(result.dblVal));
+            return S_OK;
+        }
+
+        return DISP_E_TYPEMISMATCH;
+    }
+
+    // An STA that talks to an out-of-process Office server must pump messages while it
+    // waits, otherwise COM can reject or delay the calls.
+    void PumpMessages()
+    {
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+        {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+
+        Sleep(5);
+    }
+
+    // Best effort shutdown: every step is attempted even when a previous one fails.
     void ReleasePowerPoint(CComPtr<IDispatch>& presentation, CComPtr<IDispatch>& application)
     {
         if (presentation)
@@ -97,9 +147,8 @@ namespace
 
 PptxPreviewer::~PptxPreviewer()
 {
-    // The WinRT document has to go before its temporary file is removed.
-    m_pdf.reset();
-    DeleteTempPdf();
+    StopExport();
+    DeleteTempDirectory();
 }
 
 bool PptxPreviewer::IsSupported(const FileItem& item)
@@ -121,61 +170,110 @@ bool PptxPreviewer::IsSupported(const FileItem& item)
     return false;
 }
 
-std::wstring PptxPreviewer::MakeTempPdfPath()
+bool PptxPreviewer::Load(const FileItem& item)
 {
-    wchar_t directory[MAX_PATH]{};
-    if (GetTempPathW(ARRAYSIZE(directory), directory) == 0)
+    StopExport();
+    DeleteTempDirectory();
+
+    if (!IsSupported(item))
+    {
+        return false;
+    }
+
+    wchar_t temp_root[MAX_PATH]{};
+    if (GetTempPathW(ARRAYSIZE(temp_root), temp_root) == 0)
     {
         PEEK_TRACE("PptxPreviewer: GetTempPathW failed, error=%lu", GetLastError());
-        return {};
+        return false;
     }
 
     GUID guid{};
-    const HRESULT guid_result = CoCreateGuid(&guid);
-    if (FAILED(guid_result))
+    if (FAILED(CoCreateGuid(&guid)))
     {
-        PEEK_TRACE("PptxPreviewer: CoCreateGuid failed, hr=0x%08lX", guid_result);
-        return {};
+        PEEK_TRACE("PptxPreviewer: CoCreateGuid failed");
+        return false;
     }
 
     wchar_t unique[64]{};
     if (StringFromGUID2(guid, unique, ARRAYSIZE(unique)) == 0)
     {
         PEEK_TRACE("PptxPreviewer: StringFromGUID2 failed");
-        return {};
+        return false;
     }
 
-    std::wstring name = L"PeekPptx_";
-    name += unique;
-    name += L".pdf";
-    return std::wstring(directory) + name;
+    m_temp_directory = std::wstring(temp_root) + L"PeekPptx_" + unique;
+    std::error_code ec;
+    std::filesystem::create_directories(m_temp_directory, ec);
+    if (ec)
+    {
+        PEEK_TRACE("PptxPreviewer: cannot create temp directory, error=%s", ec.message().c_str());
+        DeleteTempDirectory();
+        return false;
+    }
+
+    {
+        std::lock_guard lock(m_metadata_mutex);
+        m_slide_sizes.clear();
+        m_metadata_ready = false;
+    }
+
+    m_requested_slide = 0;
+    m_stop_export = false;
+    m_export_thread = std::thread(&PptxPreviewer::ExportThread, this, item);
+
+    // Wait for the slide count and page size only. The deck keeps exporting after this.
+    if (!WaitForSlideCount())
+    {
+        PEEK_TRACE("PptxPreviewer: PowerPoint did not report the slide deck in time");
+        StopExport();
+        DeleteTempDirectory();
+        return false;
+    }
+
+    return PagedPreviewer::Load(item);
 }
 
-bool PptxPreviewer::ConvertToPdf(const FileItem& item, const std::wstring& pdf_path)
+void PptxPreviewer::ExportThread(FileItem item)
 {
+    const auto publish_failure = [this] {
+        std::lock_guard lock(m_metadata_mutex);
+        m_slide_sizes.clear();
+        m_metadata_ready = true;
+        m_metadata_cv.notify_all();
+    };
+
+    const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (FAILED(apartment))
+    {
+        PEEK_TRACE("PptxPreviewer: CoInitializeEx failed, hr=0x%08X", static_cast<unsigned>(apartment));
+        publish_failure();
+        return;
+    }
+
+    struct Uninitialize
+    {
+        ~Uninitialize() { CoUninitialize(); }
+    } uninitialize;
+
     CLSID clsid{};
     HRESULT hr = CLSIDFromProgID(L"PowerPoint.Application", &clsid);
     if (FAILED(hr))
     {
-        PEEK_TRACE("PptxPreviewer: PowerPoint.Application is not registered, hr=0x%08lX", hr);
-        return false;
+        PEEK_TRACE("PptxPreviewer: PowerPoint.Application is not registered, hr=0x%08X", static_cast<unsigned>(hr));
+        publish_failure();
+        return;
     }
 
-    // A private hidden instance is created instead of attaching to a running one, so
-    // quitting it can never close a presentation the user has open.
     CComPtr<IDispatch> application;
     hr = CoCreateInstance(clsid, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&application));
     if (FAILED(hr) || !application)
     {
-        PEEK_TRACE("PptxPreviewer: cannot start PowerPoint, hr=0x%08lX", hr);
-        return false;
+        PEEK_TRACE("PptxPreviewer: cannot start PowerPoint, hr=0x%08X", static_cast<unsigned>(hr));
+        publish_failure();
+        return;
     }
 
     CComPtr<IDispatch> presentation;
-
-    // Runs on every exit path, including the successful one: Presentation.Close() followed
-    // by Application.Quit(). The CComPtr destructors run afterwards and release the
-    // interfaces for good.
     struct Cleanup
     {
         CComPtr<IDispatch>& presentation;
@@ -185,249 +283,329 @@ bool PptxPreviewer::ConvertToPdf(const FileItem& item, const std::wstring& pdf_p
     } cleanup{ presentation, application };
 
     DISPID presentations_id = 0;
-    hr = GetDispId(application, L"Presentations", &presentations_id);
-    if (FAILED(hr))
+    if (FAILED(GetDispId(application, L"Presentations", &presentations_id)))
     {
-        PEEK_TRACE("PptxPreviewer: GetIDsOfNames(Presentations) failed, hr=0x%08lX", hr);
-        return false;
+        publish_failure();
+        return;
     }
 
     CComVariant presentations;
     hr = GetProperty(application, presentations_id, &presentations);
     if (FAILED(hr) || presentations.vt != VT_DISPATCH || !presentations.pdispVal)
     {
-        PEEK_TRACE("PptxPreviewer: Application.Presentations failed, hr=0x%08lX", hr);
-        return false;
+        publish_failure();
+        return;
     }
 
     CComPtr<IDispatch> collection = presentations.pdispVal;
 
     DISPID open_id = 0;
-    hr = GetDispId(collection, L"Open", &open_id);
-    if (FAILED(hr))
+    if (FAILED(GetDispId(collection, L"Open", &open_id)))
     {
-        PEEK_TRACE("PptxPreviewer: GetIDsOfNames(Open) failed, hr=0x%08lX", hr);
-        return false;
+        publish_failure();
+        return;
     }
 
     // Presentations.Open(FileName, ReadOnly, Untitled, WithWindow)
     CComVariant open_args[4];
     open_args[0] = item.path.c_str();
-    open_args[1] = static_cast<LONG>(kMsoTrue);   // ReadOnly
-    open_args[2] = static_cast<LONG>(kMsoTrue);   // Untitled: edit a hidden copy
-    open_args[3] = static_cast<LONG>(kMsoFalse);  // WithWindow: no visible window
+    open_args[1] = static_cast<LONG>(kMsoTrue);
+    open_args[2] = static_cast<LONG>(kMsoTrue);
+    open_args[3] = static_cast<LONG>(kMsoFalse);
 
     CComVariant opened;
     hr = CallMethod(collection, open_id, open_args, 4, &opened);
     if (FAILED(hr) || opened.vt != VT_DISPATCH || !opened.pdispVal)
     {
-        PEEK_TRACE("PptxPreviewer: Presentations.Open failed, hr=0x%08lX", hr);
-        return false;
+        PEEK_TRACE("PptxPreviewer: Presentations.Open failed, hr=0x%08X", static_cast<unsigned>(hr));
+        publish_failure();
+        return;
     }
 
     presentation = opened.pdispVal;
 
-    DISPID save_id = 0;
-    hr = GetDispId(presentation, L"SaveAs", &save_id);
-    if (FAILED(hr))
+    DISPID slides_id = 0;
+    DISPID width_id = 0;
+    DISPID height_id = 0;
+    if (FAILED(GetDispId(presentation, L"Slides", &slides_id)) ||
+        FAILED(GetDispId(presentation, L"SlideWidth", &width_id)) ||
+        FAILED(GetDispId(presentation, L"SlideHeight", &height_id)))
     {
-        PEEK_TRACE("PptxPreviewer: GetIDsOfNames(SaveAs) failed, hr=0x%08lX", hr);
-        return false;
+        publish_failure();
+        return;
     }
 
-    // Presentation.SaveAs(Filename, FileFormat)
-    CComVariant save_args[2];
-    save_args[0] = pdf_path.c_str();
-    save_args[1] = static_cast<LONG>(kPpSaveAsPdf);
-
-    hr = CallMethod(presentation, save_id, save_args, 2);
-    if (FAILED(hr))
+    CComVariant slides_value;
+    LONG slide_count = 0;
+    LONG slide_width = 0;
+    LONG slide_height = 0;
+    if (FAILED(GetProperty(presentation, slides_id, &slides_value)) ||
+        slides_value.vt != VT_DISPATCH || !slides_value.pdispVal ||
+        FAILED(GetLongProperty(presentation, width_id, &slide_width)) ||
+        FAILED(GetLongProperty(presentation, height_id, &slide_height)))
     {
-        PEEK_TRACE("PptxPreviewer: Presentation.SaveAs failed, hr=0x%08lX", hr);
-        return false;
+        publish_failure();
+        return;
     }
 
-    std::error_code ec;
-    const uintmax_t size = std::filesystem::file_size(pdf_path, ec);
-    if (ec || size == 0)
+    CComPtr<IDispatch> slides = slides_value.pdispVal;
+    DISPID slides_count_id = 0;
+    if (FAILED(GetDispId(slides, L"Count", &slides_count_id)) ||
+        FAILED(GetLongProperty(slides, slides_count_id, &slide_count)) ||
+        slide_count <= 0 || slide_width <= 0 || slide_height <= 0)
     {
-        PEEK_TRACE("PptxPreviewer: converted PDF is missing or empty, size=%llu",
-                   static_cast<unsigned long long>(size));
-        return false;
+        publish_failure();
+        return;
     }
 
-    PEEK_TRACE("PptxPreviewer: converted '%ls' to PDF (%llu bytes)",
-               item.path.c_str(),
-               static_cast<unsigned long long>(size));
-    return true;
+    // PowerPoint reports points (1/72 inch). PagedPreviewer works in DIP (1/96 inch).
+    const LONG dip_width = static_cast<LONG>(std::lround(slide_width * 96.0 / 72.0));
+    const LONG dip_height = static_cast<LONG>(std::lround(slide_height * 96.0 / 72.0));
+
+    std::vector<SIZE> sizes(static_cast<size_t>(slide_count), { dip_width, dip_height });
+    {
+        std::lock_guard lock(m_metadata_mutex);
+        m_slide_sizes = std::move(sizes);
+        m_metadata_ready = true;
+        m_metadata_cv.notify_all();
+    }
+
+    PEEK_TRACE("PptxPreviewer: deck has %ld slides, %ldx%ld pt", slide_count, slide_width, slide_height);
+
+    // Export at roughly twice the physical slide size, capped so that a huge slide does
+    // not produce an unreasonable PNG.
+    const double scale = std::min({ 2.0, 1920.0 / slide_width, 1440.0 / slide_height });
+    const LONG export_width = std::max(320L, static_cast<LONG>(std::lround(slide_width * scale)));
+    const LONG export_height = std::max(240L, static_cast<LONG>(std::lround(slide_height * scale)));
+
+    DISPID item_id = 0;
+    if (FAILED(GetDispId(slides, L"Item", &item_id)))
+    {
+        return;
+    }
+
+    std::vector<bool> exported(static_cast<size_t>(slide_count), false);
+    size_t next = 0;
+    while (!m_stop_export && next < exported.size())
+    {
+        const size_t requested = m_requested_slide.load();
+        const size_t target = (requested < exported.size() && !exported[requested]) ? requested : next;
+        if (exported[target])
+        {
+            while (next < exported.size() && exported[next])
+            {
+                ++next;
+            }
+            continue;
+        }
+
+        CComVariant index_argument(static_cast<LONG>(target + 1));
+        CComVariant slide_value;
+        hr = CallMethod(slides, item_id, &index_argument, 1, &slide_value);
+        if (FAILED(hr) || slide_value.vt != VT_DISPATCH || !slide_value.pdispVal)
+        {
+            PEEK_TRACE("PptxPreviewer: Slides.Item(%zu) failed, hr=0x%08X", target + 1, static_cast<unsigned>(hr));
+            exported[target] = true;
+            continue;
+        }
+
+        CComPtr<IDispatch> slide = slide_value.pdispVal;
+        DISPID export_id = 0;
+        if (SUCCEEDED(GetDispId(slide, L"Export", &export_id)))
+        {
+            CComVariant export_args[4];
+            export_args[0] = SlidePath(target).c_str();
+            export_args[1] = L"PNG";
+            export_args[2] = export_width;
+            export_args[3] = export_height;
+            hr = CallMethod(slide, export_id, export_args, 4);
+            if (FAILED(hr))
+            {
+                PEEK_TRACE("PptxPreviewer: Slide.Export(%zu) failed, hr=0x%08X", target + 1, static_cast<unsigned>(hr));
+            }
+        }
+
+        exported[target] = true;
+        while (next < exported.size() && exported[next])
+        {
+            ++next;
+        }
+
+        PumpMessages();
+    }
+
+    PEEK_TRACE("PptxPreviewer: export thread finished, %zu slides", exported.size());
 }
 
-void PptxPreviewer::DeleteTempPdf()
+bool PptxPreviewer::WaitForSlideCount()
 {
-    if (m_temp_pdf.empty())
+    std::unique_lock lock(m_metadata_mutex);
+    const bool ready = m_metadata_cv.wait_for(lock,
+                                               std::chrono::seconds(15),
+                                               [this] { return m_metadata_ready; });
+    return ready && !m_slide_sizes.empty();
+}
+
+void PptxPreviewer::StopExport()
+{
+    m_stop_export = true;
+    if (m_export_thread.joinable())
+    {
+        m_export_thread.join();
+    }
+
+    std::lock_guard lock(m_metadata_mutex);
+    m_slide_sizes.clear();
+    m_metadata_ready = false;
+}
+
+void PptxPreviewer::DeleteTempDirectory()
+{
+    if (m_temp_directory.empty())
     {
         return;
     }
 
     std::error_code ec;
-    std::filesystem::remove(m_temp_pdf, ec);
-    m_temp_pdf.clear();
+    std::filesystem::remove_all(m_temp_directory, ec);
+    m_temp_directory.clear();
 }
 
-bool PptxPreviewer::Load(const FileItem& item)
+std::wstring PptxPreviewer::SlidePath(size_t index) const
 {
-    // Release the old document before its temporary file is deleted.
-    m_pdf.reset();
-    DeleteTempPdf();
+    return m_temp_directory + L"\\slide-" + std::to_wstring(index) + L".png";
+}
 
-    if (!IsSupported(item))
+HBITMAP PptxPreviewer::DecodeSlide(const std::wstring& path, int width, int height)
+{
+    if (width <= 0 || height <= 0)
     {
-        PEEK_TRACE("PptxPreviewer: unsupported item '%ls'", item.path.c_str());
-        return false;
+        return nullptr;
     }
 
-    const std::wstring path = MakeTempPdfPath();
-    if (path.empty())
+    try
     {
-        return false;
-    }
+        if (!m_factory)
+        {
+            const HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory,
+                                                nullptr,
+                                                CLSCTX_INPROC_SERVER,
+                                                IID_PPV_ARGS(&m_factory));
+            if (FAILED(hr) || !m_factory)
+            {
+                return nullptr;
+            }
+        }
 
-    if (!ConvertToPdf(item, path))
+        CComPtr<IWICBitmapDecoder> decoder;
+        if (FAILED(m_factory->CreateDecoderFromFilename(path.c_str(),
+                                                        nullptr,
+                                                        GENERIC_READ,
+                                                        WICDecodeMetadataCacheOnDemand,
+                                                        &decoder)) ||
+            !decoder)
+        {
+            return nullptr;
+        }
+
+        CComPtr<IWICBitmapFrameDecode> frame;
+        if (FAILED(decoder->GetFrame(0, &frame)) || !frame)
+        {
+            return nullptr;
+        }
+
+        CComPtr<IWICBitmapScaler> scaler;
+        if (FAILED(m_factory->CreateBitmapScaler(&scaler)) || !scaler ||
+            FAILED(scaler->Initialize(frame,
+                                      static_cast<UINT>(width),
+                                      static_cast<UINT>(height),
+                                      WICBitmapInterpolationModeFant)))
+        {
+            return nullptr;
+        }
+
+        CComPtr<IWICFormatConverter> converter;
+        if (FAILED(m_factory->CreateFormatConverter(&converter)) || !converter ||
+            FAILED(converter->Initialize(scaler,
+                                         GUID_WICPixelFormat32bppBGR,
+                                         WICBitmapDitherTypeNone,
+                                         nullptr,
+                                         0.0,
+                                         WICBitmapPaletteTypeCustom)))
+        {
+            return nullptr;
+        }
+
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(info.bmiHeader);
+        info.bmiHeader.biWidth = width;
+        info.bmiHeader.biHeight = -height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+
+        void* pixels = nullptr;
+        HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+        if (!bitmap || !pixels)
+        {
+            if (bitmap)
+            {
+                DeleteObject(bitmap);
+            }
+            return nullptr;
+        }
+
+        if (FAILED(converter->CopyPixels(nullptr,
+                                         static_cast<UINT>(width) * 4,
+                                         static_cast<UINT>(width) * static_cast<UINT>(height) * 4,
+                                         static_cast<BYTE*>(pixels))))
+        {
+            DeleteObject(bitmap);
+            return nullptr;
+        }
+
+        return bitmap;
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+size_t PptxPreviewer::OpenDocument(const FileItem&)
+{
+    std::lock_guard lock(m_metadata_mutex);
+    return m_slide_sizes.size();
+}
+
+HBITMAP PptxPreviewer::RenderPage(size_t index, int width, int height)
+{
+    m_requested_slide = index;
+    const std::wstring path = SlidePath(index);
+
+    // The export thread writes slides one by one. Waiting here happens on the render
+    // worker, so the UI stays responsive while a later slide is being produced.
+    for (int attempt = 0; attempt < 1200 && !m_stop_export; ++attempt)
     {
         std::error_code ec;
-        std::filesystem::remove(path, ec);
-        return false;
+        if (std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 0)
+        {
+            return DecodeSlide(path, width, height);
+        }
+
+        Sleep(25);
     }
 
-    auto previewer = std::make_unique<PdfPreviewer>();
-    const FileItem pdf_item = FileItem::FromPath(path);
-    if (!previewer->Load(pdf_item))
+    return nullptr;
+}
+
+SIZE PptxPreviewer::DocumentPageNaturalSize(size_t index) const
+{
+    std::lock_guard lock(m_metadata_mutex);
+    if (index >= m_slide_sizes.size())
     {
-        PEEK_TRACE("PptxPreviewer: PdfPreviewer::Load failed for converted PDF");
-        // The previewer has to go before the file it has just opened.
-        previewer.reset();
-        std::error_code ec;
-        std::filesystem::remove(path, ec);
-        return false;
+        return { 1, 1 };
     }
 
-    previewer->SetDpi(m_dpi);
-    m_pdf = std::move(previewer);
-    m_temp_pdf = path;
-    return true;
-}
-
-SIZE PptxPreviewer::PreferredSize() const
-{
-    return m_pdf ? m_pdf->PreferredSize() : SIZE{ 0, 0 };
-}
-
-SIZE PptxPreviewer::ContentSize() const
-{
-    return m_pdf ? m_pdf->ContentSize() : SIZE{ 0, 0 };
-}
-
-SIZE PptxPreviewer::ChromeSize() const
-{
-    return m_pdf ? m_pdf->ChromeSize() : SIZE{ 0, 0 };
-}
-
-void PptxPreviewer::SetDpi(UINT dpi)
-{
-    m_dpi = dpi == 0 ? 96 : dpi;
-    if (m_pdf)
-    {
-        m_pdf->SetDpi(m_dpi);
-    }
-}
-
-void PptxPreviewer::SetHostWindow(HWND window)
-{
-    if (m_pdf)
-    {
-        m_pdf->SetHostWindow(window);
-    }
-}
-
-void PptxPreviewer::OnRenderCompleted()
-{
-    if (m_pdf)
-    {
-        m_pdf->OnRenderCompleted();
-    }
-}
-
-void PptxPreviewer::Paint(HDC dc, const RECT& client)
-{
-    if (m_pdf)
-    {
-        m_pdf->Paint(dc, client);
-    }
-}
-
-bool PptxPreviewer::Scroll(int steps, POINT cursor)
-{
-    return m_pdf ? m_pdf->Scroll(steps, cursor) : false;
-}
-
-bool PptxPreviewer::Zoom(int steps, POINT cursor)
-{
-    return m_pdf ? m_pdf->Zoom(steps, cursor) : false;
-}
-
-bool PptxPreviewer::ResetZoom()
-{
-    return m_pdf ? m_pdf->ResetZoom() : false;
-}
-
-bool PptxPreviewer::CanRotate() const
-{
-    return m_pdf ? m_pdf->CanRotate() : false;
-}
-
-int PptxPreviewer::Rotation() const
-{
-    return m_pdf ? m_pdf->Rotation() : 0;
-}
-
-bool PptxPreviewer::Rotate(int steps)
-{
-    return m_pdf ? m_pdf->Rotate(steps) : false;
-}
-
-void PptxPreviewer::OnSurfaceClick()
-{
-    if (m_pdf)
-    {
-        m_pdf->OnSurfaceClick();
-    }
-}
-
-void PptxPreviewer::OnPointerHover(bool hovered)
-{
-    if (m_pdf)
-    {
-        m_pdf->OnPointerHover(hovered);
-    }
-}
-
-bool PptxPreviewer::OnPointerDown(POINT point)
-{
-    return m_pdf ? m_pdf->OnPointerDown(point) : false;
-}
-
-void PptxPreviewer::OnPointerMove(POINT point)
-{
-    if (m_pdf)
-    {
-        m_pdf->OnPointerMove(point);
-    }
-}
-
-void PptxPreviewer::OnPointerUp()
-{
-    if (m_pdf)
-    {
-        m_pdf->OnPointerUp();
-    }
+    return m_slide_sizes[index];
 }
