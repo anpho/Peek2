@@ -91,13 +91,16 @@ jobs:
         run: |
           .\tools\build\package-release.ps1 -Platform x64 -Configuration Release
 
-      - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/')
+      # Both triggers publish. workflow_dispatch starts the draft that a maintainer
+      # reviews and publishes by hand; publishing that draft creates the tag, and the
+      # tag push then re-runs this workflow to refresh the assets of the now-public
+      # release. Nothing is ever published automatically by this workflow.
+      - name: Publish the release draft
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = $env:GITHUB_REF_NAME
+          $tag = "v$env:PEEK2_VERSION"
           $version = $env:PEEK2_VERSION
 
           # Prefer the notes kept in the repository; fall back to a one-liner.
@@ -108,17 +111,23 @@ jobs:
           }
 
           $assets = 'artifacts\release\peek2.zip', 'artifacts\release\peek2_setup.exe'
+          foreach ($asset in $assets) {
+            if (-not (Test-Path $asset)) {
+              throw "Release asset '$asset' is missing."
+            }
+          }
 
-          # The release may already exist: a tag created by publishing a draft replaces
-          # this step, and the tag push arrives afterwards. Update it in place instead of
-          # failing on an existing release.
+          # gh release view also finds drafts, so an existing entry is updated in place
+          # instead of failing. --draft is only passed when creating, so a release that
+          # a maintainer already published is never pulled back into draft state.
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release edit $tag --title "Peek2 $version" --notes-file $notesFile
             gh release upload $tag $assets --clobber
           } else {
-            gh release create $tag $assets --title "Peek2 $version" --notes-file $notesFile
+            gh release create $tag $assets --draft --title "Peek2 $version" --notes-file $notesFile
           }
+          Write-Host "[RELEASE] Draft ready: $tag"
 
       - name: Upload the release files
         if: always()

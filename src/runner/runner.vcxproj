@@ -61,7 +61,6 @@
     </ClCompile>
     <ClCompile Include="powertoy_module.cpp" />
     <ClCompile Include="main.cpp" />
-  <ClCompile Include="quick_access_host.cpp" />
     <ClCompile Include="restart_elevated.cpp" />
     <ClCompile Include="centralized_kb_hook.cpp" />
     <ClCompile Include="settings_telemetry.cpp" />
@@ -78,7 +77,6 @@
     <ClInclude Include="bug_report.h" />
     <ClInclude Include="bug_report_dialog.h" />
     <ClInclude Include="centralized_hotkeys.h" />
-  <ClInclude Include="quick_access_host.h" />
     <ClInclude Include="general_settings.h" />
     <ClInclude Include="general_settings_reader.h" />
     <ClInclude Include="hotkey_conflict_detector.h" />
