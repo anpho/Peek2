@@ -931,14 +931,16 @@ bool PagedPreviewer::Zoom(int steps, POINT cursor)
 
     const double previous = m_zoom;
     index = std::clamp(index + steps, 0, static_cast<int>(std::size(kLevels)) - 1);
-    m_zoom = kLevels[index];
-    if (std::abs(m_zoom - previous) < 0.001)
+    const double next_zoom = kLevels[index];
+    if (std::abs(next_zoom - previous) < 0.001)
     {
         return false;
     }
 
-    // Keep the point under the pointer at the same place inside the page.
+    // Capture the page rectangle BEFORE changing the zoom level. PageRect() uses m_zoom,
+    // so taking it after the assignment would anchor against the new (wrong) rectangle.
     const RECT before = PageRect();
+    m_zoom = next_zoom;
     const double width = static_cast<double>(before.right) - before.left;
     const double height = static_cast<double>(before.bottom) - before.top;
     if (width > 0 && height > 0)

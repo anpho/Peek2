@@ -580,7 +580,13 @@ size_t PptxPreviewer::OpenDocument(const FileItem&)
 
 HBITMAP PptxPreviewer::RenderPage(size_t index, int width, int height)
 {
-    m_requested_slide = index;
+    // Only the page the user is looking at may jump the export queue. A thumbnail
+    // request must not push the visible page back behind another slide.
+    if (index == CurrentPage())
+    {
+        m_requested_slide = index;
+    }
+
     const std::wstring path = SlidePath(index);
 
     // The export thread writes slides one by one. Waiting here happens on the render
