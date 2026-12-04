@@ -102,6 +102,27 @@ FloatingToolbar::~FloatingToolbar()
     ReleaseSurface();
 }
 
+void FloatingToolbar::OnDestroy()
+{
+    // The tooltip is a separate popup. Deactivate it explicitly and destroy it
+    // before the toolbar goes away, so no popup is left above a closed preview.
+    if (m_tooltip)
+    {
+        TOOLINFO info{};
+        info.cbSize = sizeof(info);
+        info.hwnd = m_hWnd;
+        info.uId = static_cast<UINT_PTR>(Part::Close);
+        ::SendMessageW(m_tooltip, TTM_TRACKACTIVATE, FALSE, reinterpret_cast<LPARAM>(&info));
+        if (::IsWindow(m_tooltip))
+        {
+            ::DestroyWindow(m_tooltip);
+        }
+        m_tooltip = nullptr;
+    }
+    KillTimer(kIdleTimerId);
+    KillTimer(kHideTimerId);
+}
+
 BOOL FloatingToolbar::Create(HWND owner, HWND anchor, Delegate* delegate)
 {
     m_delegate = delegate;
@@ -240,6 +261,18 @@ void FloatingToolbar::Hide()
 
     KillTimer(kIdleTimerId);
     KillTimer(kHideTimerId);
+
+    // A tracked tooltip is a separate popup window. Hiding the toolbar alone
+    // leaves it on screen, so deactivate it before the toolbar disappears.
+    if (m_tooltip)
+    {
+        TOOLINFO info{};
+        info.cbSize = sizeof(info);
+        info.hwnd = m_hWnd;
+        info.uId = static_cast<UINT_PTR>(Part::Close);
+        ::SendMessageW(m_tooltip, TTM_TRACKACTIVATE, FALSE, reinterpret_cast<LPARAM>(&info));
+    }
+    m_hot = Part::None;
 
     if (m_visible)
     {
@@ -840,10 +873,13 @@ void FloatingToolbar::ShowTooltip(Part part)
 
     if (part == Part::None || part == Part::Caption)
     {
+        // TTM_TRACKACTIVATE needs the id of a registered tool. Part::None is not
+        // registered, so use any real one - the tooltip control deactivates
+        // whichever tracked tool is active regardless of the id passed here.
         TOOLINFO info{};
         info.cbSize = sizeof(info);
         info.hwnd = m_hWnd;
-        info.uId = static_cast<UINT_PTR>(part);
+        info.uId = static_cast<UINT_PTR>(Part::Close);
         ::SendMessageW(m_tooltip, TTM_TRACKACTIVATE, FALSE, reinterpret_cast<LPARAM>(&info));
         return;
     }

@@ -78,6 +78,7 @@ public:
 
     BEGIN_MSG_MAP(FloatingToolbar)
         MSG_WM_CREATE(OnCreate)
+        MSG_WM_DESTROY(OnDestroy)
         MSG_WM_ERASEBKGND(OnEraseBackground)
         MSG_WM_TIMER(OnTimer)
         MSG_WM_MOUSEMOVE(OnMouseMove)
@@ -122,6 +123,7 @@ private:
     void ReleaseSurface();
 
     int OnCreate(LPCREATESTRUCT);
+    void OnDestroy();
     BOOL OnEraseBackground(HDC);
     void OnTimer(UINT_PTR);
     void OnMouseMove(UINT, CPoint);
