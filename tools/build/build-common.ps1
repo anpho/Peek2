@@ -298,6 +298,21 @@ function Test-VsHasNativeTools {
 }
 
 function Ensure-VsDevEnvironment {
+    # MSBuild's tool task cannot handle both HTTP_PROXY and http_proxy (or their HTTPS
+    # counterparts): the case-insensitive environment dictionary throws MSB6001 before
+    # cl.exe starts. Normalize the lowercase spellings into the uppercase ones, then
+    # remove the duplicates. The proxy itself is kept, including one at localhost:1080.
+    foreach ($lower in @('http_proxy', 'https_proxy')) {
+        $upper = $lower.ToUpperInvariant()
+        $lowerValue = [Environment]::GetEnvironmentVariable($lower, 'Process')
+        $upperValue = [Environment]::GetEnvironmentVariable($upper, 'Process')
+        if ($lowerValue -and -not $upperValue) {
+            [Environment]::SetEnvironmentVariable($upper, $lowerValue, 'Process')
+        }
+
+        [Environment]::SetEnvironmentVariable($lower, $null, 'Process')
+    }
+
     $OriginalLocationForVsInit = Get-Location
     try {
 

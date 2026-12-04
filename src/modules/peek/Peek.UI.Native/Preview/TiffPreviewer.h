@@ -16,7 +16,7 @@ public:
 protected:
     size_t OpenDocument(const FileItem& item) override;
     HBITMAP RenderPage(size_t index, int width, int height) override;
-    SIZE PageNaturalSize(size_t index) const override;
+    SIZE DocumentPageNaturalSize(size_t index) const override;
     void CloseDocument() override;
 
 private:

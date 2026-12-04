@@ -175,7 +175,7 @@ HBITMAP TiffPreviewer::RenderPage(size_t index, int width, int height)
     return bitmap;
 }
 
-SIZE TiffPreviewer::PageNaturalSize(size_t index) const
+SIZE TiffPreviewer::DocumentPageNaturalSize(size_t index) const
 {
     if (index >= m_page_sizes.size())
     {

@@ -81,6 +81,8 @@ BEGIN
     31 "Size: {0}"
     32 "Modified: {0}"
     33 "Based on PowerToys Peek"
+    34 "Rotate left"
+    35 "Rotate right"
 END
 
 STRINGTABLE
@@ -119,6 +121,8 @@ BEGIN
     31 "大小：{0}"
     32 "修改时间：{0}"
     33 "基于 PowerToys Peek"
+    34 "向左旋转"
+    35 "向右旋转"
 END
 
 1 VERSIONINFO

@@ -34,6 +34,10 @@ public:
         virtual void OnToolbarToggleMaximize() = 0;
         virtual void OnToolbarClose() = 0;
 
+        // Documents made of pages can be rotated; other previews hide the buttons.
+        virtual bool CanRotate() const = 0;
+        virtual void OnToolbarRotate(int steps) = 0;
+
         virtual bool IsPinned() const = 0;
         virtual bool IsWindowMaximized() const = 0;
 
@@ -94,6 +98,8 @@ private:
         Pin,
         Minimize,
         Maximize,
+        RotateLeft,
+        RotateRight,
         Close,
     };
 
@@ -158,5 +164,7 @@ private:
     RECT m_pin{};
     RECT m_minimize{};
     RECT m_maximize{};
+    RECT m_rotate_left{};
+    RECT m_rotate_right{};
     RECT m_close{};
 };

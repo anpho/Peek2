@@ -957,6 +957,19 @@ void PeekWindow::OnToolbarClose()
     Hide();
 }
 
+bool PeekWindow::CanRotate() const
+{
+    return m_preview.CanRotate();
+}
+
+void PeekWindow::OnToolbarRotate(int steps)
+{
+    if (m_preview.Rotate(steps))
+    {
+        ResizeToPreview();
+    }
+}
+
 bool PeekWindow::IsPinned() const
 {
     return m_pinned;

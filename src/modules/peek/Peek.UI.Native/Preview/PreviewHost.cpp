@@ -6,6 +6,7 @@
 #include "InfoPreviewer.h"
 #include "MediaPreviewer.h"
 #include "PdfPreviewer.h"
+#include "PptxPreviewer.h"
 #include "ShellPreviewHandlerPreviewer.h"
 #include "ShellThumbnailPreviewer.h"
 #include "HtmlPreviewer.h"
@@ -22,6 +23,13 @@ int PreviewHost::OnCreate(LPCREATESTRUCT)
 void PreviewHost::OnDestroy()
 {
     KillTimer(kAnimationTimerId);
+    if (m_previewer)
+    {
+        // A render worker may still finish after the window is gone. Do not let it post
+        // into a handle that Windows could reuse for another window.
+        m_previewer->SetHostWindow(nullptr);
+    }
+
     DestroyPreviewer();
     ReleaseBuffer();
 }
@@ -112,8 +120,10 @@ void PreviewHost::SetPreviewer(std::unique_ptr<IPreviewer> previewer)
     if (m_previewer)
     {
         // The previewer needs the resolution before it can report the size of its
-        // content, so it is set as soon as the previewer is known.
+        // content, so it is set as soon as the previewer is known. The window handle
+        // is needed by previewers that render on a worker thread.
         m_previewer->SetDpi(m_dpi);
+        m_previewer->SetHostWindow(m_hWnd);
     }
 
     UpdateAnimationTimer();
@@ -193,6 +203,20 @@ void PreviewHost::CreatePreviewer()
         }
 
         PEEK_TRACE("CreatePreviewer: tiff preview failed");
+    }
+
+    // PowerPoint documents are converted to a temporary PDF so that they use the same
+    // page sized window and thumbnail strip as every other paged document.
+    if (PptxPreviewer::IsSupported(*m_item))
+    {
+        auto previewer = std::make_unique<PptxPreviewer>();
+        if (previewer->Load(*m_item))
+        {
+            SetPreviewer(std::move(previewer));
+            return;
+        }
+
+        PEEK_TRACE("CreatePreviewer: pptx preview failed");
     }
 
     // The documents written in markdown and the web pages are drawn by the
@@ -493,15 +517,30 @@ void PreviewHost::OnCaptureChanged(HWND)
 
 BOOL PreviewHost::OnMouseWheel(UINT flags, short delta, CPoint point)
 {
+    const bool tracing = peek_trace::Enabled();
+    const ULONGLONG started = tracing ? GetTickCount64() : 0;
+    const auto finish = [&](BOOL result) {
+        if (tracing)
+        {
+            PEEK_TRACE("wheel delta=%d ctrl=%d handled=%d ui_elapsed=%llums",
+                       delta,
+                       (flags & MK_CONTROL) != 0 ? 1 : 0,
+                       result ? 1 : 0,
+                       GetTickCount64() - started);
+        }
+
+        return result;
+    };
+
     if (!m_previewer || delta == 0)
     {
-        return FALSE;
+        return finish(FALSE);
     }
 
     const int steps = -delta / WHEEL_DELTA;
     if (steps == 0)
     {
-        return FALSE;
+        return finish(FALSE);
     }
 
     // Ctrl + wheel zooms the preview, the plain wheel scrolls it. Turning the wheel away from
@@ -513,11 +552,11 @@ BOOL PreviewHost::OnMouseWheel(UINT flags, short delta, CPoint point)
 
         if (!m_previewer->Zoom(-steps, cursor))
         {
-            return FALSE;
+            return finish(FALSE);
         }
 
         Invalidate(FALSE);
-        return TRUE;
+        return finish(TRUE);
     }
 
     POINT cursor{ point.x, point.y };
@@ -525,15 +564,23 @@ BOOL PreviewHost::OnMouseWheel(UINT flags, short delta, CPoint point)
 
     if (!m_previewer->Scroll(steps, cursor))
     {
-        return FALSE;
+        return finish(FALSE);
     }
 
     Invalidate(FALSE);
-    return TRUE;
+    return finish(TRUE);
 }
 
-void PreviewHost::OnMouseMove(UINT, CPoint)
+void PreviewHost::OnMouseMove(UINT, CPoint point)
 {
+    // A drag that started on the preview must be forwarded to the previewer: this is what
+    // pans a zoomed page or picture. The previewer checks its own dragging state.
+    if (m_dragging && m_previewer)
+    {
+        m_previewer->OnPointerMove(point);
+        Invalidate(FALSE);
+    }
+
     if (!m_mouse_tracked)
     {
         TRACKMOUSEEVENT track{ sizeof(track), TME_LEAVE, m_hWnd, 0 };
@@ -572,6 +619,17 @@ LRESULT PreviewHost::OnSizeChanged(UINT, WPARAM, LPARAM, BOOL&)
     if (m_delegate)
     {
         m_delegate->OnPreviewSizeChanged();
+    }
+
+    return 0;
+}
+
+LRESULT PreviewHost::OnRenderCompleted(UINT, WPARAM, LPARAM, BOOL&)
+{
+    if (m_previewer)
+    {
+        m_previewer->OnRenderCompleted();
+        Invalidate(FALSE);
     }
 
     return 0;

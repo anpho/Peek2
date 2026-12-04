@@ -148,7 +148,8 @@ int FloatingToolbar::OnCreate(LPCREATESTRUCT)
         // Every button gets its own tool, so that the tooltip control finds the button under
         // the pointer by itself. A single tool would always show the text of the button the
         // pointer was on before.
-        for (Part part : { Part::OpenWith, Part::Pin, Part::Minimize, Part::Maximize, Part::Close })
+        for (Part part : { Part::OpenWith, Part::Pin, Part::Minimize, Part::Maximize,
+                           Part::RotateLeft, Part::RotateRight, Part::Close })
         {
             TOOLINFO info{};
             info.cbSize = sizeof(info);
@@ -168,6 +169,8 @@ int FloatingToolbar::OnCreate(LPCREATESTRUCT)
     m_tooltips[static_cast<size_t>(Part::Pin)] = i18n::Get(StringId::TooltipPin);
     m_tooltips[static_cast<size_t>(Part::Minimize)] = i18n::Get(StringId::TooltipMinimize);
     m_tooltips[static_cast<size_t>(Part::Maximize)] = i18n::Get(StringId::TooltipMaximize);
+    m_tooltips[static_cast<size_t>(Part::RotateLeft)] = i18n::Get(StringId::TooltipRotateLeft);
+    m_tooltips[static_cast<size_t>(Part::RotateRight)] = i18n::Get(StringId::TooltipRotateRight);
     m_tooltips[static_cast<size_t>(Part::Close)] = i18n::Get(StringId::TooltipClose);
 
     return 0;
@@ -354,9 +357,11 @@ void FloatingToolbar::Layout()
     const int button_width = Scale(38);
     const int pin_width = Scale(34);
     const bool has_open_with = m_delegate && !m_delegate->OpenWithAppName().empty();
+    const bool can_rotate = m_delegate && m_delegate->CanRotate();
 
     const int buttons_width = close_width + button_width + button_width + pin_width +
-                              (has_open_with ? button_width : 0);
+                              (has_open_with ? button_width : 0) +
+                              (can_rotate ? 2 * button_width : 0);
 
     HFONT text_font = CreateUiFont(Scale(12), FW_NORMAL);
     HFONT bold_font = CreateUiFont(Scale(12), FW_SEMIBOLD);
@@ -413,6 +418,16 @@ void FloatingToolbar::Layout()
     right = m_maximize.left;
     m_minimize = { right - button_width, 0, right, height };
     right = m_minimize.left;
+    m_rotate_left = {};
+    m_rotate_right = {};
+    if (can_rotate)
+    {
+        m_rotate_right = { right - button_width, 0, right, height };
+        right = m_rotate_right.left;
+        m_rotate_left = { right - button_width, 0, right, height };
+        right = m_rotate_left.left;
+    }
+
     m_pin = { right - pin_width, 0, right, height };
     right = m_pin.left;
     m_open_with = {};
@@ -705,6 +720,18 @@ void FloatingToolbar::PaintButtons(HDC dc)
                 m_hot == Part::Maximize,
                 kHoverColor);
     PaintButton(dc,
+                m_rotate_left,
+                L'\xE7A7',
+                kTextColor,
+                m_hot == Part::RotateLeft,
+                kHoverColor);
+    PaintButton(dc,
+                m_rotate_right,
+                L'\xE7A8',
+                kTextColor,
+                m_hot == Part::RotateRight,
+                kHoverColor);
+    PaintButton(dc,
                 m_close,
                 L'\xE8BB',
                 m_hot == Part::Close ? RGB(255, 255, 255) : kTextColor,
@@ -727,6 +754,16 @@ FloatingToolbar::Part FloatingToolbar::HitTest(POINT point) const
     if (m_minimize.right > m_minimize.left && PtInRect(&m_minimize, point))
     {
         return Part::Minimize;
+    }
+
+    if (m_rotate_left.right > m_rotate_left.left && PtInRect(&m_rotate_left, point))
+    {
+        return Part::RotateLeft;
+    }
+
+    if (m_rotate_right.right > m_rotate_right.left && PtInRect(&m_rotate_right, point))
+    {
+        return Part::RotateRight;
     }
 
     if (m_pin.right > m_pin.left && PtInRect(&m_pin, point))
@@ -777,7 +814,8 @@ void FloatingToolbar::UpdateTooltips()
 
     // The position of the buttons is only known after the layout, so the tools get their
     // rectangles every time it changes.
-    for (Part part : { Part::OpenWith, Part::Pin, Part::Minimize, Part::Maximize, Part::Close })
+    for (Part part : { Part::OpenWith, Part::Pin, Part::Minimize, Part::Maximize,
+                       Part::RotateLeft, Part::RotateRight, Part::Close })
     {
         TOOLINFO info{};
         info.cbSize = sizeof(info);
@@ -839,6 +877,10 @@ RECT FloatingToolbar::PartRect(Part part) const
         return m_minimize;
     case Part::Maximize:
         return m_maximize;
+    case Part::RotateLeft:
+        return m_rotate_left;
+    case Part::RotateRight:
+        return m_rotate_right;
     case Part::Close:
         return m_close;
     default:
@@ -951,6 +993,12 @@ void FloatingToolbar::OnLButtonUp(UINT, CPoint point)
         break;
     case Part::Maximize:
         m_delegate->OnToolbarToggleMaximize();
+        break;
+    case Part::RotateLeft:
+        m_delegate->OnToolbarRotate(-1);
+        break;
+    case Part::RotateRight:
+        m_delegate->OnToolbarRotate(1);
         break;
     case Part::Close:
         m_delegate->OnToolbarClose();

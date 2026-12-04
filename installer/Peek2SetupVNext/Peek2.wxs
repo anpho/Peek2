@@ -14,7 +14,10 @@
                 Theme="rtfLicense" 
                 ThemeFile="$(var.RepoDir)\installer\Peek2SetupVNext\RtfTheme.xml"/>
             <Payload Name="Peek2.ico" SourceFile="$(var.BinDir)Peek2.ico" Compressed="yes" />
-            <Payload Name="SilentFilesInUseBAFunction.dll" SourceFile="$(var.RepoDir)installer\$(var.Peek2Platform)\Release\SilentFilesInUseBAFunction.dll" Compressed="yes" bal:BAFunctions="yes" />
+            <!-- Do not load a BA Functions DLL here. The former SilentFilesInUseBAFunction.dll
+                 only suppressed the FilesInUse dialog, but it mixed a static UCRT with WiX's
+                 precompiled BA Functions/dutil libraries and could fail to load after UAC
+                 elevation, causing WixStdBA to exit silently without any UI. -->
         </BootstrapperApplication>
 
 

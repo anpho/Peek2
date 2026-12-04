@@ -40,6 +40,20 @@ public:
     // Posted by a previewer when the natural size of its content becomes known.
     static constexpr UINT SizeChangedMessage() { return WM_APP + 0x2C; }
 
+    // Documents can be rotated in 90 degree steps.
+    bool CanRotate() const { return m_previewer && m_previewer->CanRotate(); }
+    int Rotation() const { return m_previewer ? m_previewer->Rotation() : 0; }
+    bool Rotate(int steps)
+    {
+        if (!m_previewer || !m_previewer->Rotate(steps))
+        {
+            return false;
+        }
+
+        Invalidate(FALSE);
+        return true;
+    }
+
     BEGIN_MSG_MAP(PreviewHost)
         MSG_WM_CREATE(OnCreate)
         MSG_WM_DESTROY(OnDestroy)
@@ -55,6 +69,7 @@ public:
         MSG_WM_MOUSEWHEEL(OnMouseWheel)
         MSG_WM_TIMER(OnTimer)
         MESSAGE_HANDLER(SizeChangedMessage(), OnSizeChanged)
+        MESSAGE_HANDLER(PreviewRenderCompletedMessage(), OnRenderCompleted)
     END_MSG_MAP()
 
 private:
@@ -95,6 +110,7 @@ private:
     BOOL OnMouseWheel(UINT, short, CPoint);
     void OnTimer(UINT_PTR);
     LRESULT OnSizeChanged(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnRenderCompleted(UINT, WPARAM, LPARAM, BOOL&);
 
     void CreatePreviewer();
     void DestroyPreviewer();
