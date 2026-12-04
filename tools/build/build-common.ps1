@@ -111,7 +111,10 @@ function RunMSBuild {
     }
 
     if ($inCI) {
-        $base += '/clp:Summary;PerformanceSummary'
+        # Summary alone drops the compiler diagnostics, which left a failed CI build
+        # reporting only "Build failed" with no reason. Verbosity=minimal adds the
+        # errors and warnings back while still keeping the log short.
+        $base += '/clp:Summary;PerformanceSummary;Verbosity=minimal'
     } else {
         # Local logs go to <repo>\artifacts\logs\<project name>\, not the project folder:
         # the context-menu projects run MakeAppx on their own folder before compiling, and
