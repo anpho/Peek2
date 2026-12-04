@@ -36,7 +36,7 @@ namespace
             return {};
         }
 
-        std::string result(static_cast<size_t>(needed - 1), '\0');
+        std::string result(static_cast<size_t>(needed) - 1, '\0');
         WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, result.data(), needed, nullptr, nullptr);
         return result;
     }

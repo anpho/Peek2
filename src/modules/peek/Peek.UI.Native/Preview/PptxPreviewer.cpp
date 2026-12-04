@@ -38,7 +38,7 @@ namespace
     };
 
     // Applies n first, then m.
-    Transform Compose(const Transform& m, const Transform& n)
+    constexpr Transform Compose(const Transform& m, const Transform& n)
     {
         Transform result;
         result.a = m.a * n.a + m.c * n.b;
@@ -50,7 +50,7 @@ namespace
         return result;
     }
 
-    Transform Translate(double x, double y)
+    constexpr Transform Translate(double x, double y)
     {
         Transform result;
         result.e = x;
@@ -58,7 +58,7 @@ namespace
         return result;
     }
 
-    Transform ScaleBy(double x, double y)
+    constexpr Transform ScaleBy(double x, double y)
     {
         Transform result;
         result.a = x;
@@ -76,7 +76,7 @@ namespace
         return result;
     }
 
-    XFORM ToXform(const Transform& transform)
+    constexpr XFORM ToXform(const Transform& transform)
     {
         XFORM result{};
         result.eM11 = static_cast<FLOAT>(transform.a);
@@ -464,7 +464,7 @@ namespace
             for (int row = 0; row < height; ++row)
             {
                 const auto* from = source + static_cast<size_t>(row) * static_cast<size_t>(width) * 4;
-                auto* to = m_pixels + static_cast<size_t>(box.top + row) * static_cast<size_t>(m_stride) +
+                auto* to = m_pixels + (static_cast<size_t>(box.top) + static_cast<size_t>(row)) * static_cast<size_t>(m_stride) +
                            static_cast<size_t>(box.left) * 4;
 
                 for (int column = 0; column < width; ++column)
