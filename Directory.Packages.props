@@ -5,16 +5,16 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- The native modules use the projection headers of the C++/WinRT runtime. -->
-    <PackageVersion Include="Microsoft.Windows.CppWinRT" Version="2.0.250303.1" />
+    <PackageVersion Include="Microsoft.Windows.CppWinRT" Version="3.1.261203.4" />
     <PackageVersion Include="Microsoft.Windows.ImplementationLibrary" Version="1.0.260126.7" />
     <!-- The union metadata of the Windows SDK is needed to generate the projection headers. -->
-    <PackageVersion Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.9169" />
+    <PackageVersion Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
     <!-- The installer is built with WiX. -->
-    <PackageVersion Include="WixToolset.Bal.wixext" Version="5.0.2" />
-    <PackageVersion Include="WixToolset.BootstrapperApplicationApi" Version="5.0.2" />
-    <PackageVersion Include="WixToolset.NetFx.wixext" Version="5.0.2" />
-    <PackageVersion Include="WixToolset.UI.wixext" Version="5.0.2" />
-    <PackageVersion Include="WixToolset.Util.wixext" Version="5.0.2" />
-    <PackageVersion Include="WixToolset.WixStandardBootstrapperApplicationFunctionApi" Version="5.0.2" />
+    <PackageVersion Include="WixToolset.Bal.wixext" Version="6.0.2" />
+    <PackageVersion Include="WixToolset.BootstrapperApplicationApi" Version="6.0.2" />
+    <PackageVersion Include="WixToolset.NetFx.wixext" Version="6.0.2" />
+    <PackageVersion Include="WixToolset.UI.wixext" Version="6.0.2" />
+    <PackageVersion Include="WixToolset.Util.wixext" Version="6.0.2" />
+    <PackageVersion Include="WixToolset.WixStandardBootstrapperApplicationFunctionApi" Version="6.0.2" />
   </ItemGroup>
 </Project>
