@@ -281,7 +281,7 @@ namespace
 
     // Characters that may be broken apart when a line is too long. Chinese, Japanese and
     // Korean text has no spaces, so a line can only be broken between two of these.
-    bool IsWideCharacter(wchar_t c)
+    constexpr bool IsWideCharacter(wchar_t c)
     {
         return (c >= 0x1100 && c <= 0x11FF) || // Hangul Jamo
                (c >= 0x2E80 && c <= 0x303F) || // CJK radicals and punctuation
