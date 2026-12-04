@@ -441,7 +441,18 @@ void PagedPreviewer::QueueRender(const RenderJob& job)
     std::erase_if(m_render_queue, [&](const RenderJob& pending) {
         return pending.kind == job.kind && pending.index == job.index;
     });
-    m_render_queue.push_back(job);
+
+    // The current page is what the user is looking at. Always put it ahead of queued
+    // thumbnails; the thumbnails are still lazy, but they must never delay the page.
+    if (job.kind == RenderKind::Page)
+    {
+        m_render_queue.push_front(job);
+    }
+    else
+    {
+        m_render_queue.push_back(job);
+    }
+
     m_render_cv.notify_one();
 }
 
@@ -725,6 +736,11 @@ void PagedPreviewer::Paint(HDC dc, const RECT& client)
     FillRect(dc, &view, canvas);
     DeleteObject(canvas);
 
+    // Queue the visible page before any thumbnail. The sharp render is produced on the
+    // worker thread while a cached bitmap is stretched immediately below, so the first
+    // page appears before the strip starts loading.
+    EnsurePageBitmap();
+
     // The thumbnail strip.
     if (m_page_count > 1)
     {
@@ -784,7 +800,6 @@ void PagedPreviewer::Paint(HDC dc, const RECT& client)
 
     // The current page. A cached bitmap is stretched to the new size right away; the
     // sharp render catches up on the worker thread.
-    EnsurePageBitmap();
     const RECT page = PageRect();
     if (m_page_bitmap && page.right > page.left && page.bottom > page.top)
     {
