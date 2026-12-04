@@ -6,6 +6,7 @@
   "license": "MIT",
   "dependencies": [
     "libwebp",
+    "miniz",
     "spdlog"
   ],
   "builtin-baseline": "aa51188912cc6622d21fef9663697914f94e2855"
