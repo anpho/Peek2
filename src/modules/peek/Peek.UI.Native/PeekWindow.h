@@ -54,6 +54,8 @@ public:
     void OnToolbarMinimize() override;
     void OnToolbarToggleMaximize() override;
     void OnToolbarClose() override;
+    bool CanRotate() const override;
+    void OnToolbarRotate(int steps) override;
     bool IsPinned() const override;
     bool IsWindowMaximized() const override;
     std::wstring OpenWithAppName() const override;

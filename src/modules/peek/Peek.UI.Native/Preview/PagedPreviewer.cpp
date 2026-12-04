@@ -1,5 +1,8 @@
 #include "pch.h"
 #include "PagedPreviewer.h"
+#include "Trace.h"
+
+#include <algorithm>
 
 namespace
 {
@@ -18,10 +21,143 @@ namespace
     constexpr COLORREF kCanvasColor = RGB(46, 46, 50);
     constexpr COLORREF kStripColor = RGB(30, 30, 34);
     constexpr COLORREF kSelectionColor = RGB(0, 120, 215);
+
+    // Rotates a 32bpp DIB in 90 degree steps. The work happens on the render worker so
+    // that the UI thread never copies a multi-megapixel bitmap.
+    HBITMAP RotateBitmap(HBITMAP source, int rotation)
+    {
+        if (!source || rotation == 0)
+        {
+            return source;
+        }
+
+        BITMAP bitmap{};
+        if (GetObject(source, sizeof(bitmap), &bitmap) == 0 || bitmap.bmBitsPixel != 32)
+        {
+            return source;
+        }
+
+        const int source_width = bitmap.bmWidth;
+        const int source_height = std::abs(bitmap.bmHeight);
+        if (source_width <= 0 || source_height <= 0)
+        {
+            return source;
+        }
+
+        std::vector<uint8_t> input(static_cast<size_t>(source_width) * source_height * 4);
+        BITMAPINFO source_info{};
+        source_info.bmiHeader.biSize = sizeof(source_info.bmiHeader);
+        source_info.bmiHeader.biWidth = source_width;
+        source_info.bmiHeader.biHeight = -source_height;
+        source_info.bmiHeader.biPlanes = 1;
+        source_info.bmiHeader.biBitCount = 32;
+        source_info.bmiHeader.biCompression = BI_RGB;
+
+        HDC screen = GetDC(nullptr);
+        if (!screen || GetDIBits(screen,
+                                 source,
+                                 0,
+                                 source_height,
+                                 input.data(),
+                                 &source_info,
+                                 DIB_RGB_COLORS) == 0)
+        {
+            if (screen)
+            {
+                ReleaseDC(nullptr, screen);
+            }
+
+            return source;
+        }
+
+        const bool swaps = rotation == 90 || rotation == 270;
+        const int target_width = swaps ? source_height : source_width;
+        const int target_height = swaps ? source_width : source_height;
+        std::vector<uint8_t> output(static_cast<size_t>(target_width) * target_height * 4);
+
+        for (int y = 0; y < source_height; ++y)
+        {
+            for (int x = 0; x < source_width; ++x)
+            {
+                int target_x = x;
+                int target_y = y;
+                switch (rotation)
+                {
+                case 90:
+                    target_x = source_height - 1 - y;
+                    target_y = x;
+                    break;
+                case 180:
+                    target_x = source_width - 1 - x;
+                    target_y = source_height - 1 - y;
+                    break;
+                case 270:
+                    target_x = y;
+                    target_y = source_width - 1 - x;
+                    break;
+                default:
+                    break;
+                }
+
+                const size_t from = (static_cast<size_t>(y) * source_width + x) * 4;
+                const size_t to = (static_cast<size_t>(target_y) * target_width + target_x) * 4;
+                std::copy_n(input.begin() + static_cast<std::ptrdiff_t>(from), 4, output.begin() + static_cast<std::ptrdiff_t>(to));
+            }
+        }
+
+        BITMAPINFO target_info{};
+        target_info.bmiHeader.biSize = sizeof(target_info.bmiHeader);
+        target_info.bmiHeader.biWidth = target_width;
+        target_info.bmiHeader.biHeight = -target_height;
+        target_info.bmiHeader.biPlanes = 1;
+        target_info.bmiHeader.biBitCount = 32;
+        target_info.bmiHeader.biCompression = BI_RGB;
+
+        void* pixels = nullptr;
+        HBITMAP result = CreateDIBSection(nullptr, &target_info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+        if (result)
+        {
+            SetDIBits(screen, result, 0, target_height, output.data(), &target_info, DIB_RGB_COLORS);
+        }
+
+        ReleaseDC(nullptr, screen);
+        DeleteObject(source);
+        return result;
+    }
+
+    int BitmapWidth(HBITMAP bitmap)
+    {
+        BITMAP information{};
+        if (!bitmap || GetObject(bitmap, sizeof(information), &information) == 0)
+        {
+            return 0;
+        }
+
+        return information.bmWidth;
+    }
+
+    int BitmapHeight(HBITMAP bitmap)
+    {
+        BITMAP information{};
+        if (!bitmap || GetObject(bitmap, sizeof(information), &information) == 0)
+        {
+            return 0;
+        }
+
+        return std::abs(information.bmHeight);
+    }
+}
+
+PagedPreviewer::~PagedPreviewer()
+{
+    StopWorker();
+    ReleaseThumbnails();
+    ReleasePage();
 }
 
 bool PagedPreviewer::Load(const FileItem& item)
 {
+    StopWorker();
     ReleaseThumbnails();
     ReleasePage();
     ResetAttemptState();
@@ -37,8 +173,50 @@ bool PagedPreviewer::Load(const FileItem& item)
     m_pan_x = 0;
     m_pan_y = 0;
     m_thumb_scroll = 0;
+    m_rotation = 0;
     m_thumbnails.resize(m_page_count);
+    m_thumbnail_tokens.assign(m_page_count, 0);
+    m_page_token = 0;
     return true;
+}
+
+void PagedPreviewer::StopWorker()
+{
+    {
+        std::lock_guard lock(m_render_mutex);
+        if (!m_render_thread.joinable())
+        {
+            return;
+        }
+
+        m_render_stop = true;
+        m_render_queue.clear();
+        m_render_cv.notify_all();
+    }
+
+    m_render_thread.join();
+
+    // Results from a cancelled document must not be adopted by the next one.
+    std::lock_guard lock(m_render_mutex);
+    for (auto& result : m_render_results)
+    {
+        if (result.bitmap)
+        {
+            DeleteObject(result.bitmap);
+        }
+    }
+    m_render_results.clear();
+}
+
+void PagedPreviewer::StartWorker()
+{
+    if (m_render_thread.joinable())
+    {
+        return;
+    }
+
+    m_render_stop = false;
+    m_render_thread = std::thread(&PagedPreviewer::WorkerLoop, this);
 }
 
 void PagedPreviewer::ReleaseThumbnails()
@@ -53,6 +231,7 @@ void PagedPreviewer::ReleaseThumbnails()
     }
 
     m_thumbnails.clear();
+    m_thumbnail_tokens.clear();
 }
 
 void PagedPreviewer::ReleasePage()
@@ -64,11 +243,11 @@ void PagedPreviewer::ReleasePage()
     }
 
     m_page_render_page = static_cast<size_t>(-1);
-    m_page_render_zoom = -1.0;
     m_page_request_width = 0;
     m_page_request_height = 0;
     m_page_render_width = 0;
     m_page_render_height = 0;
+    m_page_token = 0;
     ResetAttemptState();
 }
 
@@ -81,6 +260,7 @@ void PagedPreviewer::ResetAttemptState()
     m_attempt_zoom = -1.0;
     m_attempt_width = 0;
     m_attempt_height = 0;
+    m_attempt_rotation = 0;
 }
 
 int PagedPreviewer::Scale(int value) const
@@ -192,6 +372,17 @@ RECT PagedPreviewer::PageRect() const
     return rect;
 }
 
+SIZE PagedPreviewer::PageNaturalSize(size_t index) const
+{
+    SIZE size = index < m_page_count ? DocumentPageNaturalSize(index) : SIZE{ 1, 1 };
+    if (m_rotation == 90 || m_rotation == 270)
+    {
+        std::swap(size.cx, size.cy);
+    }
+
+    return size;
+}
+
 void PagedPreviewer::ClampPan()
 {
     const RECT rect = PageRect();
@@ -226,31 +417,218 @@ void PagedPreviewer::ClampThumbScroll()
     m_thumb_scroll = std::clamp(m_thumb_scroll, 0, std::max(0, content - visible));
 }
 
+bool PagedPreviewer::IsCurrentJob(const RenderJob& job) const
+{
+    if (job.rotation != m_rotation)
+    {
+        return false;
+    }
+
+    if (job.kind == RenderKind::Page)
+    {
+        return job.token == m_page_token;
+    }
+
+    return job.index < m_thumbnail_tokens.size() && job.token == m_thumbnail_tokens[job.index];
+}
+
+void PagedPreviewer::QueueRender(const RenderJob& job)
+{
+    std::lock_guard lock(m_render_mutex);
+
+    // A wheel burst produces many zoom levels in a few milliseconds. Only the newest
+    // request for a given page is worth rendering.
+    std::erase_if(m_render_queue, [&](const RenderJob& pending) {
+        return pending.kind == job.kind && pending.index == job.index;
+    });
+
+    // The current page is what the user is looking at. Always put it ahead of queued
+    // thumbnails; the thumbnails are still lazy, but they must never delay the page.
+    if (job.kind == RenderKind::Page)
+    {
+        m_render_queue.push_front(job);
+    }
+    else
+    {
+        m_render_queue.push_back(job);
+    }
+
+    m_render_cv.notify_one();
+}
+
+void PagedPreviewer::WorkerLoop()
+{
+    for (;;)
+    {
+        RenderJob job;
+        {
+            std::unique_lock lock(m_render_mutex);
+            m_render_cv.wait(lock, [this] { return m_render_stop || !m_render_queue.empty(); });
+            if (m_render_stop && m_render_queue.empty())
+            {
+                return;
+            }
+
+            auto next = std::find_if(m_render_queue.begin(), m_render_queue.end(), [&](const RenderJob& pending) {
+                return IsCurrentJob(pending);
+            });
+            if (next == m_render_queue.end())
+            {
+                m_render_queue.clear();
+                continue;
+            }
+
+            job = *next;
+            m_render_queue.erase(next);
+        }
+
+        const ULONGLONG started = GetTickCount64();
+        HBITMAP bitmap = nullptr;
+        try
+        {
+            bitmap = RenderPage(job.index, job.width, job.height);
+            if (bitmap && job.rotation != 0)
+            {
+                bitmap = RotateBitmap(bitmap, job.rotation);
+            }
+        }
+        catch (...)
+        {
+            bitmap = nullptr;
+        }
+
+        PEEK_TRACE("paged render kind=%d page=%zu %dx%d rot=%d elapsed=%llums",
+                          static_cast<int>(job.kind),
+                          job.index,
+                          job.width,
+                          job.height,
+                          job.rotation,
+                          GetTickCount64() - started);
+
+        {
+            std::lock_guard lock(m_render_mutex);
+            m_render_results.push_back({ job, bitmap });
+        }
+
+        const HWND window = m_notify_hwnd.load();
+        if (window && ::IsWindow(window))
+        {
+            ::PostMessageW(window, PreviewRenderCompletedMessage(), 0, 0);
+        }
+    }
+}
+
+void PagedPreviewer::OnRenderCompleted()
+{
+    std::vector<RenderResult> results;
+    {
+        std::lock_guard lock(m_render_mutex);
+        results.swap(m_render_results);
+    }
+
+    for (auto& result : results)
+    {
+        if (!IsCurrentJob(result.job))
+        {
+            if (result.bitmap)
+            {
+                DeleteObject(result.bitmap);
+            }
+            continue;
+        }
+
+        if (result.job.kind == RenderKind::Page)
+        {
+            if (!result.bitmap)
+            {
+                continue;
+            }
+
+            if (m_page_bitmap)
+            {
+                DeleteObject(m_page_bitmap);
+            }
+
+            m_page_bitmap = result.bitmap;
+            m_page_render_page = result.job.index;
+            m_page_request_width = result.job.width;
+            m_page_request_height = result.job.height;
+            m_page_render_width = BitmapWidth(result.bitmap);
+            m_page_render_height = BitmapHeight(result.bitmap);
+        }
+        else if (result.job.index < m_thumbnails.size())
+        {
+            auto& thumbnail = m_thumbnails[result.job.index];
+            if (thumbnail.bitmap)
+            {
+                DeleteObject(thumbnail.bitmap);
+            }
+
+            thumbnail.bitmap = result.bitmap;
+            thumbnail.width = BitmapWidth(result.bitmap);
+            thumbnail.height = BitmapHeight(result.bitmap);
+            if (!result.bitmap)
+            {
+                m_thumbnail_tokens[result.job.index] = 0;
+            }
+        }
+        else if (result.bitmap)
+        {
+            DeleteObject(result.bitmap);
+        }
+    }
+}
+
+void PagedPreviewer::SetHostWindow(HWND window)
+{
+    m_notify_hwnd = window;
+}
+
 void PagedPreviewer::EnsureThumbnail(size_t index)
 {
-    if (index >= m_thumbnails.size() || m_thumbnails[index].bitmap)
+    if (index >= m_thumbnails.size() || m_thumbnails[index].bitmap ||
+        (m_thumbnail_tokens[index] != 0))
     {
         return;
     }
 
+    // Render the unrotated page, then rotate the bitmap. The renderer expects the
+    // document's own aspect ratio, not the rotated one.
+    const SIZE natural = DocumentPageNaturalSize(index);
     const int width = Scale(kThumbnailWidth);
-    const int height = ThumbnailHeight(index);
+    const int height = natural.cx > 0
+                           ? std::max(1, static_cast<int>(static_cast<double>(width) * natural.cy / natural.cx))
+                           : width;
+
+    if (SupportsAsyncRendering())
+    {
+        StartWorker();
+        RenderJob job;
+        job.kind = RenderKind::Thumbnail;
+        job.index = index;
+        job.width = width;
+        job.height = height;
+        job.rotation = m_rotation;
+        job.token = ++m_next_token;
+        m_thumbnail_tokens[index] = job.token;
+        QueueRender(job);
+        return;
+    }
+
     HBITMAP bitmap = RenderPage(index, width, height);
+    if (bitmap && m_rotation != 0)
+    {
+        bitmap = RotateBitmap(bitmap, m_rotation);
+    }
+
     if (!bitmap)
     {
         return;
     }
 
-    BITMAP information{};
-    if (GetObject(bitmap, sizeof(information), &information) == 0)
-    {
-        DeleteObject(bitmap);
-        return;
-    }
-
     m_thumbnails[index].bitmap = bitmap;
-    m_thumbnails[index].width = information.bmWidth;
-    m_thumbnails[index].height = information.bmHeight;
+    m_thumbnails[index].width = BitmapWidth(bitmap);
+    m_thumbnails[index].height = BitmapHeight(bitmap);
 }
 
 void PagedPreviewer::EnsurePageBitmap()
@@ -269,7 +647,8 @@ void PagedPreviewer::EnsurePageBitmap()
     }
 
     const SIZE natural = PageNaturalSize(m_current_page);
-    if (natural.cx <= 0 || natural.cy <= 0)
+    const SIZE document = DocumentPageNaturalSize(m_current_page);
+    if (natural.cx <= 0 || natural.cy <= 0 || document.cx <= 0 || document.cy <= 0)
     {
         return;
     }
@@ -279,13 +658,14 @@ void PagedPreviewer::EnsurePageBitmap()
     const double scale = fit * m_zoom;
 
     // The page is rendered twice as large as it is shown, so that it stays sharp.
-    int render_width = static_cast<int>(std::lround(natural.cx * scale * 2.0));
-    int render_height = static_cast<int>(std::lround(natural.cy * scale * 2.0));
+    int render_width = static_cast<int>(std::lround(document.cx * scale * 2.0));
+    int render_height = static_cast<int>(std::lround(document.cy * scale * 2.0));
     render_width = std::clamp(render_width, 16, 4096);
     render_height = std::clamp(render_height, 16, 4096);
 
     if (m_attempt_page == m_current_page && std::abs(m_attempt_zoom - m_zoom) < 0.001 &&
-        m_attempt_width == render_width && m_attempt_height == render_height)
+        m_attempt_width == render_width && m_attempt_height == render_height &&
+        m_attempt_rotation == m_rotation)
     {
         return;
     }
@@ -294,20 +674,33 @@ void PagedPreviewer::EnsurePageBitmap()
     m_attempt_zoom = m_zoom;
     m_attempt_width = render_width;
     m_attempt_height = render_height;
+    m_attempt_rotation = m_rotation;
 
-    // The new page is rendered into a separate bitmap first. The old one stays in place
-    // until the new one is ready, so the preview never shows an empty page while the
-    // document is being rendered.
-    HBITMAP bitmap = RenderPage(m_current_page, render_width, render_height);
-    if (!bitmap)
+    if (SupportsAsyncRendering())
     {
+        StartWorker();
+        RenderJob job;
+        job.kind = RenderKind::Page;
+        job.index = m_current_page;
+        job.width = render_width;
+        job.height = render_height;
+        job.rotation = m_rotation;
+        job.token = ++m_next_token;
+        m_page_token = job.token;
+        QueueRender(job);
         return;
     }
 
-    BITMAP information{};
-    if (GetObject(bitmap, sizeof(information), &information) == 0)
+    // The new page is rendered into a separate bitmap first. The old one stays in place
+    // until the new one is ready, so the preview never shows an empty page.
+    HBITMAP bitmap = RenderPage(m_current_page, render_width, render_height);
+    if (bitmap && m_rotation != 0)
     {
-        DeleteObject(bitmap);
+        bitmap = RotateBitmap(bitmap, m_rotation);
+    }
+
+    if (!bitmap)
+    {
         return;
     }
 
@@ -318,11 +711,10 @@ void PagedPreviewer::EnsurePageBitmap()
 
     m_page_bitmap = bitmap;
     m_page_render_page = m_current_page;
-    m_page_render_zoom = m_zoom;
     m_page_request_width = render_width;
     m_page_request_height = render_height;
-    m_page_render_width = information.bmWidth;
-    m_page_render_height = information.bmHeight;
+    m_page_render_width = BitmapWidth(bitmap);
+    m_page_render_height = BitmapHeight(bitmap);
 }
 
 void PagedPreviewer::Paint(HDC dc, const RECT& client)
@@ -343,6 +735,11 @@ void PagedPreviewer::Paint(HDC dc, const RECT& client)
     HBRUSH canvas = CreateSolidBrush(kCanvasColor);
     FillRect(dc, &view, canvas);
     DeleteObject(canvas);
+
+    // Queue the visible page before any thumbnail. The sharp render is produced on the
+    // worker thread while a cached bitmap is stretched immediately below, so the first
+    // page appears before the strip starts loading.
+    EnsurePageBitmap();
 
     // The thumbnail strip.
     if (m_page_count > 1)
@@ -401,8 +798,8 @@ void PagedPreviewer::Paint(HDC dc, const RECT& client)
         }
     }
 
-    // The current page.
-    EnsurePageBitmap();
+    // The current page. A cached bitmap is stretched to the new size right away; the
+    // sharp render catches up on the worker thread.
     const RECT page = PageRect();
     if (m_page_bitmap && page.right > page.left && page.bottom > page.top)
     {
@@ -436,7 +833,7 @@ bool PagedPreviewer::Scroll(int steps, POINT cursor)
     if (strip.right > strip.left && cursor.x >= strip.left && cursor.x < strip.right)
     {
         const int previous = m_thumb_scroll;
-        m_thumb_scroll -= steps * Scale(kPanStep);
+        m_thumb_scroll += steps * Scale(kPanStep);
         ClampThumbScroll();
         return m_thumb_scroll != previous;
     }
@@ -534,14 +931,16 @@ bool PagedPreviewer::Zoom(int steps, POINT cursor)
 
     const double previous = m_zoom;
     index = std::clamp(index + steps, 0, static_cast<int>(std::size(kLevels)) - 1);
-    m_zoom = kLevels[index];
-    if (std::abs(m_zoom - previous) < 0.001)
+    const double next_zoom = kLevels[index];
+    if (std::abs(next_zoom - previous) < 0.001)
     {
         return false;
     }
 
-    // Keep the point under the pointer at the same place inside the page.
+    // Capture the page rectangle BEFORE changing the zoom level. PageRect() uses m_zoom,
+    // so taking it after the assignment would anchor against the new (wrong) rectangle.
     const RECT before = PageRect();
+    m_zoom = next_zoom;
     const double width = static_cast<double>(before.right) - before.left;
     const double height = static_cast<double>(before.bottom) - before.top;
     if (width > 0 && height > 0)
@@ -598,6 +997,38 @@ bool PagedPreviewer::ResetZoom()
     m_zoom = 1.0;
     m_pan_x = 0;
     m_pan_y = 0;
+    return true;
+}
+
+bool PagedPreviewer::CanRotate() const
+{
+    return m_page_count > 0;
+}
+
+bool PagedPreviewer::Rotate(int steps)
+{
+    if (m_page_count == 0 || steps == 0)
+    {
+        return false;
+    }
+
+    const int next = (m_rotation + steps * 90 % 360 + 360) % 360;
+    if (next == m_rotation)
+    {
+        return false;
+    }
+
+    m_rotation = next;
+    m_zoom = 1.0;
+    m_pan_x = 0;
+    m_pan_y = 0;
+    m_thumb_scroll = 0;
+    ResetAttemptState();
+    ReleasePage();
+    ReleaseThumbnails();
+    m_thumbnails.resize(m_page_count);
+    m_thumbnail_tokens.assign(m_page_count, 0);
+    m_page_token = 0;
     return true;
 }
 

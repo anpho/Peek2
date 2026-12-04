@@ -97,21 +97,27 @@ finally {
 # The installer is built by the WiX bootstrapper. Its name carries the version, so it
 # is renamed to the name that is published.
 $installerDirectory = Join-Path $repoRoot "installer\Peek2SetupVNext\$Platform\$Configuration"
-$installer = $null
-if (Test-Path $installerDirectory) {
-    $installer = Get-ChildItem -Path $installerDirectory -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -like 'Peek2*Setup*' } |
-        Sort-Object LastWriteTime -Descending |
-        Select-Object -First 1
+
+# Only publish the per-user installer: it installs into the current user's profile and
+# does not require administrator privileges. The per-machine package always triggers UAC.
+if (-not (Test-Path $installerDirectory)) {
+    Write-Error "[PACKAGE] No installer directory found in $installerDirectory."
+    exit 1
 }
 
-if ($installer) {
-    $target = Join-Path $OutputDirectory 'peek2_setup.exe'
-    Copy-Item -Path $installer.FullName -Destination $target -Force
-    Write-Host ("[PACKAGE] {0} ({1:N1} MB)" -f $target, ((Get-Item $target).Length / 1MB))
+$installers = @(Get-ChildItem -Path $installerDirectory -Recurse -Filter 'Peek2UserSetup-*.exe' -ErrorAction SilentlyContinue)
+if ($installers.Count -eq 0) {
+    Write-Error "[PACKAGE] No per-user installer (Peek2UserSetup-*.exe) found in $installerDirectory."
+    exit 1
 }
-else {
-    Write-Warning "[PACKAGE] No installer found in $installerDirectory. Only the archive was created."
+if ($installers.Count -gt 1) {
+    Write-Error "[PACKAGE] Multiple per-user installers found in ${installerDirectory}: $($installers.FullName -join ', ')."
+    exit 1
 }
+
+$installer = $installers[0]
+$target = Join-Path $OutputDirectory 'peek2_setup.exe'
+Copy-Item -Path $installer.FullName -Destination $target -Force
+Write-Host ("[PACKAGE] {0} ({1:N1} MB)" -f $target, ((Get-Item $target).Length / 1MB))
 
 Write-Host '[PACKAGE] Completed'

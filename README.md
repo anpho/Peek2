@@ -32,8 +32,8 @@
 | --- | --- |
 | 图片 | WIC 解码，支持 PNG / JPEG / GIF / BMP / TIFF / WEBP / ICO 等；可缩放、平移 |
 | 文本 | UTF-8 / UTF-16 纯文本与代码文件，自动换行，滚轮滚动 |
-| PDF | 使用系统 `Windows.Data.Pdf` 渲染，多页文档左侧显示缩略图、右侧显示整页 |
-| TIFF | WIC 多帧解码，多页文档左侧显示缩略图、右侧显示整页 |
+| PDF | 使用系统 `Windows.Data.Pdf` 渲染，多页文档左侧显示缩略图、右侧显示整页；工具条支持左右旋转，缩放时先在 UI 线程即时重绘缓存页，清晰版在后台渲染 |
+| TIFF | WIC 多帧解码，多页文档左侧显示缩略图、右侧显示整页；工具条支持左右旋转 |
 | 视频 / 音频 | 使用系统媒体引擎（`IMFMediaEngine`）播放，自动支持系统媒体扩展（H.265 / AV1 / VP9 等）；画面保持原始比例，窗口放大缩小时等比缩放 |
 | Markdown | `.md` 等由内置渲染器排版：标题、列表、表格、代码块、引用与链接；内容超出窗口时可滚轮滚动，也可用 `Ctrl + 滚轮` 缩放，显示的是排版后的文档而不是源码 |
 | 网页 | `.html` / `.htm` 同上，按标题、段落、列表、表格与代码块排版；不是完整的浏览器引擎，不执行 JavaScript、不加载外部资源（`script` / `style` / `head` 会被跳过） |
@@ -163,6 +163,16 @@ $env:PEEK_LANG = "zh-CN"
 # 5. 打包发布文件（peek2.zip 与 peek2_setup.exe，输出到 artifacts\release）
 .\tools\build\package-release.ps1 -Platform x64 -Configuration Release
 ```
+
+### 测量 PDF 缩放性能
+
+PDF 缩放不再阻塞 UI 线程。设置 `PEEK_TRACE=1` 后预览一份多页 PDF 并用 `Ctrl + 滚轮` 缩放几秒，再运行：
+
+```powershell
+.\tools\benchmark\measure-pdf-zoom.ps1 -BaselineMs 500 -TargetMs 5
+```
+
+脚本读取 `%TEMP%\Peek.Native.trace.log` 中每次滚轮消息在 UI 线程上的耗时，给出平均值、P95、最大值和相对旧版同步渲染（约 500ms）的加速比。
 
 CI 会从 `v*` tag 取版本号（去掉 `v`），用 `versionSetting.ps1 -DevEnvironment 'CI'` 写入，
 再把同一个版本传给 `build-installer.ps1 -Version`，保证 exe 与安装包内部版本与 tag 一致。

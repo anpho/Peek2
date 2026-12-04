@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "ShellPreviewHandlerPreviewer.h"
+#include "Trace.h"
 
 #include <map>
 
@@ -96,6 +97,56 @@ namespace
 
         return false;
     }
+
+    // Minimal site handed to a handler through IObjectWithSite::SetSite. Many handlers
+    // (including Excel's) query their site for IPreviewHandlerFrame; expose a conservative
+    // frame with no accelerators and decline accelerator translation.
+    class PreviewHandlerSite : public CComObjectRootEx<CComSingleThreadModel>,
+                               public IObjectWithSite,
+                               public IPreviewHandlerFrame
+    {
+    public:
+        BEGIN_COM_MAP(PreviewHandlerSite)
+            COM_INTERFACE_ENTRY(IObjectWithSite)
+            COM_INTERFACE_ENTRY(IPreviewHandlerFrame)
+            COM_INTERFACE_ENTRY_IID(IID_IUnknown, IObjectWithSite)
+        END_COM_MAP()
+
+        STDMETHOD(SetSite)(IUnknown* site) override
+        {
+            m_site = site;
+            return S_OK;
+        }
+
+        STDMETHOD(GetSite)(REFIID riid, void** site) override
+        {
+            if (!site)
+            {
+                return E_POINTER;
+            }
+            *site = nullptr;
+            return m_site ? m_site->QueryInterface(riid, site) : E_NOINTERFACE;
+        }
+
+        STDMETHOD(GetWindowContext)(PREVIEWHANDLERFRAMEINFO* info) override
+        {
+            if (!info)
+            {
+                return E_POINTER;
+            }
+            info->haccel = nullptr;
+            info->cAccelEntries = 0;
+            return S_OK;
+        }
+
+        STDMETHOD(TranslateAccelerator)(MSG*) override
+        {
+            return S_FALSE;
+        }
+
+    private:
+        CComPtr<IUnknown> m_site;
+    };
 }
 
 // Hosted preview handlers draw into this child window. It must be a complete type
@@ -116,6 +167,7 @@ ShellPreviewHandlerPreviewer::~ShellPreviewHandlerPreviewer()
     DestroyHost();
     m_handler.Release();
     m_factory.Release();
+    m_site.Release();
     m_stream.Release();
     m_shell_item.Release();
 }
@@ -166,6 +218,7 @@ bool ShellPreviewHandlerPreviewer::CreateHandler(const FileItem& item)
     CLSID clsid{};
     if (!FindPreviewHandlerClsid(extension, clsid))
     {
+        PEEK_TRACE("xlsx/preview handler: no CLSID for ext=%ls", extension.c_str());
         return false;
     }
 
@@ -182,98 +235,203 @@ bool ShellPreviewHandlerPreviewer::CreateHandler(const FileItem& item)
         factory = cached->second;
     }
 
-    for (int attempt = 0; attempt < 2 && !m_handler; ++attempt)
-    {
-        if (!factory)
+    // A cached factory can go stale when its surrogate process exits.
+    const auto ensure_factory = [&]() -> bool {
+        if (factory)
         {
-            const HRESULT class_hr = CoGetClassObject(clsid,
-                                                      CLSCTX_LOCAL_SERVER,
-                                                      nullptr,
-                                                      __uuidof(IClassFactory),
-                                                      reinterpret_cast<void**>(&factory));
-            if (FAILED(class_hr) || !factory)
-            {
-                return false;
-            }
-
-            factory->LockServer(TRUE);
-            cache.emplace(cache_key, factory);
+            return true;
         }
 
-        const HRESULT create_hr = factory->CreateInstance(nullptr,
-                                                          __uuidof(IPreviewHandler),
-                                                          reinterpret_cast<void**>(&m_handler));
-        if (SUCCEEDED(create_hr) && m_handler)
+        const HRESULT class_hr = CoGetClassObject(clsid,
+                                                  CLSCTX_LOCAL_SERVER,
+                                                  nullptr,
+                                                  __uuidof(IClassFactory),
+                                                  reinterpret_cast<void**>(&factory));
+        if (FAILED(class_hr) || !factory)
         {
-            m_factory = factory;
-            break;
+            PEEK_TRACE("xlsx/preview handler CoGetClassObject hr=0x%08X", static_cast<unsigned>(class_hr));
+            return false;
         }
 
-        // The surrogate process is likely gone. Drop the cached factory and retry once.
-        m_handler.Release();
-        factory.Release();
+        factory->LockServer(TRUE);
+        cache.emplace(cache_key, factory);
+        return true;
+    };
+
+    const auto drop_factory = [&]() {
         if (const auto stale = cache.find(cache_key); stale != cache.end())
         {
             if (stale->second)
             {
                 stale->second->LockServer(FALSE);
             }
-
             cache.erase(stale);
         }
-    }
+        factory.Release();
+    };
 
-    if (!m_handler)
+    if (!ensure_factory())
     {
         return false;
     }
 
-    HRESULT init_hr = E_NOINTERFACE;
-    CComQIPtr<IInitializeWithStream> with_stream(m_handler);
-    CComQIPtr<IInitializeWithItem> with_item(m_handler);
-    CComQIPtr<IInitializeWithFile> with_file(m_handler);
-
-    if (with_stream)
+    // The site is shared by all attempts and kept in m_site so that it outlives
+    // SetWindow/DoPreview and the handler's use of IPreviewHandlerFrame.
+    CComObject<PreviewHandlerSite>* raw_site = nullptr;
+    const HRESULT site_hr = CComObject<PreviewHandlerSite>::CreateInstance(&raw_site);
+    if (FAILED(site_hr) || !raw_site)
     {
-        CComPtr<IStream> stream;
-        if (SUCCEEDED(SHCreateStreamOnFileEx(item.path.c_str(), STGM_READ, FILE_ATTRIBUTE_NORMAL, FALSE, nullptr, &stream)) && stream)
+        PEEK_TRACE("xlsx/preview handler site create hr=0x%08X", static_cast<unsigned>(site_hr));
+        return false;
+    }
+    CComPtr<IObjectWithSite> site = static_cast<IObjectWithSite*>(raw_site);
+
+    // Try the initialization interfaces in order. Every attempt gets a brand new
+    // handler: a handler whose Initialize failed must not be reused for another
+    // interface.
+    static constexpr wchar_t kStrategyNames[3][8] = { L"stream", L"item", L"file" };
+    for (int strategy = 0; strategy < 3; ++strategy)
+    {
+        CComPtr<IPreviewHandler> handler;
+        for (int attempt = 0; attempt < 2 && !handler; ++attempt)
         {
-            init_hr = with_stream->Initialize(stream, kStgmRead);
-            if (SUCCEEDED(init_hr))
+            const HRESULT create_hr = factory->CreateInstance(nullptr,
+                                                              __uuidof(IPreviewHandler),
+                                                              reinterpret_cast<void**>(&handler));
+            if (SUCCEEDED(create_hr) && handler)
             {
-                m_stream = stream;
+                break;
+            }
+
+            PEEK_TRACE("xlsx/preview handler CreateInstance(%d) hr=0x%08X",
+                       attempt, static_cast<unsigned>(create_hr));
+            handler.Release();
+            drop_factory();
+            if (!ensure_factory())
+            {
+                return false;
             }
         }
-    }
-    else if (with_item)
-    {
-        if (SUCCEEDED(SHCreateItemFromParsingName(item.path.c_str(),
-                                                  nullptr,
-                                                  IID_IShellItem,
-                                                  reinterpret_cast<void**>(&m_shell_item))) &&
-            m_shell_item)
+
+        if (!handler)
         {
-            init_hr = with_item->Initialize(m_shell_item, kStgmRead);
+            continue;
         }
-    }
-    else if (with_file)
-    {
-        init_hr = with_file->Initialize(item.path.c_str(), kStgmRead);
-    }
-    else
-    {
-        return false;
+
+        CComQIPtr<IObjectWithSite> with_site(handler);
+        if (with_site)
+        {
+            const HRESULT set_site_hr = with_site->SetSite(site);
+            PEEK_TRACE("xlsx/preview handler SetSite(%ls) hr=0x%08X",
+                       kStrategyNames[strategy], static_cast<unsigned>(set_site_hr));
+        }
+        else
+        {
+            PEEK_TRACE("xlsx/preview handler: handler has no IObjectWithSite");
+        }
+
+        CComPtr<IStream> stream;
+        CComPtr<IShellItem> shell_item;
+        HRESULT init_hr = E_NOINTERFACE;
+
+        switch (strategy)
+        {
+        case 0:
+        {
+            CComQIPtr<IInitializeWithStream> with_stream(handler);
+            if (with_stream)
+            {
+                const HRESULT stream_hr = SHCreateStreamOnFileEx(item.path.c_str(),
+                                                                 STGM_READ,
+                                                                 FILE_ATTRIBUTE_NORMAL,
+                                                                 FALSE,
+                                                                 nullptr,
+                                                                 &stream);
+                if (FAILED(stream_hr) || !stream)
+                {
+                    PEEK_TRACE("xlsx/preview handler SHCreateStreamOnFileEx hr=0x%08X",
+                               static_cast<unsigned>(stream_hr));
+                    init_hr = stream_hr;
+                }
+                else
+                {
+                    init_hr = with_stream->Initialize(stream, kStgmRead);
+                }
+            }
+            else
+            {
+                PEEK_TRACE("xlsx/preview handler: no IInitializeWithStream");
+            }
+            break;
+        }
+
+        case 1:
+        {
+            CComQIPtr<IInitializeWithItem> with_item(handler);
+            if (with_item)
+            {
+                const HRESULT item_hr = SHCreateItemFromParsingName(item.path.c_str(),
+                                                                    nullptr,
+                                                                    IID_IShellItem,
+                                                                    reinterpret_cast<void**>(&shell_item));
+                if (FAILED(item_hr) || !shell_item)
+                {
+                    PEEK_TRACE("xlsx/preview handler SHCreateItemFromParsingName hr=0x%08X",
+                               static_cast<unsigned>(item_hr));
+                    init_hr = item_hr;
+                }
+                else
+                {
+                    init_hr = with_item->Initialize(shell_item, kStgmRead);
+                }
+            }
+            else
+            {
+                PEEK_TRACE("xlsx/preview handler: no IInitializeWithItem");
+            }
+            break;
+        }
+
+        case 2:
+        {
+            CComQIPtr<IInitializeWithFile> with_file(handler);
+            if (with_file)
+            {
+                init_hr = with_file->Initialize(item.path.c_str(), kStgmRead);
+            }
+            else
+            {
+                PEEK_TRACE("xlsx/preview handler: no IInitializeWithFile");
+            }
+            break;
+        }
+        }
+
+        PEEK_TRACE("xlsx/preview handler Initialize(%ls) hr=0x%08X",
+                   kStrategyNames[strategy], static_cast<unsigned>(init_hr));
+
+        if (SUCCEEDED(init_hr))
+        {
+            m_handler = handler;
+            m_factory = factory;
+            m_stream = stream;
+            m_shell_item = shell_item;
+            m_site = site;
+            return true;
+        }
+
+        // Detach this failed handler from the site before dropping it, so the next
+        // strategy starts from a clean handler with no stale references.
+        if (with_site)
+        {
+            with_site->SetSite(nullptr);
+        }
+        handler.Release();
     }
 
-    if (FAILED(init_hr))
-    {
-        m_handler.Release();
-        m_factory.Release();
-        m_shell_item.Release();
-        return false;
-    }
-
-    return true;
+    PEEK_TRACE("xlsx/preview handler: all initialization strategies failed");
+    m_site.Release();
+    return false;
 }
 
 HWND ShellPreviewHandlerPreviewer::CreateHost(HWND parent, const RECT& bounds)
@@ -343,6 +501,15 @@ void ShellPreviewHandlerPreviewer::DestroyHost()
     {
         m_handler->Unload();
         m_preview_started = false;
+    }
+
+    if (m_handler)
+    {
+        CComQIPtr<IObjectWithSite> with_site(m_handler);
+        if (with_site)
+        {
+            with_site->SetSite(nullptr);
+        }
     }
 
     if (m_host_window)

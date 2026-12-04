@@ -39,9 +39,9 @@ Preview/                 各类型的预览实现
   IPreviewer.*           预览器接口
   ImagePreviewer.*       WIC 图片
   TextPreviewer.*        纯文本
-  PdfPreviewer.*         PDF（Windows.Data.Pdf 渲染为 PNG 后交给 WIC）
+  PdfPreviewer.*         PDF（Windows.Data.Pdf 渲染为 PNG 后交给 WIC，异步渲染 + 位图缓存）
   TiffPreviewer.*        多帧 TIFF
-  PagedPreviewer.*       分页文档的公共实现：缩略图条 + 整页 + 缩放平移
+  PagedPreviewer.*       分页文档的公共实现：缩略图条 + 整页 + 缩放平移 + 旋转
   MediaPreviewer.*       音视频（IMFMediaEngine）
   MediaControlBar.*      媒体播放控制条（分层窗口）
   ShellPreviewHandlerPreviewer.*  调用系统预览处理器

@@ -14,18 +14,25 @@ namespace
 {
     constexpr const wchar_t* kPdfExtensions[] = { L".pdf" };
 
-    // Keeps a WinRT apartment alive for as long as a worker thread runs.
-    struct MtaApartment
+    // Keeps a WinRT apartment alive for as long as a thread uses WinRT. The apartment is
+    // thread local, so a render worker initializes it once instead of on every page.
+    void EnsureMtaApartment()
     {
-        MtaApartment() { winrt::init_apartment(winrt::apartment_type::multi_threaded); }
-        ~MtaApartment() { winrt::uninit_apartment(); }
-    };
+        struct MtaApartment
+        {
+            MtaApartment() { winrt::init_apartment(winrt::apartment_type::multi_threaded); }
+            ~MtaApartment() { winrt::uninit_apartment(); }
+        };
+
+        static thread_local MtaApartment apartment;
+        (void)apartment;
+    }
 
     // WinRT async operations cannot be awaited by blocking the STA UI thread without a
     // message pump: their completion callback is marshalled back to the STA and would
-    // never run, so the UI would deadlock. All WinRT work is therefore done on a
-    // short-lived MTA thread, where a blocking wait needs no message pump. The caller
-    // still waits for the result synchronously, so the preview interface is unchanged.
+    // never run, so the UI would deadlock. All WinRT work is therefore done on an MTA
+    // thread, where a blocking wait needs no message pump. The caller waits for the
+    // result, but the caller here is the render worker, not the UI thread.
     template <typename F>
     void RunOnMtaThread(F&& work)
     {
@@ -33,8 +40,7 @@ namespace
         std::thread thread([&]() {
             try
             {
-                MtaApartment apartment;
-                (void)apartment;
+                EnsureMtaApartment();
                 work();
             }
             catch (...)
@@ -101,12 +107,15 @@ bool PdfPreviewer::IsSupported(const FileItem& item)
 
 bool PdfPreviewer::Load(const FileItem& item)
 {
+    // No render from the old document may outlive its WinRT objects.
+    StopWorker();
     CloseDocument();
     return PagedPreviewer::Load(item);
 }
 
 void PdfPreviewer::CloseDocument()
 {
+    StopWorker();
     m_document = nullptr;
     m_page_sizes.clear();
 }
@@ -309,7 +318,7 @@ HBITMAP PdfPreviewer::DecodeImage(const std::vector<uint8_t>& bytes)
     }
 }
 
-SIZE PdfPreviewer::PageNaturalSize(size_t index) const
+SIZE PdfPreviewer::DocumentPageNaturalSize(size_t index) const
 {
     if (index >= m_page_sizes.size())
     {

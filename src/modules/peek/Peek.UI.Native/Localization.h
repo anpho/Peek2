@@ -43,6 +43,8 @@ enum class StringId : int
     SizeFormat = 31,
     ModifiedFormat = 32,
     BasedOnLabel = 33,
+    TooltipRotateLeft = 34,
+    TooltipRotateRight = 35,
 };
 
 namespace i18n

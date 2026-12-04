@@ -7,6 +7,9 @@
 constexpr int kMinPreviewWidth = 720;
 constexpr int kMinPreviewHeight = 480;
 
+// Posted by a previewer when a page rendered on a worker thread is ready.
+constexpr UINT PreviewRenderCompletedMessage() { return WM_APP + 0x2D; }
+
 class IPreviewer
 {
 public:
@@ -83,6 +86,11 @@ public:
     // physical size into pixels.
     virtual void SetDpi(UINT dpi) { m_dpi = dpi == 0 ? 96 : dpi; }
 
+    // The window the preview is drawn in. Previewers that render on a worker thread
+    // post a message to it when a new bitmap is ready.
+    virtual void SetHostWindow(HWND) {}
+    virtual void OnRenderCompleted() {}
+
     virtual void Paint(HDC, const RECT&) {}
 
     // The color used to clear the parent surface while a hosted preview does not cover
@@ -122,6 +130,11 @@ public:
 
     // Restores the default zoom level.
     virtual bool ResetZoom() { return false; }
+
+    // Documents made of pages can be rotated in 90 degree steps.
+    virtual bool CanRotate() const { return false; }
+    virtual int Rotation() const { return 0; }
+    virtual bool Rotate(int /*steps*/) { return false; }
 
     // Pointer dragging, used to pan a zoomed preview. OnPointerDown returns true when the
     // preview took over the drag.

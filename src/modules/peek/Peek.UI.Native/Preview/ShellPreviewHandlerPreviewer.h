@@ -33,6 +33,7 @@ private:
 
     CComPtr<IPreviewHandler> m_handler;
     CComPtr<IClassFactory> m_factory;
+    CComPtr<IObjectWithSite> m_site;
     CComPtr<IStream> m_stream;
     CComPtr<IShellItem> m_shell_item;
 
