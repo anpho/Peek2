@@ -5,9 +5,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cwchar>
 #include <cwctype>
+#include <deque>
+#include <filesystem>
 #include <map>
+#include <mutex>
 #include <vector>
 
 namespace
@@ -21,6 +25,247 @@ namespace
     constexpr COLORREF kCodeBackground = RGB(0xF6, 0xF8, 0xFA);
     constexpr COLORREF kQuoteBackground = RGB(0xF6, 0xF8, 0xFA);
 
+    std::wstring ToLower(const std::wstring& text);
+
+    // A picture that has been decoded once. Decoding is by far the most expensive part
+    // of drawing a page, and the page is drawn again on every repaint and every scroll,
+    // so the results are kept.
+    struct CachedImage
+    {
+        HBITMAP bitmap = nullptr;
+        int width = 0;
+        int height = 0;
+    };
+
+    class ImageCache
+    {
+    public:
+        ~ImageCache()
+        {
+            Clear();
+        }
+
+        CachedImage Get(const std::wstring& path)
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+
+            const auto found = m_images.find(path);
+            if (found != m_images.end())
+            {
+                return found->second;
+            }
+
+            CachedImage image = Load(path);
+
+            // A document can reference any number of pictures. Keep the ones that were
+            // used last, so that the memory stays bounded.
+            m_order.push_back(path);
+            m_images[path] = image;
+            while (m_order.size() > kMaxEntries)
+            {
+                const std::wstring oldest = m_order.front();
+                m_order.pop_front();
+                const auto entry = m_images.find(oldest);
+                if (entry != m_images.end())
+                {
+                    if (entry->second.bitmap)
+                    {
+                        DeleteObject(entry->second.bitmap);
+                    }
+
+                    m_images.erase(entry);
+                }
+            }
+
+            return image;
+        }
+
+        void Clear()
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            for (auto& [key, image] : m_images)
+            {
+                if (image.bitmap)
+                {
+                    DeleteObject(image.bitmap);
+                }
+            }
+
+            m_images.clear();
+            m_order.clear();
+        }
+
+    private:
+        static constexpr size_t kMaxEntries = 24;
+
+        static CachedImage Load(const std::wstring& path)
+        {
+            CachedImage result;
+
+            CComPtr<IWICImagingFactory> factory;
+            if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                        IID_PPV_ARGS(&factory))) ||
+                !factory)
+            {
+                return result;
+            }
+
+            CComPtr<IWICBitmapDecoder> decoder;
+            if (FAILED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
+                                                          WICDecodeMetadataCacheOnLoad, &decoder)) ||
+                !decoder)
+            {
+                return result;
+            }
+
+            CComPtr<IWICBitmapFrameDecode> frame;
+            if (FAILED(decoder->GetFrame(0, &frame)) || !frame)
+            {
+                return result;
+            }
+
+            UINT width = 0;
+            UINT height = 0;
+            if (FAILED(frame->GetSize(&width, &height)) || width == 0 || height == 0)
+            {
+                return result;
+            }
+
+            CComPtr<IWICFormatConverter> converter;
+            if (FAILED(factory->CreateFormatConverter(&converter)) || !converter)
+            {
+                return result;
+            }
+
+            if (FAILED(converter->Initialize(frame, GUID_WICPixelFormat32bppBGRA,
+                                             WICBitmapDitherTypeNone, nullptr, 0.0,
+                                             WICBitmapPaletteTypeCustom)))
+            {
+                return result;
+            }
+
+            HDC screen = GetDC(nullptr);
+            if (!screen)
+            {
+                return result;
+            }
+
+            HDC memory = CreateCompatibleDC(screen);
+            ReleaseDC(nullptr, screen);
+            if (!memory)
+            {
+                return result;
+            }
+
+            BITMAPINFO info{};
+            info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            info.bmiHeader.biWidth = static_cast<LONG>(width);
+            info.bmiHeader.biHeight = -static_cast<LONG>(height);
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            info.bmiHeader.biCompression = BI_RGB;
+
+            void* bits = nullptr;
+            HBITMAP bitmap = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+            if (bitmap && bits)
+            {
+                const UINT stride = width * 4;
+                if (SUCCEEDED(converter->CopyPixels(nullptr, stride, stride * height,
+                                                    static_cast<BYTE*>(bits))))
+                {
+                    result.bitmap = bitmap;
+                    result.width = static_cast<int>(width);
+                    result.height = static_cast<int>(height);
+                }
+                else
+                {
+                    DeleteObject(bitmap);
+                }
+            }
+            else if (bitmap)
+            {
+                DeleteObject(bitmap);
+            }
+
+            DeleteDC(memory);
+            return result;
+        }
+
+        std::mutex m_mutex;
+        std::map<std::wstring, CachedImage> m_images;
+        std::deque<std::wstring> m_order;
+    };
+
+    ImageCache& Images()
+    {
+        static ImageCache cache;
+        return cache;
+    }
+
+    // Turns the escaped characters of an address back into the characters they stand for.
+    std::wstring PercentDecode(const std::wstring& text)
+    {
+        std::wstring result;
+        result.reserve(text.size());
+
+        for (size_t index = 0; index < text.size(); ++index)
+        {
+            if (text[index] == L'%' && index + 2 < text.size())
+            {
+                const std::wstring digits = text.substr(index + 1, 2);
+                wchar_t* end = nullptr;
+                const long value = std::wcstol(digits.c_str(), &end, 16);
+                if (end && *end == L'\0' && value > 0 && value < 0x10000)
+                {
+                    result += static_cast<wchar_t>(value);
+                    index += 2;
+                    continue;
+                }
+            }
+
+            result += text[index];
+        }
+
+        return result;
+    }
+
+    // The file a picture refers to, or an empty string when it is not a local file.
+    std::wstring ResolveImagePath(const std::wstring& source, const std::filesystem::path& base)
+    {
+        if (source.empty())
+        {
+            return {};
+        }
+
+        // Anything that is not on this machine is left out: the renderer has no way to
+        // fetch it, and a preview must not reach out to the network.
+        const std::wstring lower = ToLower(source);
+        if (lower.rfind(L"http://", 0) == 0 || lower.rfind(L"https://", 0) == 0 ||
+            lower.rfind(L"data:", 0) == 0 || lower.rfind(L"//", 0) == 0)
+        {
+            return {};
+        }
+
+        std::wstring address = PercentDecode(source);
+        if (ToLower(address).rfind(L"file://", 0) == 0)
+        {
+            address = address.substr(7);
+        }
+
+        const std::filesystem::path candidate(address);
+        if (candidate.is_absolute())
+        {
+            return candidate.wstring();
+        }
+
+        if (base.empty())
+        {
+            return {};
+        }
+
+        return (base / candidate).lexically_normal().wstring();
+    }
+
     // The nodes of the page.
     struct Node
     {
@@ -29,8 +274,34 @@ namespace
         std::wstring text;  // the text of a text node
         std::wstring source; // the address of a picture
         std::wstring link;  // the address of a link
+        std::wstring type;  // the type of an input element
+        bool checked = false; // whether a checkbox is ticked
         std::vector<Node> children;
     };
+
+    // Characters that may be broken apart when a line is too long. Chinese, Japanese and
+    // Korean text has no spaces, so a line can only be broken between two of these.
+    constexpr bool IsWideCharacter(wchar_t c)
+    {
+        return (c >= 0x1100 && c <= 0x11FF) || // Hangul Jamo
+               (c >= 0x2E80 && c <= 0x303F) || // CJK radicals and punctuation
+               (c >= 0x3040 && c <= 0x30FF) || // Hiragana and Katakana
+               (c >= 0x3130 && c <= 0x318F) || // Hangul compatibility
+               (c >= 0x3400 && c <= 0x4DBF) || // CJK extension A
+               (c >= 0x4E00 && c <= 0x9FFF) || // CJK unified ideographs
+               (c >= 0xA000 && c <= 0xA4CF) || // Yi
+               (c >= 0xAC00 && c <= 0xD7AF) || // Hangul syllables
+               (c >= 0xF900 && c <= 0xFAFF) || // CJK compatibility ideographs
+               (c >= 0xFE30 && c <= 0xFE4F) || // CJK compatibility forms
+               (c >= 0xFF00 && c <= 0xFF60) || // Fullwidth forms
+               (c >= 0xFFE0 && c <= 0xFFE6);
+    }
+
+    // The line height GitHub uses for running text, and the tighter one it uses for
+    // headings. The renderer used to add a fixed number of pixels to the font size,
+    // which left the lines too close together and cut the bottom off tall glyphs.
+    constexpr double kBodyLineHeight = 1.65;
+    constexpr double kHeadingLineHeight = 1.25;
 
     // Splits a text at the given character.
     std::vector<std::wstring> Split(const std::wstring& text, wchar_t separator)
@@ -348,9 +619,17 @@ namespace
                 element.link = href->second;
             }
 
+            const auto type = attributes.find(L"type");
+            if (type != attributes.end())
+            {
+                element.type = ToLower(type->second);
+            }
+
+            element.checked = attributes.find(L"checked") != attributes.end();
+
             Node* parent = Current();
             parent->children.push_back(element);
-            if (!empty && name != L"br" && name != L"hr" && name != L"img")
+            if (!empty && name != L"br" && name != L"hr" && name != L"img" && name != L"input")
             {
                 m_path.push_back(parent->children.size() - 1);
             }
@@ -403,11 +682,12 @@ namespace
     class Painter
     {
     public:
-        Painter(HDC dc, const RECT& area, UINT dpi, int offset) :
+        Painter(HDC dc, const RECT& area, UINT dpi, int offset, const std::filesystem::path& base) :
             m_dc(dc),
             m_area(area),
             m_dpi(dpi == 0 ? 96 : dpi),
-            m_offset(offset)
+            m_offset(offset),
+            m_base(base)
         {
             m_margin = Scale(28);
             m_left = area.left + m_margin;
@@ -430,19 +710,26 @@ namespace
     private:
         int Scale(int value) const { return MulDiv(value, static_cast<int>(m_dpi), 96); }
 
+        // The height of a line of text of the given font size.
+        int LineHeight(int font_size, double factor) const
+        {
+            return std::max(1, static_cast<int>(std::lround(Scale(font_size) * factor)));
+        }
+
         HFONT Font(int height, int weight, bool fixed) const;
 
         void DrawBlocks(const std::vector<Node>& nodes, int indent);
         void DrawBlock(const Node& node, int indent);
-        void DrawParagraph(const std::vector<Node>& children, int indent, int height, int weight, COLORREF color, bool rule);
+        void DrawParagraph(const std::vector<Node>& children, int indent, int height, int weight, COLORREF color, bool rule, double factor);
         void DrawList(const Node& node, int indent, bool ordered);
         void DrawTable(const Node& node, int indent);
         void DrawCode(const std::vector<Node>& children, int indent);
         void DrawQuote(const Node& node, int indent);
         void DrawRule(int indent);
         void DrawPicture(const Node& node, int indent);
-        void DrawRuns(const std::vector<Run>& runs, int left, int height, int weight, COLORREF color);
-        void DrawTextLine(const std::wstring& text, int x, int y, int height, int weight, COLORREF color, bool fixed, bool underline);
+        void DrawCheckbox(const RECT& box, bool checked);
+        void DrawRuns(const std::vector<Run>& runs, int left, int height, int weight, COLORREF color, double factor);
+        void DrawTextLine(const std::wstring& text, int x, int y, int height, int weight, COLORREF color, bool fixed, bool underline, double factor);
         std::wstring PlainText(const Node& node) const;
 
         HDC m_dc;
@@ -454,6 +741,14 @@ namespace
         int m_y = 0;
         int m_offset = 0;
         mutable std::map<int, HFONT> m_fonts;
+
+        // While measuring, the layout is computed but nothing is drawn. Tables use it to
+        // learn how tall a row has to be before they draw it.
+        bool m_measuring = false;
+
+        // The directory of the document, which relative picture addresses are resolved
+        // against.
+        std::filesystem::path m_base;
     };
 
     HFONT Painter::Font(int height, int weight, bool fixed) const
@@ -490,9 +785,10 @@ namespace
                                 int weight,
                                 COLORREF color,
                                 bool fixed,
-                                bool underline)
+                                bool underline,
+                                double factor)
     {
-        if (text.empty())
+        if (text.empty() || m_measuring)
         {
             return;
         }
@@ -501,12 +797,16 @@ namespace
         const HGDIOBJ old_font = SelectObject(m_dc, font);
         const COLORREF old_color = SetTextColor(m_dc, color);
 
-        RECT line{ x, y, m_right, y + Scale(height) + 4 };
+        // The rectangle has to be as tall as the line, not as tall as the font. Tall
+        // glyphs - Chinese ones in particular - do not fit into the height of the font
+        // itself, and were cut off at the bottom.
+        const int line_height = LineHeight(height, factor);
+        RECT line{ x, y, m_right, y + line_height };
         DrawTextW(m_dc, text.c_str(), -1, &line, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
 
         if (underline)
         {
-            RECT line_underline{ x, y + Scale(height), m_right, y + Scale(height) + 1 };
+            RECT line_underline{ x, y + Scale(height) + 2, m_right, y + Scale(height) + 3 };
             FillRect(m_dc, &line_underline, static_cast<HBRUSH>(GetStockObject(GRAY_BRUSH)));
         }
 
@@ -518,10 +818,11 @@ namespace
                             int left,
                             int height,
                             int weight,
-                            COLORREF color)
+                            COLORREF color,
+                            double factor)
     {
-        // The words of the text are measured one by one, so that the lines can be
-        // broken where it is needed.
+        // The text is measured piece by piece, so that the lines can be broken where it
+        // is needed. A piece is a word, a single wide character or a space.
         struct Word
         {
             std::wstring text;
@@ -533,59 +834,82 @@ namespace
         for (const Run& run : runs)
         {
             std::wstring word;
+            const auto flush = [&]() {
+                if (!word.empty())
+                {
+                    words.push_back({ word, run.code, run.link });
+                    word.clear();
+                }
+            };
+
             for (const wchar_t c : run.text)
             {
                 if (c == L' ' || c == L'\t' || c == L'\n' || c == L'\r')
                 {
-                    if (!word.empty())
-                    {
-                        words.push_back({ word, run.code, run.link });
-                        word.clear();
-                    }
-
+                    flush();
                     words.push_back({ L" ", run.code, run.link });
+                    continue;
+                }
+
+                // Text without spaces can only be broken between two wide characters,
+                // so each of them is a piece of its own.
+                if (IsWideCharacter(c))
+                {
+                    flush();
+                    words.push_back({ std::wstring(1, c), run.code, run.link });
                     continue;
                 }
 
                 word += c;
             }
 
-            if (!word.empty())
-            {
-                words.push_back({ word, run.code, run.link });
-            }
+            flush();
         }
 
+        const int line_height = LineHeight(height, factor);
+        const int code_pad = Scale(3);
         int x = left;
-        const int line_height = Scale(height) + Scale(6);
         int line_top = m_y;
 
         for (const Word& word : words)
         {
             const int weight_here = word.code ? FW_NORMAL : weight;
-            const HFONT font = Font(word.code ? height - 1 : height, weight_here, word.code);
+            const int size_here = word.code ? height - 1 : height;
+            const HFONT font = Font(size_here, weight_here, word.code);
             const HGDIOBJ old_font = SelectObject(m_dc, font);
             RECT measure{ 0, 0, 0, 0 };
             DrawTextW(m_dc, word.text.c_str(), -1, &measure, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-            const int width = measure.right - measure.left;
+            const int text_width = measure.right - measure.left;
             SelectObject(m_dc, old_font);
 
-            if (x + width > m_right && x > left && word.text != L" ")
+            // A piece of code sits in a box of its own, which takes room on both sides.
+            const int advance = word.code ? text_width + 2 * code_pad : text_width;
+
+            if (x + advance > m_right && x > left && word.text != L" ")
             {
                 x = left;
                 line_top += line_height;
             }
 
+            if (word.code && !m_measuring)
+            {
+                RECT box{ x, line_top + 2, x + advance, line_top + line_height - 2 };
+                const HBRUSH brush = CreateSolidBrush(kCodeBackground);
+                FillRect(m_dc, &box, brush);
+                DeleteObject(brush);
+            }
+
             const COLORREF word_color = word.link ? kLinkColor : color;
             DrawTextLine(word.text,
-                         x,
+                         word.code ? x + code_pad : x,
                          line_top,
-                         word.code ? height - 1 : height,
+                         size_here,
                          weight_here,
                          word_color,
                          word.code,
-                         word.link);
-            x += width;
+                         word.link,
+                         factor);
+            x += advance;
         }
 
         m_y = line_top + line_height;
@@ -596,7 +920,8 @@ namespace
                                 int height,
                                 int weight,
                                 COLORREF color,
-                                bool rule)
+                                bool rule,
+                                double factor)
     {
         std::vector<Run> runs;
         for (const Node& child : children)
@@ -610,17 +935,51 @@ namespace
             return;
         }
 
-        DrawRuns(runs, m_left + indent, height, weight, color);
+        DrawRuns(runs, m_left + indent, height, weight, color, factor);
 
         if (rule)
         {
-            RECT line{ m_left, m_y + Scale(2), m_right, m_y + Scale(3) };
+            RECT line{ m_left, m_y + Scale(4), m_right, m_y + Scale(5) };
             FillRect(m_dc, &line, static_cast<HBRUSH>(GetStockObject(GRAY_BRUSH)));
-            m_y += Scale(12);
+            m_y += Scale(14);
         }
         else
         {
-            m_y += Scale(10);
+            m_y += Scale(14);
+        }
+    }
+
+    void Painter::DrawCheckbox(const RECT& box, bool checked)
+    {
+        if (m_measuring)
+        {
+            return;
+        }
+
+        const HBRUSH brush = CreateSolidBrush(RGB(255, 255, 255));
+        FillRect(m_dc, &box, brush);
+        DeleteObject(brush);
+
+        const HPEN pen = CreatePen(PS_SOLID, 1, kMutedColor);
+        const HGDIOBJ old_pen = SelectObject(m_dc, pen);
+        const HGDIOBJ old_brush = SelectObject(m_dc, GetStockObject(NULL_BRUSH));
+        Rectangle(m_dc, box.left, box.top, box.right, box.bottom);
+        SelectObject(m_dc, old_brush);
+        SelectObject(m_dc, old_pen);
+        DeleteObject(pen);
+
+        if (checked)
+        {
+            // A tick drawn as two strokes, so that it does not depend on a font.
+            const HPEN tick = CreatePen(PS_SOLID, std::max(1, Scale(2)), kLinkColor);
+            const HGDIOBJ previous = SelectObject(m_dc, tick);
+            const int width = box.right - box.left;
+            const int height = box.bottom - box.top;
+            MoveToEx(m_dc, box.left + width / 4, box.top + height / 2, nullptr);
+            LineTo(m_dc, box.left + width / 2 - 1, box.bottom - height / 4);
+            LineTo(m_dc, box.right - width / 4, box.top + height / 4);
+            SelectObject(m_dc, previous);
+            DeleteObject(tick);
         }
     }
 
@@ -643,22 +1002,56 @@ namespace
             const std::wstring marker = ordered ? std::to_wstring(number) + L"." : L"•";
             ++number;
 
-            const HFONT font = Font(14, FW_NORMAL, false);
-            const HGDIOBJ old_font = SelectObject(m_dc, font);
-            RECT measure{ 0, 0, 0, 0 };
-            DrawTextW(m_dc, marker.c_str(), -1, &measure, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-            const int marker_width = measure.right - measure.left;
-            SelectObject(m_dc, old_font);
+            // A task list item starts with a checkbox instead of a bullet.
+            const Node* checkbox = nullptr;
+            for (const Node& item : child.children)
+            {
+                if (!item.is_text && item.name == L"input" && item.type == L"checkbox")
+                {
+                    checkbox = &item;
+                    break;
+                }
+            }
 
-            DrawTextLine(marker, m_left + indent, m_y, 14, FW_NORMAL, kMutedColor, false, false);
+            int text_offset = 0;
+            if (checkbox)
+            {
+                const int side = Scale(14);
+                const int line_height = LineHeight(14, kBodyLineHeight);
+                const RECT box{ m_left + indent,
+                                m_y + (line_height - side) / 2,
+                                m_left + indent + side,
+                                m_y + (line_height - side) / 2 + side };
+                DrawCheckbox(box, checkbox->checked);
+                text_offset = side + Scale(8);
+            }
+            else
+            {
+                const HFONT font = Font(14, FW_NORMAL, false);
+                const HGDIOBJ old_font = SelectObject(m_dc, font);
+                RECT measure{ 0, 0, 0, 0 };
+                DrawTextW(m_dc, marker.c_str(), -1, &measure, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+                const int marker_width = measure.right - measure.left;
+                SelectObject(m_dc, old_font);
+
+                DrawTextLine(marker, m_left + indent, m_y, 14, FW_NORMAL, kMutedColor, false, false, kBodyLineHeight);
+                text_offset = marker_width + Scale(10);
+            }
 
             std::vector<Run> runs;
             for (const Node& item : child.children)
             {
+                // The checkbox itself carries no text.
+                if (!item.is_text && item.name == L"input")
+                {
+                    continue;
+                }
+
                 CollectRuns(item, runs, false, false, false, false);
             }
 
-            DrawRuns(runs, m_left + indent + marker_width + Scale(10), 14, FW_NORMAL, kTextColor);
+            DrawRuns(runs, m_left + indent + text_offset, 14, FW_NORMAL, kTextColor, kBodyLineHeight);
+            m_y += Scale(4);
         }
     }
 
@@ -696,9 +1089,9 @@ namespace
         }
 
         const int top = m_y;
-        const int height = Scale(13) + Scale(6);
+        const int height = LineHeight(13, 1.5);
         const int lines = static_cast<int>(std::count(code.begin(), code.end(), L'\n')) + 1;
-        const int bottom = top + lines * height + Scale(10);
+        const int bottom = top + lines * height + Scale(14);
 
         RECT background{ m_left + indent, top, m_right, bottom };
         FillRect(m_dc, &background, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
@@ -707,14 +1100,14 @@ namespace
         FillRect(m_dc, &background, brush);
         DeleteObject(brush);
 
-        int y = top + Scale(6);
+        int y = top + Scale(8);
         for (const auto& line : Split(code, L'\n'))
         {
-            DrawTextLine(line, m_left + indent + Scale(10), y, 13, FW_NORMAL, kCodeColor, true, false);
+            DrawTextLine(line, m_left + indent + Scale(12), y, 13, FW_NORMAL, kCodeColor, true, false, 1.5);
             y += height;
         }
 
-        m_y = bottom + Scale(10);
+        m_y = bottom + Scale(14);
     }
 
     void Painter::DrawQuote(const Node& node, int indent)
@@ -728,14 +1121,14 @@ namespace
             CollectRuns(child, runs, false, false, false, false);
         }
 
-        DrawRuns(runs, m_left + indent + Scale(14), 14, FW_NORMAL, kMutedColor);
+        DrawRuns(runs, m_left + indent + Scale(14), 14, FW_NORMAL, kMutedColor, kBodyLineHeight);
 
-        RECT bar{ left, top, left + Scale(3), m_y - Scale(6) };
+        RECT bar{ left, top, left + Scale(3), m_y - Scale(4) };
         const HBRUSH brush = CreateSolidBrush(kBorderColor);
         FillRect(m_dc, &bar, brush);
         DeleteObject(brush);
 
-        m_y += Scale(6);
+        m_y += Scale(10);
     }
 
     void Painter::DrawRule(int indent)
@@ -747,14 +1140,67 @@ namespace
 
     void Painter::DrawPicture(const Node& node, int indent)
     {
-        (void)indent;
-
-        if (node.source.empty())
+        const int left = m_left + indent;
+        const int available = m_right - left;
+        if (available <= 0)
         {
             return;
         }
 
-        m_y += Scale(6);
+        const std::wstring path = ResolveImagePath(node.source, m_base);
+        if (path.empty())
+        {
+            // A picture that cannot be shown still takes the room a picture would take,
+            // so that the rest of the page does not jump around.
+            m_y += Scale(6);
+            return;
+        }
+
+        const CachedImage image = Images().Get(path);
+        if (!image.bitmap || image.width <= 0 || image.height <= 0)
+        {
+            m_y += Scale(6);
+            return;
+        }
+
+        // A picture is never drawn wider than the page. It keeps its proportions.
+        int draw_width = image.width;
+        int draw_height = image.height;
+        if (draw_width > available)
+        {
+            const double ratio = static_cast<double>(available) / draw_width;
+            draw_width = available;
+            draw_height = std::max(1, static_cast<int>(std::lround(image.height * ratio)));
+        }
+
+        m_y += Scale(8);
+        const int top = m_y;
+
+        if (!m_measuring)
+        {
+            HDC memory = CreateCompatibleDC(m_dc);
+            if (memory)
+            {
+                const HGDIOBJ previous = SelectObject(memory, image.bitmap);
+                SetStretchBltMode(m_dc, HALFTONE);
+                SetBrushOrgEx(m_dc, 0, 0, nullptr);
+                StretchBlt(m_dc,
+                           left,
+                           top,
+                           draw_width,
+                           draw_height,
+                           memory,
+                           0,
+                           0,
+                           image.width,
+                           image.height,
+                           SRCCOPY);
+                SelectObject(memory, previous);
+                DeleteDC(memory);
+            }
+        }
+
+        m_y = top + draw_height + Scale(12);
     }
 
     void Painter::DrawTable(const Node& node, int indent)
@@ -853,20 +1299,50 @@ namespace
         const int left = m_left + indent;
         const int width = m_right - left;
         const int column_width = width / static_cast<int>(count);
+        const int cell_pad_x = Scale(8);
+        const int cell_pad_y = Scale(6);
 
         for (const auto& row : rows)
         {
             const int top = m_y;
-            int x = left;
 
+            // The height of the row follows its tallest cell. The text is laid out once
+            // without drawing anything, which is cheap and tells how much room it needs.
+            int content_height = LineHeight(13, kBodyLineHeight);
+            const bool was_measuring = m_measuring;
+            m_measuring = true;
             for (size_t index = 0; index < count; ++index)
             {
-                const RECT cell{ x, top, x + column_width, top + Scale(26) };
+                if (index >= row.size())
+                {
+                    continue;
+                }
+
+                const int saved_y = m_y;
+                const int saved_right = m_right;
+                m_right = left + static_cast<int>(index + 1) * column_width - cell_pad_x;
+                DrawRuns(row[index].runs,
+                         left + static_cast<int>(index) * column_width + cell_pad_x,
+                         13,
+                         row[index].header ? FW_BOLD : FW_NORMAL,
+                         kTextColor,
+                         kBodyLineHeight);
+                content_height = std::max(content_height, m_y - saved_y);
+                m_y = saved_y;
+                m_right = saved_right;
+            }
+            m_measuring = was_measuring;
+
+            const int row_height = content_height + 2 * cell_pad_y;
+
+            int x = left;
+            for (size_t index = 0; index < count; ++index)
+            {
+                const RECT cell{ x, top, x + column_width, top + row_height };
                 const HBRUSH brush = CreateSolidBrush(index % 2 == 1 ? kCodeBackground : RGB(255, 255, 255));
                 FillRect(m_dc, &cell, brush);
                 DeleteObject(brush);
 
-                RECT border = cell;
                 const HPEN pen = CreatePen(PS_SOLID, 1, kBorderColor);
                 const HGDIOBJ old_pen = SelectObject(m_dc, pen);
                 const HGDIOBJ old_brush = SelectObject(m_dc, GetStockObject(NULL_BRUSH));
@@ -880,8 +1356,14 @@ namespace
                     // The text of the cell stays inside of it.
                     const int saved_y = m_y;
                     const int saved_right = m_right;
-                    m_right = x + column_width - Scale(6);
-                    DrawRuns(row[index].runs, x + Scale(6), 13, row[index].header ? FW_BOLD : FW_NORMAL, kTextColor);
+                    m_y = top + cell_pad_y;
+                    m_right = x + column_width - cell_pad_x;
+                    DrawRuns(row[index].runs,
+                             x + cell_pad_x,
+                             13,
+                             row[index].header ? FW_BOLD : FW_NORMAL,
+                             kTextColor,
+                             kBodyLineHeight);
                     m_y = saved_y;
                     m_right = saved_right;
                 }
@@ -889,10 +1371,10 @@ namespace
                 x += column_width;
             }
 
-            m_y = top + Scale(26);
+            m_y = top + row_height;
         }
 
-        m_y += Scale(12);
+        m_y += Scale(14);
     }
 
     void Painter::DrawBlock(const Node& node, int indent)
@@ -905,27 +1387,27 @@ namespace
         const std::wstring& name = node.name;
         if (name == L"h1")
         {
-            DrawParagraph(node.children, indent, 26, FW_BOLD, kHeadingColor, true);
+            DrawParagraph(node.children, indent, 26, FW_BOLD, kHeadingColor, true, kHeadingLineHeight);
         }
         else if (name == L"h2")
         {
-            DrawParagraph(node.children, indent, 20, FW_BOLD, kHeadingColor, true);
+            DrawParagraph(node.children, indent, 20, FW_BOLD, kHeadingColor, true, kHeadingLineHeight);
         }
         else if (name == L"h3")
         {
-            DrawParagraph(node.children, indent, 17, FW_BOLD, kHeadingColor, false);
+            DrawParagraph(node.children, indent, 17, FW_BOLD, kHeadingColor, false, kHeadingLineHeight);
         }
         else if (name == L"h4")
         {
-            DrawParagraph(node.children, indent, 15, FW_BOLD, kHeadingColor, false);
+            DrawParagraph(node.children, indent, 15, FW_BOLD, kHeadingColor, false, kHeadingLineHeight);
         }
         else if (name == L"h5" || name == L"h6")
         {
-            DrawParagraph(node.children, indent, 14, FW_BOLD, kMutedColor, false);
+            DrawParagraph(node.children, indent, 14, FW_BOLD, kMutedColor, false, kHeadingLineHeight);
         }
         else if (name == L"p" || name == L"dd" || name == L"dt")
         {
-            DrawParagraph(node.children, indent, 14, FW_NORMAL, kTextColor, false);
+            DrawParagraph(node.children, indent, 14, FW_NORMAL, kTextColor, false, kBodyLineHeight);
         }
         else if (name == L"div" || name == L"section" || name == L"article" || name == L"header" ||
                  name == L"footer" || name == L"main" || name == L"nav" || name == L"aside" ||
@@ -982,7 +1464,7 @@ namespace
                 std::wstring text = node.text;
                 if (text.find_first_not_of(L" \t\r\n") != std::wstring::npos)
                 {
-                    DrawParagraph({ node }, indent, 14, FW_NORMAL, kTextColor, false);
+                    DrawParagraph({ node }, indent, 14, FW_NORMAL, kTextColor, false, kBodyLineHeight);
                 }
 
                 continue;
@@ -1000,7 +1482,8 @@ namespace
 
 namespace html
 {
-    int Render(HDC dc, const RECT& area, const std::wstring& page, UINT dpi, int offset)
+    int Render(HDC dc, const RECT& area, const std::wstring& page, UINT dpi, int offset,
+               const std::filesystem::path& base_directory)
     {
         FillRect(dc, &area, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
 
@@ -1012,10 +1495,15 @@ namespace html
         const int saved = SaveDC(dc);
         IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
 
-        Painter painter(dc, area, dpi, offset);
+        Painter painter(dc, area, dpi, offset, base_directory);
         painter.Render(nodes);
         const int height = painter.Height();
         RestoreDC(dc, saved);
         return height;
+    }
+
+    void ReleaseImages()
+    {
+        Images().Clear();
     }
 }

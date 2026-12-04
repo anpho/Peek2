@@ -2,6 +2,7 @@
 
 #include "IPreviewer.h"
 
+#include <filesystem>
 #include <string>
 
 // Shows a web page or a document written in markdown with the renderer of the
@@ -24,6 +25,7 @@ private:
     void ClampScroll();
 
     std::wstring m_page;
+    std::filesystem::path m_base;
     int m_content_height = 0;
     int m_view_height = 0;
     int m_scroll = 0;

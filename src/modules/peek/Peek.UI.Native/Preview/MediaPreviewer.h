@@ -39,10 +39,14 @@ public:
 
     // The size of the video frame. The window follows it, so that the picture is not
     // shown with black bars around it.
-    SIZE ContentSize() const override { return m_size; }
+    //
+    // A sound file has no picture, so it reports no content size: the window then keeps
+    // the size the preview asks for instead of being enlarged to the smallest usable
+    // preview, which would turn a small card into a mostly empty window.
+    SIZE ContentSize() const override { return m_audio_only ? SIZE{ 0, 0 } : m_size; }
 
     void Paint(HDC dc, const RECT& client) override;
-    COLORREF BackgroundColor() const override { return RGB(0, 0, 0); }
+    COLORREF BackgroundColor() const override { return m_audio_only ? RGB(255, 255, 255) : RGB(0, 0, 0); }
     HWND CreateHost(HWND parent, const RECT& bounds) override;
     void ResizeHost(const RECT& bounds) override;
     void DestroyHost() override;
@@ -50,7 +54,9 @@ public:
     void OnPointerHover(bool hovered) override;
 
     // Drives the playback: pulls a frame from the engine and updates the hosting surface.
-    bool WantsAnimation() const override { return !m_audio_only; }
+    // Sound files tick as well, so that the cover art can be picked up from the worker
+    // thread that asks the Shell for it.
+    bool WantsAnimation() const override { return true; }
     void OnAnimationTick() override;
 
     // MediaControlBar::Delegate
@@ -82,8 +88,9 @@ private:
     void Play();
     void Pause();
     void PaintAudioCard(HDC dc, const RECT& client);
+    void PaintAudioCover(HDC dc, const RECT& cover, int glyph_size);
     void PaintLoading(HDC dc, const RECT& client);
-    void LoadCover();
+    void LoadCover(SIZE requested);
     void CollectCover();
     void ReleaseCover();
     void CreateControlBar(HWND parent);
@@ -92,6 +99,13 @@ private:
 
     std::filesystem::path m_path;
     std::wstring m_name;
+
+    // The tags of a sound file. The title falls back to the file name, the artist and
+    // the album stay empty when the file carries no tags.
+    std::wstring m_title;
+    std::wstring m_artist;
+    std::wstring m_album;
+
     bool m_auto_play = true;
     bool m_audio_only = false;
     bool m_mf_started = false;

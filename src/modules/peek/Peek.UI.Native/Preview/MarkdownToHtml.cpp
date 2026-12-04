@@ -305,7 +305,19 @@ namespace
         std::wstring result = ordered ? L"<ol>\n" : L"<ul>\n";
         for (const auto& item : items)
         {
-            result += L"<li>" + Inline(item) + L"</li>\n";
+            // A task list item starts with a box that is either empty or ticked.
+            std::wstring body = item;
+            std::wstring checkbox;
+            if (item.size() >= 3 && item[0] == L'[' && item[2] == L']' &&
+                (item[1] == L' ' || item[1] == L'x' || item[1] == L'X'))
+            {
+                const bool ticked = item[1] != L' ';
+                checkbox = ticked ? L"<input type=\"checkbox\" disabled checked>"
+                                  : L"<input type=\"checkbox\" disabled>";
+                body = Trim(item.substr(3));
+            }
+
+            result += L"<li>" + checkbox + Inline(body) + L"</li>\n";
         }
 
         result += ordered ? L"</ol>\n" : L"</ul>\n";

@@ -8,6 +8,8 @@
 #include <mfapi.h>
 #include <propkey.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace
@@ -21,7 +23,11 @@ namespace
     };
 
     constexpr SIZE kDefaultVideoSize{ 960, 540 };
-    constexpr SIZE kAudioSize{ 560, 220 };
+
+    // A sound file is shown as a card: a square cover on the left, the tags on the right
+    // and the playback controls along the bottom. The card reports no content size, so
+    // this is the size of the window itself.
+    constexpr SIZE kAudioSize{ 520, 208 };
 
     constexpr const wchar_t* kAudioExtensions[] = {
         L".mp3", L".m4a", L".aac", L".wav", L".wma", L".flac", L".ogg", L".oga", L".opus", L".aiff", L".amr"
@@ -120,6 +126,52 @@ namespace
 
         video_size = { width, height };
         return S_OK;
+    }
+
+    // Reads a string property from the Shell property store. Returns false when the
+    // property is missing or does not hold a string.
+    bool ReadShellString(IPropertyStore* store, REFPROPERTYKEY key, std::wstring& out)
+    {
+        PROPVARIANT value{};
+        if (FAILED(store->GetValue(key, &value)))
+        {
+            return false;
+        }
+
+        bool found = false;
+        if (value.vt == VT_LPWSTR && value.pwszVal)
+        {
+            out = value.pwszVal;
+            found = true;
+        }
+        else if (value.vt == VT_BSTR && value.bstrVal)
+        {
+            out = value.bstrVal;
+            found = true;
+        }
+
+        PropVariantClear(&value);
+        return found;
+    }
+
+    // The tags of a sound file, as far as the Shell knows them. A file without tags
+    // simply reports nothing, and the caller decides what to show instead.
+    void ReadShellAudioTags(const std::filesystem::path& path,
+                            std::wstring& title,
+                            std::wstring& artist,
+                            std::wstring& album)
+    {
+        CComPtr<IPropertyStore> store;
+        if (FAILED(SHGetPropertyStoreFromParsingName(path.c_str(), nullptr, GPS_DEFAULT,
+                                                     IID_PPV_ARGS(&store))) ||
+            !store)
+        {
+            return;
+        }
+
+        ReadShellString(store, PKEY_Title, title);
+        ReadShellString(store, PKEY_Music_Artist, artist);
+        ReadShellString(store, PKEY_Music_AlbumTitle, album);
     }
 }
 
@@ -493,13 +545,13 @@ void MediaPreviewer::ReleaseCover()
     m_pending_height = 0;
 }
 
-void MediaPreviewer::LoadCover()
+void MediaPreviewer::LoadCover(SIZE requested)
 {
     ReleaseCover();
     m_cover_done = false;
 
     const std::wstring path = m_path.wstring();
-    m_cover_thread = std::thread([this, path]() {
+    m_cover_thread = std::thread([this, path, requested]() {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
         CComPtr<IShellItem> item;
@@ -518,9 +570,9 @@ void MediaPreviewer::LoadCover()
             return;
         }
 
-        // A thumbnail is enough for a loading placeholder. BIGGERSIZEOK lets the
-        // Shell reuse an already generated larger image instead of rendering one.
-        const SIZE requested{ 640, 360 };
+        // A thumbnail is enough for a loading placeholder, and for the cover of a sound
+        // file. BIGGERSIZEOK lets the Shell reuse an already generated larger image
+        // instead of rendering one.
         HBITMAP bitmap = nullptr;
         hr = factory->GetImage(requested, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK, &bitmap);
         if (SUCCEEDED(hr) && bitmap)
@@ -622,15 +674,25 @@ bool MediaPreviewer::Load(const FileItem& item)
             m_size = shell_size;
         }
     }
+    else
+    {
+        // The card shows what the file says about itself. The title falls back to the
+        // file name, so that a file without tags still has a heading.
+        ReadShellAudioTags(m_path, m_title, m_artist, m_album);
+        if (m_title.empty())
+        {
+            m_title = m_name;
+        }
+    }
 
     PEEK_TRACE("Load: shell size %ldx%ld", m_size.cx, m_size.cy);
     PEEK_TRACE_TIMING("Load: shell lookup elapsed=%llums", GetTickCount64() - load_start);
 
-    if (!m_audio_only)
-    {
-        m_spinner_tick = GetTickCount64();
-        LoadCover();
-    }
+    m_spinner_tick = GetTickCount64();
+
+    // A sound file shows its cover art, which the Shell takes from the tags of the file
+    // and which is square. A video shows a frame of the film while the engine starts.
+    LoadCover(m_audio_only ? SIZE{ 256, 256 } : SIZE{ 640, 360 });
     return true;
 }
 
@@ -697,7 +759,17 @@ void MediaPreviewer::CreateControlBar(HWND parent)
     }
 
     m_control_bar->Layout();
-    m_control_bar->Hide();
+
+    // The card of a sound file has no picture to hide, so its controls stay where they
+    // are. Over a video the bar floats in and out with the pointer.
+    if (m_audio_only)
+    {
+        m_control_bar->Show();
+    }
+    else
+    {
+        m_control_bar->Hide();
+    }
 }
 
 void MediaPreviewer::UpdateVideoSizeFromEngine()
@@ -737,11 +809,6 @@ void MediaPreviewer::ResizeHost(const RECT& bounds)
 {
     m_bounds = bounds;
 
-    if (!m_surface)
-    {
-        return;
-    }
-
     const int width = bounds.right - bounds.left;
     const int height = bounds.bottom - bounds.top;
     if (width <= 0 || height <= 0)
@@ -749,11 +816,16 @@ void MediaPreviewer::ResizeHost(const RECT& bounds)
         return;
     }
 
-    m_surface->EnsureSize(width, height);
+    if (m_surface)
+    {
+        m_surface->EnsureSize(width, height);
 
-    // The bitmap may have been re-created, so ask for a fresh frame at the new size.
-    m_force_redraw = true;
+        // The bitmap may have been re-created, so ask for a fresh frame at the new size.
+        m_force_redraw = true;
+    }
 
+    // The bar floats over the anchor window, so it follows the window even when there
+    // is no video surface to resize.
     if (m_control_bar)
     {
         m_control_bar->Layout();
@@ -770,10 +842,16 @@ void MediaPreviewer::InvalidateSurface()
 
 void MediaPreviewer::OnAnimationTick()
 {
+    const bool cover_was_missing = m_cover == nullptr;
     CollectCover();
 
-    // Keep the spinner turning while the first frame is still being decoded.
+    // Keep the spinner turning while the first frame is still being decoded, and repaint
+    // the card of a sound file once its cover art has arrived.
     if (!m_first_frame.load(std::memory_order_relaxed) && !m_audio_only && !m_failed)
+    {
+        InvalidateSurface();
+    }
+    else if (m_audio_only && cover_was_missing && m_cover)
     {
         InvalidateSurface();
     }
@@ -946,6 +1024,13 @@ void MediaPreviewer::OnPointerHover(bool hovered)
 {
     if (!m_control_bar)
     {
+        return;
+    }
+
+    // The controls of a sound file are part of the card and stay put.
+    if (m_audio_only)
+    {
+        m_control_bar->Show();
         return;
     }
 
@@ -1258,13 +1343,142 @@ void MediaPreviewer::PaintAudioCard(HDC dc, const RECT& client)
     }
 
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(96, 96, 96));
 
     // Use the DPI reported by the host, not the one of the memory DC, which is the
     // system DPI and would be wrong on a secondary monitor with another scale.
     const int dpi = static_cast<int>(m_dpi == 0 ? 96 : m_dpi);
+    const auto scale = [dpi](int value) { return MulDiv(value, dpi, 96); };
 
-    HFONT glyph_font = CreateFontW(-MulDiv(64, dpi, 96),
+    // The control bar floats over the bottom of the window: a margin, its own height and
+    // a gap above it. The card is laid out in what is left.
+    const int pad = scale(16);
+    const int top = client.top + pad;
+    const int bottom = client.bottom - scale(12) - scale(48) - scale(10);
+    const int inner_height = bottom - top;
+    if (inner_height <= 0)
+    {
+        return;
+    }
+
+    // A square cover on the left. It never grows past what the card has to offer.
+    const int cover_side = std::min(inner_height, std::min(scale(176), width - 2 * pad));
+    if (cover_side <= 0)
+    {
+        return;
+    }
+
+    const RECT cover{ client.left + pad, top, client.left + pad + cover_side, top + cover_side };
+
+    // The tags on the right of the cover, as a block that is centred on the cover.
+    const int text_left = cover.right + scale(16);
+    const int text_right = client.right - pad;
+    if (text_right - text_left < scale(60))
+    {
+        return;
+    }
+
+    const int title_height = scale(24);
+    const int tag_height = scale(20);
+    const int line_gap = scale(2);
+    const int text_height = title_height + line_gap + tag_height + line_gap + tag_height;
+    int text_top = cover.top + (cover_side - text_height) / 2;
+    if (text_top < top)
+    {
+        text_top = top;
+    }
+
+    const auto draw_line = [&](const std::wstring& text, int y, int line_height, int size, int weight, COLORREF color) {
+        if (text.empty())
+        {
+            return;
+        }
+
+        HFONT font = CreateFontW(-scale(size),
+                                 0,
+                                 0,
+                                 0,
+                                 weight,
+                                 FALSE,
+                                 FALSE,
+                                 FALSE,
+                                 DEFAULT_CHARSET,
+                                 OUT_DEFAULT_PRECIS,
+                                 CLIP_DEFAULT_PRECIS,
+                                 CLEARTYPE_QUALITY,
+                                 DEFAULT_PITCH | FF_DONTCARE,
+                                 L"Segoe UI");
+        if (!font)
+        {
+            return;
+        }
+
+        const HGDIOBJ previous = SelectObject(dc, font);
+        SetTextColor(dc, color);
+        RECT line{ text_left, y, text_right, y + line_height };
+        DrawTextW(dc, text.c_str(), -1, &line, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        SelectObject(dc, previous);
+        DeleteObject(font);
+    };
+
+    // The title is always there: it falls back to the file name. The artist and the
+    // album stay empty when the file carries no tags, which leaves the gap open.
+    draw_line(m_title, text_top, title_height, 15, FW_SEMIBOLD, RGB(28, 28, 32));
+    draw_line(m_artist, text_top + title_height + line_gap, tag_height, 13, FW_NORMAL, RGB(92, 92, 100));
+    draw_line(m_album, text_top + title_height + line_gap + tag_height + line_gap, tag_height, 13, FW_NORMAL, RGB(92, 92, 100));
+
+    // The cover is drawn last so that it sits on top of nothing else.
+    PaintAudioCover(dc, cover, scale(56));
+}
+
+void MediaPreviewer::PaintAudioCover(HDC dc, const RECT& cover, int glyph_size)
+{
+    // A sound file without cover art shows a music glyph on a tinted square, so that the
+    // card keeps its shape instead of collapsing to a blank area.
+    const HBRUSH tile = CreateSolidBrush(RGB(240, 240, 244));
+    if (tile)
+    {
+        FillRect(dc, &cover, tile);
+        DeleteObject(tile);
+    }
+
+    if (m_cover && m_cover_width > 0 && m_cover_height > 0)
+    {
+        HDC cover_dc = CreateCompatibleDC(dc);
+        if (cover_dc)
+        {
+            const HGDIOBJ previous = SelectObject(cover_dc, m_cover);
+
+            // The art keeps its proportions and is centred in the square.
+            const int side = cover.right - cover.left;
+            const double scale = std::min(static_cast<double>(side) / m_cover_width,
+                                          static_cast<double>(side) / m_cover_height);
+            const int draw_width = std::max(1, static_cast<int>(std::lround(m_cover_width * scale)));
+            const int draw_height = std::max(1, static_cast<int>(std::lround(m_cover_height * scale)));
+            const int left = cover.left + (side - draw_width) / 2;
+            const int top = cover.top + (side - draw_height) / 2;
+
+            SetStretchBltMode(dc, HALFTONE);
+            SetBrushOrgEx(dc, 0, 0, nullptr);
+            StretchBlt(dc,
+                       left,
+                       top,
+                       draw_width,
+                       draw_height,
+                       cover_dc,
+                       0,
+                       0,
+                       m_cover_width,
+                       m_cover_height,
+                       SRCCOPY);
+
+            SelectObject(cover_dc, previous);
+            DeleteDC(cover_dc);
+            return;
+        }
+    }
+
+    const int dpi = static_cast<int>(m_dpi == 0 ? 96 : m_dpi);
+    HFONT glyph_font = CreateFontW(-MulDiv(glyph_size, dpi, 96),
                                    0,
                                    0,
                                    0,
@@ -1280,34 +1494,11 @@ void MediaPreviewer::PaintAudioCard(HDC dc, const RECT& client)
                                    L"Segoe MDL2 Assets");
     if (glyph_font)
     {
-        HGDIOBJ previous = SelectObject(dc, glyph_font);
-        RECT glyph_rect{ client.left, client.top + height / 4, client.right, client.top + height / 4 + MulDiv(80, dpi, 96) };
-        DrawTextW(dc, L"\xE8D6", 1, &glyph_rect, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+        const HGDIOBJ previous = SelectObject(dc, glyph_font);
+        SetTextColor(dc, RGB(140, 140, 150));
+        RECT area = cover;
+        DrawTextW(dc, L"\xE8D6", 1, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, previous);
         DeleteObject(glyph_font);
-    }
-
-    HFONT text_font = CreateFontW(-MulDiv(14, dpi, 96),
-                                  0,
-                                  0,
-                                  0,
-                                  FW_SEMIBOLD,
-                                  FALSE,
-                                  FALSE,
-                                  FALSE,
-                                  DEFAULT_CHARSET,
-                                  OUT_DEFAULT_PRECIS,
-                                  CLIP_DEFAULT_PRECIS,
-                                  CLEARTYPE_QUALITY,
-                                  DEFAULT_PITCH | FF_DONTCARE,
-                                  L"Segoe UI");
-    if (text_font)
-    {
-        HGDIOBJ previous = SelectObject(dc, text_font);
-        SetTextColor(dc, RGB(32, 32, 32));
-        RECT name_rect{ client.left + 24, client.bottom - 64, client.right - 24, client.bottom - 32 };
-        DrawTextW(dc, m_name.c_str(), -1, &name_rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-        SelectObject(dc, previous);
-        DeleteObject(text_font);
     }
 }
