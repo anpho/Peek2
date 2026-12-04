@@ -1,10 +1,15 @@
 #include "pch.h"
 #include "InfoPreviewer.h"
 
+#include <functional>
 #include <sstream>
 
 namespace
 {
+    // Report progress every N files. Batching keeps the message queue from
+    // filling up on a folder with hundreds of thousands of entries.
+    constexpr unsigned long long kProgressBatchSize = 64;
+
     std::wstring FormatBytes(unsigned long long bytes)
     {
         const wchar_t* units[] = { L"B", L"KB", L"MB", L"GB", L"TB" };
@@ -67,13 +72,133 @@ namespace
     }
 }
 
+// Counts files and sums their logical sizes under a directory. Iterating with
+// std::filesystem::recursive_directory_iterator keeps handles scoped per entry;
+// access failures on individual files are skipped rather than aborting the scan.
+// The progress callback is invoked periodically so the UI can update while the
+// scan is still running on a large tree.
+void ScanFolder(const std::filesystem::path& root,
+                unsigned int generation,
+                const std::atomic<unsigned int>& stats_generation,
+                const std::function<void(unsigned long long, unsigned long long)>& on_progress,
+                unsigned long long& out_count,
+                unsigned long long& out_bytes,
+                bool& out_failed)
+{
+    out_count = 0;
+    out_bytes = 0;
+    out_failed = false;
+
+    std::error_code ec;
+    std::filesystem::recursive_directory_iterator it(root, ec);
+    const std::filesystem::recursive_directory_iterator end;
+
+    unsigned long long next_report = kProgressBatchSize;
+    for (; !ec && it != end; it.increment(ec))
+    {
+        // A newer preview has taken over; abandon this scan.
+        if (generation != stats_generation.load())
+        {
+            return;
+        }
+
+        if (it->is_directory(ec))
+        {
+            ec.clear();
+            continue;
+        }
+
+        const auto size = it->file_size(ec);
+        if (!ec)
+        {
+            ++out_count;
+            out_bytes += size;
+            if (out_count >= next_report)
+            {
+                on_progress(out_count, out_bytes);
+                next_report = out_count + kProgressBatchSize;
+            }
+        }
+        ec.clear();
+    }
+
+    if (ec)
+    {
+        out_failed = true;
+    }
+    on_progress(out_count, out_bytes);
+}
+
 InfoPreviewer::InfoPreviewer(StringId message) :
     m_message(message)
 {
 }
 
+InfoPreviewer::~InfoPreviewer()
+{
+    StopStats();
+    ReleaseIcon();
+}
+
+void InfoPreviewer::StopStats()
+{
+    // Detach the notification target first: a worker that is still running must
+    // not post into a window handle that Windows may already have reused.
+    m_notify_hwnd = nullptr;
+    ++m_stats_generation;
+
+    if (m_stats_thread.joinable())
+    {
+        m_stats_thread.join();
+    }
+}
+
+void InfoPreviewer::StartFolderStats()
+{
+    const unsigned int generation = m_stats_generation.load();
+    m_file_count = 0;
+    m_total_bytes = 0;
+    m_stats_failed = false;
+    m_stats_done = false;
+
+    const std::filesystem::path root = m_item.path;
+    m_stats_thread = std::thread([this, root, generation]() {
+        auto publish = [this](unsigned long long count, unsigned long long bytes) {
+            m_file_count.store(count);
+            m_total_bytes.store(bytes);
+
+            const HWND window = m_notify_hwnd.load();
+            if (window && ::IsWindow(window))
+            {
+                ::PostMessageW(window, PreviewRenderCompletedMessage(), 0, 0);
+            }
+        };
+
+        unsigned long long count = 0;
+        unsigned long long bytes = 0;
+        bool failed = false;
+        ScanFolder(root, generation, m_stats_generation, publish, count, bytes, failed);
+
+        m_stats_failed.store(failed);
+        m_stats_done.store(true);
+        // The final publish above already posted a refresh; nothing extra needed.
+    });
+}
+
+void InfoPreviewer::SetHostWindow(HWND window)
+{
+    m_notify_hwnd = window;
+}
+
+void InfoPreviewer::OnRenderCompleted()
+{
+    // Progress is read directly from the atomics in Paint(). The host invalidates
+    // the surface after this call, so no explicit repaint is needed here.
+}
+
 bool InfoPreviewer::Load(const FileItem& item)
 {
+    StopStats();
     ReleaseIcon();
     m_item = item;
     m_size_text.clear();
@@ -85,6 +210,7 @@ bool InfoPreviewer::Load(const FileItem& item)
         {
             m_message = StringId::FolderPreview;
         }
+        StartFolderStats();
     }
     else
     {
@@ -159,7 +285,52 @@ void InfoPreviewer::Paint(HDC dc, const RECT& client)
               DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
 
     int line = client.top + padding + scale(72);
-    if (!m_size_text.empty())
+    if (m_item.is_folder)
+    {
+        const bool done = m_stats_done.load();
+        const bool failed = m_stats_failed.load();
+        const unsigned long long count = m_file_count.load();
+        const unsigned long long bytes = m_total_bytes.load();
+
+        if (failed)
+        {
+            const std::wstring& text = i18n::Get(StringId::PreviewUnavailable);
+            RECT line_rect{ text_left, line, client.right - padding, line + scale(22) };
+            DrawTextW(dc, text.c_str(), -1, &line_rect, DT_LEFT | DT_TOP | DT_SINGLELINE);
+        }
+        else
+        {
+            // Show intermediate values while scanning; the suffix marks the
+            // numbers as still growing so the user knows the scan is running.
+            const std::wstring count_text = i18n::Format(
+                StringId::FileCountFormat, std::to_wstring(count));
+            const std::wstring size_text = i18n::Format(
+                StringId::FolderSizeFormat, FormatBytes(bytes));
+
+            RECT count_rect{ text_left, line, client.right - padding, line + scale(22) };
+            DrawTextW(dc, count_text.c_str(), -1, &count_rect, DT_LEFT | DT_TOP | DT_SINGLELINE);
+            line += scale(26);
+
+            RECT size_rect{ text_left, line, client.right - padding, line + scale(22) };
+            DrawTextW(dc, size_text.c_str(), -1, &size_rect, DT_LEFT | DT_TOP | DT_SINGLELINE);
+
+            if (!done)
+            {
+                const std::wstring& pending = i18n::Get(StringId::FolderStatsPending);
+                line += scale(26);
+                RECT pending_rect{ text_left, line, client.right - padding, line + scale(22) };
+                DrawTextW(dc, pending.c_str(), -1, &pending_rect, DT_LEFT | DT_TOP | DT_SINGLELINE);
+            }
+        }
+
+        // A completed scan can be joined here on the UI thread; the worker has
+        // already published its final values and posted the last refresh.
+        if (done && m_stats_thread.joinable())
+        {
+            m_stats_thread.join();
+        }
+    }
+    else if (!m_size_text.empty())
     {
         const std::wstring text = i18n::Format(StringId::SizeFormat, m_size_text);
         RECT line_rect{ text_left, line, client.right - padding, line + scale(22) };
