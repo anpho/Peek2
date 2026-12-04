@@ -6,6 +6,7 @@
 #include "InfoPreviewer.h"
 #include "MediaPreviewer.h"
 #include "PdfPreviewer.h"
+#include "PptxPreviewer.h"
 #include "ShellPreviewHandlerPreviewer.h"
 #include "ShellThumbnailPreviewer.h"
 #include "HtmlPreviewer.h"
@@ -190,6 +191,20 @@ void PreviewHost::CreatePreviewer()
         }
 
         PEEK_TRACE("CreatePreviewer: pdf preview failed");
+    }
+
+    // A presentation is drawn by the program itself. It has to come before the preview
+    // handler of the shell, which would otherwise take over and show no thumbnails.
+    if (PptxPreviewer::IsSupported(*m_item))
+    {
+        auto previewer = std::make_unique<PptxPreviewer>();
+        if (previewer->Load(*m_item))
+        {
+            SetPreviewer(std::move(previewer));
+            return;
+        }
+
+        PEEK_TRACE("CreatePreviewer: pptx preview failed");
     }
 
     if (TiffPreviewer::IsSupported(*m_item))
