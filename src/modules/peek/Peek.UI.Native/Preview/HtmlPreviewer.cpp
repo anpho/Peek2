@@ -58,6 +58,12 @@ bool HtmlPreviewer::Load(const FileItem& item)
         return false;
     }
 
+    // Pictures that a page refers to with a relative address live next to the document.
+    m_base = item.path.parent_path();
+
+    // The pictures of the previous document are not needed any more.
+    html::ReleaseImages();
+
     if (IsMarkdown(item.path.extension().wstring()))
     {
         m_page = markdown::ToHtml(content, item.name);
@@ -75,7 +81,7 @@ bool HtmlPreviewer::Load(const FileItem& item)
 void HtmlPreviewer::Paint(HDC dc, const RECT& client)
 {
     m_view_height = std::max(0, static_cast<int>(client.bottom - client.top));
-    m_content_height = html::Render(dc, client, m_page, m_dpi, m_scroll);
+    m_content_height = html::Render(dc, client, m_page, m_dpi, m_scroll, m_base);
     ClampScroll();
 }
 
