@@ -149,20 +149,44 @@ namespace
     // A very small xml document
     // ---------------------------------------------------------------------
 
+    // An attribute of an element. Both names are kept: the qualified one tells the two
+    // ids of <p:sldId id="733" r:id="rId2"/> apart, which the local name alone cannot.
+    struct XmlAttribute
+    {
+        std::wstring qualified; // with the namespace prefix, for example r:id
+        std::wstring name;      // without the prefix, for example id
+        std::wstring value;
+    };
+
     struct XmlNode
     {
         std::wstring name; // without the namespace prefix
-        std::vector<std::pair<std::wstring, std::wstring>> attributes;
+        std::vector<XmlAttribute> attributes;
         std::vector<XmlNode> children;
         std::wstring text;
 
+        // Looks an attribute up by its name without the namespace prefix.
         const std::wstring* Attribute(std::wstring_view wanted) const
         {
             for (const auto& attribute : attributes)
             {
-                if (attribute.first == wanted)
+                if (attribute.name == wanted)
                 {
-                    return &attribute.second;
+                    return &attribute.value;
+                }
+            }
+
+            return nullptr;
+        }
+
+        // Looks an attribute up by its full name, prefix included.
+        const std::wstring* AttributeQualified(std::wstring_view wanted) const
+        {
+            for (const auto& attribute : attributes)
+            {
+                if (attribute.qualified == wanted)
+                {
+                    return &attribute.value;
                 }
             }
 
@@ -235,13 +259,21 @@ namespace
                     {
                         const wchar_t* key = nullptr;
                         UINT key_length = 0;
+                        const wchar_t* qualified = nullptr;
+                        UINT qualified_length = 0;
                         const wchar_t* value = nullptr;
                         UINT value_length = 0;
                         reader->GetLocalName(&key, &key_length);
+                        reader->GetQualifiedName(&qualified, &qualified_length);
                         reader->GetValue(&value, &value_length);
                         if (key && value)
                         {
-                            node.attributes.emplace_back(std::wstring(key, key_length), std::wstring(value, value_length));
+                            XmlAttribute attribute;
+                            attribute.name.assign(key, key_length);
+                            attribute.qualified.assign(qualified ? qualified : key,
+                                                       qualified ? qualified_length : key_length);
+                            attribute.value.assign(value, value_length);
+                            node.attributes.push_back(std::move(attribute));
                         }
                     } while (reader->MoveToNextAttribute() == S_OK);
 
@@ -315,6 +347,29 @@ namespace
     {
         const std::wstring* value = node.Attribute(name);
         return value ? *value : std::wstring{};
+    }
+
+    // The id of a relationship is namespaced: <p:sldId id="733" r:id="rId2"/>. The
+    // unprefixed id next to it is a number PowerPoint keeps for the slide itself, so the
+    // prefixed one has to be asked for by its full name. A file that uses another prefix
+    // is still understood, as long as the attribute is called id.
+    std::wstring RelationshipId(const XmlNode& node)
+    {
+        if (const std::wstring* value = node.AttributeQualified(L"r:id"))
+        {
+            return *value;
+        }
+
+        for (const auto& attribute : node.attributes)
+        {
+            const size_t colon = attribute.qualified.find(L':');
+            if (colon != std::wstring::npos && attribute.qualified.compare(colon + 1, std::wstring::npos, L"id") == 0)
+            {
+                return attribute.value;
+            }
+        }
+
+        return {};
     }
 
     bool ParseHexColor(const std::wstring& text, COLORREF& color)
@@ -1239,10 +1294,17 @@ namespace pptx
 
             if (const XmlNode* blip = fill->Child(L"blip"))
             {
-                const std::wstring id = AttributeText(*blip, L"embed");
-                if (!id.empty())
+                // The picture is referenced by a namespaced id (r:embed), so the full name
+                // is asked for first and the unprefixed one is only the fallback.
+                const std::wstring* id = blip->AttributeQualified(L"r:embed");
+                if (!id)
                 {
-                    shape.image_part = TargetOfId(part, id);
+                    id = blip->Attribute(L"embed");
+                }
+
+                if (id && !id->empty())
+                {
+                    shape.image_part = TargetOfId(part, *id);
                 }
             }
 
@@ -1560,7 +1622,7 @@ namespace pptx
                     continue;
                 }
 
-                const std::wstring relationship = AttributeText(entry, L"r:id");
+                const std::wstring relationship = RelationshipId(entry);
                 if (relationship.empty())
                 {
                     continue;
@@ -1571,6 +1633,38 @@ namespace pptx
                 {
                     m_impl->slide_parts.push_back(part);
                 }
+            }
+        }
+
+        // A file without a slide list still names its slides in the relationships. The
+        // order of the ids is the order of the slides there, which is why the ids are
+        // compared by their number and not as text (rId10 would otherwise come before rId2).
+        if (m_impl->slide_parts.empty())
+        {
+            const auto number_of = [](const std::wstring& id) {
+                const size_t digits = id.find_first_of(L"0123456789");
+                return digits == std::wstring::npos ? 0ll : std::wcstoll(id.c_str() + digits, nullptr, 10);
+            };
+
+            std::vector<std::pair<long long, std::wstring>> ordered;
+            for (const auto& entry : m_impl->Rels(L"ppt/presentation.xml"))
+            {
+                if (!TypeEndsWith(entry.second, L"slide"))
+                {
+                    continue;
+                }
+
+                const std::wstring part = ResolveTarget(L"ppt/presentation.xml", entry.second.target);
+                if (!part.empty())
+                {
+                    ordered.emplace_back(number_of(entry.first), part);
+                }
+            }
+
+            std::sort(ordered.begin(), ordered.end());
+            for (auto& entry : ordered)
+            {
+                m_impl->slide_parts.push_back(std::move(entry.second));
             }
         }
 

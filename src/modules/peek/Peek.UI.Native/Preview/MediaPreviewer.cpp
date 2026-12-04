@@ -829,6 +829,13 @@ void MediaPreviewer::ResizeHost(const RECT& bounds)
     if (m_control_bar)
     {
         m_control_bar->Layout();
+
+        // The controls of a sound file belong to the card: there is no picture they could
+        // cover, so the seek bar is there from the start and stays there.
+        if (m_audio_only)
+        {
+            m_control_bar->Show();
+        }
     }
 }
 
@@ -1246,6 +1253,13 @@ void MediaPreviewer::Play()
     const HRESULT hr = m_engine->Play();
     PEEK_TRACE("MediaEngine Play hr=0x%08X", static_cast<unsigned>(hr));
     m_playing.store(SUCCEEDED(hr), std::memory_order_relaxed);
+
+    // A sound file shows its seek bar as soon as it plays, without waiting for the
+    // pointer to come near it.
+    if (m_audio_only && m_control_bar)
+    {
+        m_control_bar->Show();
+    }
 }
 
 void MediaPreviewer::Pause()
