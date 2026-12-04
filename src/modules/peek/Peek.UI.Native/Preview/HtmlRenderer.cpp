@@ -138,7 +138,7 @@ namespace
             }
 
             if (FAILED(converter->Initialize(frame, GUID_WICPixelFormat32bppBGRA,
-                                             WICBitmapDitherNone, nullptr, 0.0,
+                                             WICBitmapDitherTypeNone, nullptr, 0.0,
                                              WICBitmapPaletteTypeCustom)))
             {
                 return result;
