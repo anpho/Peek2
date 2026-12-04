@@ -94,6 +94,22 @@ function RunMSBuild {
         "/verbosity:normal"
     )
 
+    # Fast mode skips MSVC static analysis (/analyze), which is the single most
+    # expensive part of a C++ compile here: it measured 65.6s vs 48.8s for a full
+    # rebuild of Peek.UI.Native. Set PEEK2_FAST_BUILD=1 for day-to-day iteration and
+    # leave it unset for the builds that gate a merge.
+    if ($env:PEEK2_FAST_BUILD -eq '1') {
+        $base += '/p:SkipCppCodeAnalysis=true'
+    }
+
+    # When vcpkg has already installed the manifest dependencies for this platform,
+    # the MSBuild integration still re-validates them on every build, which costs a
+    # process launch plus a lock wait. PEEK2_SKIP_VCPKG=1 bypasses it for local
+    # iteration; a clean machine or a changed vcpkg.json must build without it.
+    if ($env:PEEK2_SKIP_VCPKG -eq '1') {
+        $base += '/p:VcpkgEnabled=false'
+    }
+
     if ($inCI) {
         $base += '/clp:Summary;PerformanceSummary'
     } else {

@@ -30,9 +30,31 @@ jobs:
       - name: Setup MSVC
         uses: microsoft/setup-msbuild@v3
 
+      - name: Cache NuGet packages
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', '**/packages.config') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Cache vcpkg artifacts
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            vcpkg_installed
+            ~/AppData/Local/vcpkg/archives
+            ~/AppData/Local/vcpkg/downloads
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: vcpkg-${{ runner.os }}-
+
+      # Restore only: this used to run build-essentials.cmd, which defaults to Debug
+      # and compiled the whole solution before the Release build below redid it.
       - name: Restore dependencies
-        shell: cmd
-        run: tools\build\build-essentials.cmd
+        shell: pwsh
+        run: |
+          $env:https_proxy = $null
+          $env:http_proxy = $null
+          .\tools\build\build.ps1 -Platform x64 -Configuration Release -RestoreOnly
 
       - name: Set release version
         shell: pwsh
