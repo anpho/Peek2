@@ -10,10 +10,40 @@ Use these scripts to build PowerToys locally. They auto-detect your platform (x6
 
 Tip: Add `D:\PowerToys\tools\build` to your PATH to use the wrappers anywhere.
 
+## Fast local iteration
+
+Two environment switches shorten local builds. Neither is used by CI, so merge-gating
+builds keep static analysis and vcpkg validation.
+
+| Variable | Effect |
+|---|---|
+| `PEEK2_FAST_BUILD=1` | Skips MSVC static analysis (`/analyze`) via `SkipCppCodeAnalysis=true`. |
+| `PEEK2_SKIP_VCPKG=1` | Skips the vcpkg MSBuild integration via `VcpkgEnabled=false`. |
+
+```powershell
+$env:PEEK2_FAST_BUILD = '1'
+$env:PEEK2_SKIP_VCPKG = '1'
+.\tools\build\build.ps1 -Path .\src\modules\peek\Peek.UI.Native -Platform x64 -Configuration Release
+```
+
+Measured on `Peek.UI.Native` (x64 Release, 12 cores):
+
+| Scenario | Time |
+|---|---|
+| Full rebuild, default | 65.6s |
+| Full rebuild, `PEEK2_FAST_BUILD=1` | 48.8s |
+| Full rebuild, both switches | 42.0s |
+| Incremental, both switches | 9.5s |
+
+`PEEK2_SKIP_VCPKG=1` is only safe once `vcpkg_installed/<platform>` exists. After changing
+`vcpkg.json`, or on a clean machine, build without it so the dependencies are reinstalled.
+
 ## When to use which
 1) `build-essentials.ps1`
    - Restores NuGet for `PowerToys.slnx` and builds essentials (runner, settings).
    - Auto-detects Platform; initializes VS Dev environment automatically.
+   - Defaults to `Release`; pass `-Configuration Debug` for a debug build.
+   - Pass `-RestoreOnly` to restore without building the projects.
    - Example (PowerShell):
      - `./tools/build/build-essentials.ps1`
      - `./tools/build/build-essentials.ps1 -Platform arm64 -Configuration Release`

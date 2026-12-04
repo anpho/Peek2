@@ -36,7 +36,6 @@
 #include <shellapi.h>
 #include "centralized_kb_hook.h"
 #include "centralized_hotkeys.h"
-#include "quick_access_host.h"
 #include "ai_detection.h"
 #include <common/utils/package.h>
 
@@ -239,12 +238,6 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
     load_general_settings();
     auto const settings = get_general_settings();
     start_tray_icon(isProcessElevated, settings.showThemeAdaptiveTrayIcon);
-
-    if (settings.enableQuickAccess)
-    {
-        QuickAccessHost::start();
-    }
-    update_quick_access_hotkey(settings.enableQuickAccess, settings.quickAccessShortcut);
     set_tray_icon_visible(settings.showSystemTrayIcon);
     CentralizedKeyboardHook::Start();
 
@@ -377,14 +370,6 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
         result = -1;
     }
     Trace::UnregisterProvider();
-    // When the full Windows session is ending, the OS reaps the Quick Access
-    // host process in parallel, so its stop timeout is pure dead time against
-    // the quiesce budget. User exits and Restart Manager ENDSESSION_CLOSEAPP
-    // requests retain the full graceful cleanup.
-    if (!is_system_session_ending())
-    {
-        QuickAccessHost::stop();
-    }
     return result;
 }
 

@@ -27,7 +27,8 @@ Restores packages and builds the essentials in Release mode for ARM64, even if y
 
 param (
     [string]$Platform = '',
-    [string]$Configuration = 'Debug'
+    [string]$Configuration = 'Release',
+    [switch]$RestoreOnly
 )
 
 # Find repository root starting from the script location
@@ -64,6 +65,11 @@ if (-not $Platform -or $Platform -eq '') {
 
 # Ensure solution packages are restored
 RestoreThenBuild 'PowerToys.slnx' '' $Platform $Configuration $true
+
+if ($RestoreOnly) {
+    Write-Host '[BUILD-ESSENTIALS] Restore only; skipping the project builds.'
+    exit 0
+}
 
 # Build the runner and the preview window
 $ProjectsToBuild = @(".\src\runner\runner.vcxproj", ".\src\modules\peek\Peek.UI.Native\Peek.UI.Native.vcxproj")

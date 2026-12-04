@@ -22,9 +22,36 @@ jobs:
       - name: Setup MSVC
         uses: microsoft/setup-msbuild@v3
 
+      # vcpkg builds libwebp and spdlog from source on every run (~45s) and NuGet
+      # re-downloads every package. Both are content-addressed by the manifests, so
+      # they can be restored from a cache instead of rebuilt.
+      - name: Cache NuGet packages
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', '**/packages.config') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Cache vcpkg artifacts
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            vcpkg_installed
+            ~/AppData/Local/vcpkg/archives
+            ~/AppData/Local/vcpkg/downloads
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: vcpkg-${{ runner.os }}-
+
+      # Restore only. This used to run build-essentials.cmd without -Configuration,
+      # so it defaulted to Debug and compiled the whole solution in Debug before the
+      # Release build below recompiled it again. Only x64/Release is uploaded, so the
+      # Debug pass was pure waste (~5 minutes).
       - name: Restore dependencies
-        shell: cmd
-        run: tools\build\build-essentials.cmd
+        shell: pwsh
+        run: |
+          $env:https_proxy = $null
+          $env:http_proxy = $null
+          .\tools\build\build.ps1 -Platform x64 -Configuration ${{ matrix.configuration }} -RestoreOnly
 
       - name: Build
         shell: pwsh

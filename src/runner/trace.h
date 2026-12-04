@@ -15,7 +15,7 @@ public:
     static void UpdateDownloadCompleted(bool success, const std::wstring& version);
 
     // Tray icon interaction telemetry
-    static void TrayIconLeftClick(bool quickAccessEnabled);
-    static void TrayIconDoubleClick(bool quickAccessEnabled);
-    static void TrayIconRightClick(bool quickAccessEnabled);
+    static void TrayIconLeftClick();
+    static void TrayIconDoubleClick();
+    static void TrayIconRightClick();
 };

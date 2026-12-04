@@ -83,34 +83,31 @@ void Trace::UpdateDownloadCompleted(bool success, const std::wstring& version)
         TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
 }
 
-void Trace::TrayIconLeftClick(bool quickAccessEnabled)
+void Trace::TrayIconLeftClick()
 {
     TraceLoggingWriteWrapper(
         g_hProvider,
         "TrayIcon_LeftClick",
-        TraceLoggingBoolean(quickAccessEnabled, "QuickAccessEnabled"),
         ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
         TraceLoggingBoolean(TRUE, "UTCReplace_AppSessionGuid"),
         TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
 }
 
-void Trace::TrayIconDoubleClick(bool quickAccessEnabled)
+void Trace::TrayIconDoubleClick()
 {
     TraceLoggingWriteWrapper(
         g_hProvider,
         "TrayIcon_DoubleClick",
-        TraceLoggingBoolean(quickAccessEnabled, "QuickAccessEnabled"),
         ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
         TraceLoggingBoolean(TRUE, "UTCReplace_AppSessionGuid"),
         TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
 }
 
-void Trace::TrayIconRightClick(bool quickAccessEnabled)
+void Trace::TrayIconRightClick()
 {
     TraceLoggingWriteWrapper(
         g_hProvider,
         "TrayIcon_RightClick",
-        TraceLoggingBoolean(quickAccessEnabled, "QuickAccessEnabled"),
         ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
         TraceLoggingBoolean(TRUE, "UTCReplace_AppSessionGuid"),
         TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
