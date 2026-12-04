@@ -267,7 +267,6 @@ namespace
             case XmlNodeType_Text:
             case XmlNodeType_CDATA:
             case XmlNodeType_Whitespace:
-            case XmlNodeType_SignificantWhitespace:
             {
                 const wchar_t* value = nullptr;
                 UINT value_length = 0;

@@ -17,6 +17,9 @@ namespace
     // A colour that is not used by a presentation, so that it can mark the pixels of a
     // scratch surface that were not drawn on.
     constexpr COLORREF kSentinel = RGB(255, 0, 255);
+    constexpr int kSentinelBlue = 255;
+    constexpr int kSentinelGreen = 0;
+    constexpr int kSentinelRed = 255;
 
     // EMU per point, the unit the sizes of a run are given in.
     constexpr double kEmuPerPoint = 12700.0;
@@ -453,9 +456,6 @@ namespace
 
             const int blend = static_cast<int>(std::lround(std::clamp(alpha, 0.0, 1.0) * 255.0));
             const auto* source = static_cast<const uint8_t*>(bits);
-            const int sentinel_blue = GetBValue(kSentinel);
-            const int sentinel_green = GetGValue(kSentinel);
-            const int sentinel_red = GetRValue(kSentinel);
 
             // The page itself may still have drawing queued, and its pixels are about to
             // be read and written directly.
@@ -470,7 +470,7 @@ namespace
                 for (int column = 0; column < width; ++column)
                 {
                     const uint8_t* pixel = from + static_cast<size_t>(column) * 4;
-                    if (pixel[0] == sentinel_blue && pixel[1] == sentinel_green && pixel[2] == sentinel_red)
+                    if (pixel[0] == kSentinelBlue && pixel[1] == kSentinelGreen && pixel[2] == kSentinelRed)
                     {
                         continue;
                     }
@@ -684,7 +684,7 @@ namespace
             }
         }
 
-        void DrawText(const pptx::TextBody& body, const RECT& box)
+        void DrawTextBody(const pptx::TextBody& body, const RECT& box)
         {
             RECT inner = box;
             inner.left += ToX(body.inset_left);
@@ -953,7 +953,7 @@ namespace
                     PaintRect(transform, x0, y0, x1, y1, false, 0, true, RGB(255, 255, 255), 1.0, true, kTableBorderColor, 9525);
 
                     const RECT box = DeviceBox(transform, x0, y0, x1, y1);
-                    DrawText(cell.text, box);
+                    DrawTextBody(cell.text, box);
                 }
             }
         }
@@ -1018,7 +1018,7 @@ namespace
 
             if (!shape.text.paragraphs.empty())
             {
-                DrawText(shape.text, DeviceBox(transform, 0, 0, shape.cx, shape.cy));
+                DrawTextBody(shape.text, DeviceBox(transform, 0, 0, shape.cx, shape.cy));
             }
         }
 
