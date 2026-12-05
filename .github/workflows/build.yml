@@ -71,5 +71,5 @@ jobs:
             x64/${{ matrix.configuration }}/bin/Peek2.dll
             x64/${{ matrix.configuration }}/bin/Peek2.UI.exe
             x64/${{ matrix.configuration }}/bin/WebView2Loader.dll
-          if-no-files-found: warning
+          if-no-files-found: warn
           retention-days: 7
