@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peek2 — A native file preview tool based on PowerToys Peek</title>
+<meta name="description" content="Peek2 is a native Windows file preview tool: the window follows the content, with support for PDF, TIFF, images and audio/video. Built with C++20 and WTL, with no dependency on .NET, Windows App SDK or WinUI.">
+<meta property="og:title" content="Peek2 — A native file preview tool based on PowerToys Peek">
+<meta property="og:description" content="Select a file in File Explorer and press Space to preview it. Native Win32, with an installer of just 2.9 MB.">
+<meta property="og:image" content="https://anpho.github.io/Peek2/icon.png">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/png" href="../favicon.png">
+<link rel="alternate" hreflang="en" href="https://anpho.github.io/Peek2/en/">
+<link rel="alternate" hreflang="zh-CN" href="https://anpho.github.io/Peek2/">
+<style>
+:root {
+    color-scheme: light dark;
+    --bg: #ffffff;
+    --bg-soft: #f6f7f9;
+    --bg-card: #ffffff;
+    --fg: #16191d;
+    --fg-soft: #5a6270;
+    --line: #e4e7ec;
+    --accent: #2f6fd0;
+    --accent-soft: #eaf1fc;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 8px 24px rgba(16, 24, 40, .07);
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #0d1117;
+        --bg-soft: #161b22;
+        --bg-card: #151a21;
+        --fg: #e6edf3;
+        --fg-soft: #9aa4b2;
+        --line: #262d36;
+        --accent: #6ea8fe;
+        --accent-soft: #17233a;
+        --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .35);
+    }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, sans-serif;
+    font-size: 16px;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code {
+    font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+    font-size: .92em;
+    background: var(--bg-soft);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: .1em .38em;
+}
+.wrap { width: min(1060px, 100% - 3rem); margin: 0 auto; }
+
+/* ------------------------------------------------------------------ header */
+header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--line);
+}
+.bar { display: flex; align-items: center; gap: .9rem; height: 60px; }
+.brand { display: flex; align-items: center; gap: .55rem; font-weight: 600; font-size: 1.06rem; color: var(--fg); }
+.brand:hover { text-decoration: none; }
+.brand img { width: 28px; height: 28px; border-radius: 6px; }
+nav { margin-left: auto; display: flex; gap: 1.35rem; font-size: .94rem; }
+nav a { color: var(--fg-soft); }
+nav a:hover { color: var(--fg); text-decoration: none; }
+
+/* -------------------------------------------------------------------- hero */
+.hero { padding: 4.2rem 0 3.4rem; }
+.hero-grid { display: grid; grid-template-columns: 1fr 300px; gap: 3.5rem; align-items: center; }
+.hero h1 {
+    margin: 0 0 .5rem;
+    font-size: clamp(2.4rem, 5.2vw, 3.4rem);
+    line-height: 1.12;
+    letter-spacing: -.02em;
+}
+.hero .lead { margin: 0 0 1.6rem; font-size: 1.12rem; color: var(--fg-soft); max-width: 34em; }
+.buttons { display: flex; flex-wrap: wrap; gap: .7rem; }
+.button {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    padding: .62rem 1.15rem;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    background: var(--bg-card);
+    color: var(--fg);
+    font-weight: 500;
+    font-size: .96rem;
+    transition: transform .12s ease, border-color .12s ease;
+}
+.button:hover { text-decoration: none; transform: translateY(-1px); border-color: var(--accent); }
+.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.button.primary:hover { filter: brightness(1.06); }
+.shot {
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    background: var(--bg-soft);
+}
+.shot img { display: block; width: 100%; height: auto; }
+
+/* ------------------------------------------------------------------- stats */
+.stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    margin-top: 3rem;
+}
+.stat { background: var(--bg-card); padding: 1.1rem 1.3rem; }
+.stat b { display: block; font-size: 1.5rem; letter-spacing: -.01em; }
+.stat span { font-size: .88rem; color: var(--fg-soft); }
+
+/* ---------------------------------------------------------------- sections */
+section { padding: 3.4rem 0; }
+section + section { border-top: 1px solid var(--line); }
+h2 { margin: 0 0 .35rem; font-size: 1.6rem; letter-spacing: -.01em; }
+h2 + p { margin: 0 0 1.8rem; color: var(--fg-soft); }
+
+.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+.card {
+    background: var(--bg-card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 1.25rem 1.35rem;
+}
+.card h3 { margin: 0 0 .4rem; font-size: 1.04rem; display: flex; align-items: center; gap: .5rem; }
+.card p { margin: 0; color: var(--fg-soft); font-size: .95rem; }
+.card .ico { width: 20px; height: 20px; flex: none; color: var(--accent); }
+
+/* ------------------------------------------------------------------ tables */
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+th, td { padding: .7rem 1rem; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { background: var(--bg-soft); font-weight: 600; font-size: .88rem; color: var(--fg-soft); }
+tbody tr:last-child td { border-bottom: none; }
+td:first-child { color: var(--fg-soft); white-space: nowrap; }
+td strong { color: var(--fg); font-weight: 600; }
+.right { text-align: right; }
+
+/* ------------------------------------------------------------------- steps */
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1.2rem; counter-reset: step; }
+.step { position: relative; padding-left: 2.6rem; }
+.step::before {
+    counter-increment: step;
+    content: counter(step);
+    position: absolute;
+    left: 0; top: .1rem;
+    width: 1.7rem; height: 1.7rem;
+    display: grid; place-items: center;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+    font-size: .9rem;
+}
+.step h3 { margin: 0 0 .25rem; font-size: 1rem; }
+.step p { margin: 0; color: var(--fg-soft); font-size: .95rem; }
+
+.keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .55rem 1.6rem; margin-top: 1.6rem; }
+.keyrow { display: flex; align-items: baseline; gap: .7rem; font-size: .94rem; }
+.keyrow kbd {
+    font-family: inherit;
+    font-size: .82rem;
+    padding: .12rem .45rem;
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    background: var(--bg-soft);
+    white-space: nowrap;
+}
+.keyrow span { color: var(--fg-soft); }
+
+pre {
+    background: var(--bg-soft);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: .9rem 1.1rem;
+    overflow-x: auto;
+    font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+    font-size: .88rem;
+    line-height: 1.6;
+}
+pre code { background: none; border: none; padding: 0; }
+
+/* ------------------------------------------------------------------ footer */
+footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(--fg-soft); font-size: .92rem; }
+.foot { display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: center; }
+.foot .sep { margin-left: auto; }
+
+@media (max-width: 760px) {
+    .hero-grid { grid-template-columns: 1fr; }
+    .shot { max-width: 320px; }
+    nav { gap: .9rem; font-size: .88rem; }
+}
+</style>
+</head>
+<body>
+
+<header>
+    <div class="wrap bar">
+        <a class="brand" href="#top"><img src="../icon.png" alt="Peek2 icon">Peek2</a>
+        <nav>
+            <a href="#features">Features</a>
+            <a href="#compare">Compare</a>
+            <a href="#usage">Usage</a>
+            <a href="#build">Build</a>
+            <a href="https://github.com/anpho/Peek2">GitHub</a>
+            <a href="../" hreflang="zh-CN" title="Chinese version">中文</a>
+        </nav>
+    </div>
+</header>
+
+<main id="top">
+
+<div class="wrap hero">
+    <div class="hero-grid">
+        <div>
+            <h1>Peek2</h1>
+            <p class="lead">
+                A native file preview tool based on <a href="https://github.com/microsoft/PowerToys">PowerToys Peek</a>.
+                Select a file in File Explorer, press Space, and see it. The window follows the content: pages fill the area, with no black borders.
+            </p>
+            <div class="buttons">
+                <a class="button primary" href="https://github.com/anpho/Peek2/releases">Download installer</a>
+                <a class="button" href="https://github.com/anpho/Peek2/releases">Portable build</a>
+                <a class="button" href="https://github.com/anpho/Peek2/blob/main/doc/building.md">Build from source</a>
+                <a class="button" href="https://github.com/anpho/Peek2">View source</a>
+            </div>
+            <p style="margin:.8rem 0 0;color:var(--fg-soft);font-size:.9rem">
+                Current version <strong>0.1.2</strong> · See <a href="https://github.com/anpho/Peek2/releases">all releases</a> and the <a href="https://github.com/anpho/Peek2/blob/main/doc/release-notes/v0.1.2.md">release notes</a>.
+            </p>
+        </div>
+        <div class="shot">
+            <img src="../icon.png" alt="The Peek2 icon: a magnifying glass over a file">
+        </div>
+    </div>
+
+    <div class="stats">
+        <div class="stat"><b>2.9 MB</b><span>Installer size</span></div>
+        <div class="stat"><b>0</b><span>Runtime dependencies (C++ runtime statically linked)</span></div>
+        <div class="stat"><b>C++20</b><span>Native Win32 + WTL</span></div>
+        <div class="stat"><b>92,177</b><span>Lines of code</span></div>
+    </div>
+</div>
+
+<section id="features">
+    <div class="wrap">
+        <h2>Features</h2>
+        <p>Every part of the interface is rewritten as native code, not a shell around the old program.</p>
+        <div class="features">
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+                    Window follows content
+                </h3>
+                <p>Previewers report their true content size and the window opens at the scaled size. Pages fill the whole area, with no black borders and no overflow past the screen.</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+                    Own document renderer
+                </h3>
+                <p>Multi-page PDF and TIFF documents show a thumbnail strip on the left, with direct page jumps and rotation. Pages render in the background; zooming repaints the cached page immediately and the sharp version follows.</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+                    Markdown and web pages
+                </h3>
+                <p>Markdown and HTML are rendered with WebView2 when available, with GitHub-style headings, lists, tables and code blocks. In-page anchors jump directly; external links ask for confirmation before opening. Without WebView2, the built-in renderer takes over automatically.</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    Zoom and pan
+                </h3>
+                <p>Ctrl + scroll to zoom, plain scroll to turn pages. No flicker when zooming and no extra border at the top of the window.</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 4 20 12 6 20"/></svg>
+                    Audio and video
+                </h3>
+                <p>Playback uses the system media engine, with automatic support for H.265 / AV1 / VP9 and other extensions. Video windows follow the picture size, showing a cover and loading indicator before the first frame. Audio is shown as a card: cover on the left, title / artist / album on the right, and a permanent control bar at the bottom.</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                    Browse files
+                </h3>
+                <p>Arrow keys move between the selected files and the window recalculates its size for each one. Space or Esc closes the preview.</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                    Folder statistics
+                </h3>
+                <p>Previewing a folder shows its file count and total size. The scan runs in the background and updates continuously, so large folders show growing numbers immediately.</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+                    Office and more
+                </h3>
+                <p>Office documents such as <code>.pptx</code> are handed to the Shell preview handler used by File Explorer. Without a matching handler, Peek2 falls back to an icon and file information.</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    Zero runtime dependencies
+                </h3>
+                <p>The C++ runtime, STL and UCRT are statically linked: no <code>ucrtbase.dll</code>, no VC runtime, no .NET and no Windows App SDK. It starts on stripped-down Windows builds too. WebView2 is only used for better previews and falls back when missing.</p>
+            </div>
+
+            <div class="card">
+                <h3>
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    No upstream registry area
+                </h3>
+                <p>Settings and identifiers live under <code>anpho\Peek2</code>, completely separate from PowerToys so both can be installed side by side. Group Policy support has been removed.</p>
+            </div>
+
+        </div>
+    </div>
+</section>
+
+<section id="compare">
+    <div class="wrap">
+        <h2>Compared with upstream PowerToys</h2>
+        <p>Upstream is a suite of more than thirty tools; this project keeps only Peek and replaces its interface with a native program.</p>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>Metric</th><th>Upstream PowerToys</th><th class="right">Peek2</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td>Focus</td><td>A collection of 30+ Windows tools</td><td class="right"><strong>File preview only</strong></td></tr>
+                    <tr><td>UI stack</td><td>WinUI 3 + Windows App SDK + .NET</td><td class="right"><strong>Native Win32 + WTL (C++20)</strong></td></tr>
+                    <tr><td>Repository files</td><td>9,868</td><td class="right"><strong>391</strong></td></tr>
+                    <tr><td>Source size</td><td>228.4 MB</td><td class="right"><strong>3.8 MB</strong></td></tr>
+                    <tr><td>Lines of code</td><td>1,424,697</td><td class="right"><strong>92,177</strong></td></tr>
+                    <tr><td>C# / XAML lines</td><td>703,103 / 47,602</td><td class="right"><strong>0 / 0</strong></td></tr>
+                    <tr><td>Modules</td><td>32</td><td class="right"><strong>1 (Peek)</strong></td></tr>
+                    <tr><td>Runtime dependencies</td><td>.NET runtime + Windows App SDK + WebView2</td><td class="right"><strong>None (static C++ runtime; WebView2 optional)</strong></td></tr>
+                    <tr><td>Release size</td><td>~309 MB</td><td class="right"><strong>2.9 MB / 1.7 MB</strong></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p style="margin-top:1rem;color:var(--fg-soft);font-size:.9rem">
+            Statistics script: <a href="https://github.com/anpho/Peek2/blob/main/tools/analysis/compare_upstream.py">tools/analysis/compare_upstream.py</a>.
+            Upstream numbers come from the last commit before the fork.
+        </p>
+    </div>
+</section>
+
+<section id="usage">
+    <div class="wrap">
+        <h2>Usage</h2>
+        <p>After installation, select a file in File Explorer and press Space.</p>
+        <div class="steps">
+            <div class="step">
+                <h3>Select a file</h3>
+                <p>Select one or more files in File Explorer; Peek2 lines them up for browsing.</p>
+            </div>
+            <div class="step">
+                <h3>Press Space</h3>
+                <p>Space opens the preview window. Press Space or Esc again to close it.</p>
+            </div>
+            <div class="step">
+                <h3>Move between files</h3>
+                <p>Use the arrow keys to move between files; the window resizes for each new item.</p>
+            </div>
+            <div class="step">
+                <h3>Settings anytime</h3>
+                <p>The tray icon opens settings for always-on-top, the taskbar icon and start at login.</p>
+            </div>
+        </div>
+
+        <div class="keys">
+            <div class="keyrow"><kbd>Space</kbd><span>Open / close preview</span></div>
+            <div class="keyrow"><kbd>Esc</kbd><span>Close preview</span></div>
+            <div class="keyrow"><kbd>← →</kbd><span>Previous / next file</span></div>
+            <div class="keyrow"><kbd>↑ ↓</kbd><span>Same as above</span></div>
+            <div class="keyrow"><kbd>Alt + ← →</kbd><span>Same (alternate)</span></div>
+            <div class="keyrow"><kbd>Ctrl + Wheel</kbd><span>Zoom</span></div>
+            <div class="keyrow"><kbd>Ctrl + 0</kbd><span>Reset zoom</span></div>
+            <div class="keyrow"><kbd>PageUp / PageDown</kbd><span>Scroll text preview</span></div>
+            <div class="keyrow"><kbd>Ctrl + W</kbd><span>Close preview</span></div>
+            <div class="keyrow"><kbd>Delete</kbd><span>Move file to Recycle Bin</span></div>
+        </div>
+    </div>
+</section>
+
+<section id="build">
+    <div class="wrap">
+        <h2>Build</h2>
+        <p>Requires Visual Studio 2022 or newer and the Windows SDK. The build scripts restore dependencies automatically.</p>
+<pre><code>git clone https://github.com/anpho/Peek2.git
+cd Peek2
+
+# Restore dependencies and build the tray host (runner) and preview window (Peek.UI.Native)
+.\tools\build\build-essentials.cmd
+
+# Optional: set the version; otherwise the current value in src\Version.props is used
+.\tools\build\versionSetting.ps1 -versionNumber 0.1.2 -DevEnvironment 'Local'
+
+# Build the whole solution (including the Shell extension)
+.\tools\build\build.ps1 -Platform x64 -Configuration Release
+
+# Build the installer (pass the same version if set above; otherwise omit -Version)
+.\tools\build\build-installer.ps1 -Platform x64 -Configuration Release -Version 0.1.2 -Force -SkipBuild
+
+# Package the release files (peek2.zip and peek2_setup.exe)
+.\tools\build\package-release.ps1 -Platform x64 -Configuration Release</code></pre>
+        <p style="margin-top:1rem;color:var(--fg-soft);font-size:.92rem">
+            Output lands in <code>x64\Release</code>; the packaging script writes <code>peek2.zip</code> and <code>peek2_setup.exe</code>.
+            See <a href="https://github.com/anpho/Peek2/blob/main/doc/building.md">doc/building.md</a> for details.
+        </p>
+    </div>
+</section>
+
+</main>
+
+<footer>
+    <div class="wrap foot">
+        <span>Peek2 · based on PowerToys Peek</span>
+        <a href="https://github.com/anpho/Peek2">Source</a>
+        <a href="https://github.com/anpho/Peek2/issues">Report an issue</a>
+        <a href="https://github.com/anpho/Peek2/blob/main/doc/architecture.md">Architecture</a>
+        <span class="sep">MIT License · WTL follows MS-PL</span>
+    </div>
+</footer>
+
+</body>
+</html>
