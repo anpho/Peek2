@@ -9,9 +9,7 @@
         <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
         <Control Id="BottomLine" Type="Line" X="0" Y="179" Width="370" Height="0" />
         <Control Id="Title" Type="Text" X="15" Y="55" Width="340" Height="20" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}WebView2 Runtime is not installed" />
-        <Control Id="Description" Type="Text" X="15" Y="82" Width="340" Height="80" Transparent="yes" NoPrefix="yes">
-          <Text>Markdown and HTML previews work best with the WebView2 Runtime. Without it Peek2 uses its built-in renderer, which is slower on large documents.&#x0D;&#x0A;&#x0D;&#x0A;You can install the runtime later from https://developer.microsoft.com/microsoft-edge/webview2/ .</Text>
-        </Control>
+        <Control Id="Description" Type="Text" X="15" Y="82" Width="340" Height="80" Transparent="yes" NoPrefix="yes" Text="Markdown and HTML previews work best with the WebView2 Runtime. Without it Peek2 uses its built-in renderer, which is slower on large documents. You can install the runtime later from https://developer.microsoft.com/microsoft-edge/webview2/ ." />
         <Control Id="Continue" Type="PushButton" X="236" Y="188" Width="70" Height="17" Default="yes" Text="&amp;Continue">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
