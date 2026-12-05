@@ -48,6 +48,7 @@ enum class StringId : int
     FileCountFormat = 36,
     FolderSizeFormat = 37,
     FolderStatsPending = 38,
+    OpenExternalLinkPrompt = 39,
 };
 
 namespace i18n

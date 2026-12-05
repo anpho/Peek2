@@ -86,6 +86,7 @@ BEGIN
     36 "Files: {0}"
     37 "Folder size: {0}"
     38 "Calculating..."
+    39 "Open this link in your browser?\n\n{0}"
 END
 
 STRINGTABLE
@@ -129,6 +130,7 @@ BEGIN
     36 "文件数：{0}"
     37 "文件夹大小：{0}"
     38 "正在计算..."
+    39 "是否在浏览器中打开此链接？\n\n{0}"
 END
 
 1 VERSIONINFO

@@ -5,9 +5,12 @@
 #include <atlbase.h>
 
 #include <filesystem>
+#include <memory>
 #include <string>
 
 #include <WebView2.h>
+
+struct WebViewSessionState;
 
 // Renders Markdown and HTML documents with the WebView2 runtime. When the
 // runtime is not installed Load() fails, so PreviewHost falls back to the
@@ -32,8 +35,6 @@ public:
     bool ResetZoom() override;
 
 private:
-    bool CreateWebView(HWND parent, const RECT& bounds);
-    void Navigate();
     void UpdateZoom();
 
     FileItem m_item;
@@ -44,7 +45,6 @@ private:
     int m_zoom_percent = 100;
     float m_zoom_factor = 1.0f;
 
-    CComPtr<ICoreWebView2Environment> m_environment;
-    CComPtr<ICoreWebView2Controller> m_controller;
-    CComPtr<ICoreWebView2> m_webview;
+    std::shared_ptr<bool> m_alive;
+    std::shared_ptr<WebViewSessionState> m_session;
 };
