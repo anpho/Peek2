@@ -387,5 +387,8 @@ docs/superpowers/
 # Local media test material used while debugging the preview
 /test/
 
+# Local scratch directory for testing installers and build artifacts
+/temp/
+
 # Local workspace data of the assistant
 .workbuddy/
