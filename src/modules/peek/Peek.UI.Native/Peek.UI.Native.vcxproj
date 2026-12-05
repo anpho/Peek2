@@ -10,7 +10,11 @@
   </PropertyGroup>
   <PropertyGroup Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
+    <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" GeneratePathProperty="true" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <ImportGroup Label="ExtensionSettings" />
   <ImportGroup Label="Shared" />
@@ -25,13 +29,13 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <PreprocessorDefinitions>_WINDOWS;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(RepoRoot)src;$(RepoRoot)src\common\inc;$(RepoRoot)src\common\Telemetry;$(RepoRoot)3rd-party\wtl\Include;$(WindowsSDK_IncludePath)cppwinrt;$(WebView2SdkDir)include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(RepoRoot)src;$(RepoRoot)src\common\inc;$(RepoRoot)src\common\Telemetry;$(RepoRoot)3rd-party\wtl\Include;$(WindowsSDK_IncludePath)cppwinrt;$(PkgMicrosoft_Web_WebView2)\build\native\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
     </ClCompile>
     <Link>
       <OutputFile>$(OutDir)$(TargetName)$(TargetExt)</OutputFile>
       <SubSystem>Windows</SubSystem>
-      <AdditionalDependencies>windowscodecs.lib;dwmapi.lib;shlwapi.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comctl32.lib;runtimeobject.lib;mfplat.lib;mfuuid.lib;d3d11.lib;dxgi.lib;dcomp.lib;version.lib;$(WebView2SdkDir)$(Platform)\WebView2LoaderStatic.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>windowscodecs.lib;dwmapi.lib;shlwapi.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;comctl32.lib;runtimeobject.lib;mfplat.lib;mfuuid.lib;d3d11.lib;dxgi.lib;dcomp.lib;version.lib;$(PkgMicrosoft_Web_WebView2)\build\native\$(Platform)\WebView2LoaderStatic.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <Manifest>
       <EnableDpiAwareness>false</EnableDpiAwareness>
