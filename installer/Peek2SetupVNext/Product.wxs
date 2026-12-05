@@ -37,15 +37,12 @@
     </Property>
     <!-- Detect the machine-wide WebView2 Runtime. A missing value does not block
          installation: the preview falls back to the built-in renderer. -->
-    <!-- Both views are searched into distinct properties: writing two searches
-         into one property lets the second (empty) result overwrite the first. -->
-    <Property Id="WEBVIEW2VERSION32" Secure="yes">
-      <RegistrySearch Id="WebView2MachineSearch" Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" Win64="no" />
+    <!-- WiX v4 RegistrySearch has no Win64 attribute. The 32-bit MSI search view
+         finds WebView2 under WOW6432Node, where EdgeUpdate installs it. -->
+    <Property Id="WEBVIEW2VERSION" Secure="yes">
+      <RegistrySearch Id="WebView2MachineSearch" Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" />
     </Property>
-    <Property Id="WEBVIEW2VERSION64" Secure="yes">
-      <RegistrySearch Id="WebView2Machine64Search" Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" Win64="yes" />
-    </Property>
-    <SetProperty Id="WEBVIEW2MISSING" Value="1" After="AppSearch" Sequence="ui" Condition="NOT WEBVIEW2VERSION32 AND NOT WEBVIEW2VERSION64" />
+    <SetProperty Id="WEBVIEW2MISSING" Value="1" After="AppSearch" Sequence="ui" Condition="NOT WEBVIEW2VERSION" />
     <Launch Condition="(WINDOWSBUILDNUMBER &gt;= 19041)" Message="This application is only supported on Windows 10 version v2004 (build 19041) or higher." />
 
     <Icon Id="Peek2.exe" SourceFile="$(var.BinDir)Peek2.ico" />
