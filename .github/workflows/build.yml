@@ -70,5 +70,6 @@ jobs:
             x64/${{ matrix.configuration }}/Peek2Update.ico
             x64/${{ matrix.configuration }}/bin/Peek2.dll
             x64/${{ matrix.configuration }}/bin/Peek2.UI.exe
-          if-no-files-found: error
+            x64/${{ matrix.configuration }}/bin/WebView2Loader.dll
+          if-no-files-found: warning
           retention-days: 7

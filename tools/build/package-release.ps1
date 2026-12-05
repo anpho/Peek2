@@ -64,6 +64,14 @@ $portable = @(
     @{ Source = 'bin\Peek2.UI.exe'; Target = 'bin\Peek2.UI.exe' }
 )
 
+# The WebView2 SDK copies its loader DLL into the output. Include it when
+# present; the native code links the static loader, but keeping the DLL makes
+# the package robust across SDK versions.
+$webview2Loader = Join-Path $buildDirectory 'bin\WebView2Loader.dll'
+if (Test-Path $webview2Loader) {
+    $portable += @(@{ Source = 'bin\WebView2Loader.dll'; Target = 'bin\WebView2Loader.dll' })
+}
+
 $stagingDirectory = Join-Path $env:TEMP ("peek2-package-" + [System.Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $stagingDirectory | Out-Null
 
