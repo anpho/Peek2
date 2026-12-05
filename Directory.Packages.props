@@ -4,6 +4,8 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
+    <!-- WebView2 renders Markdown and HTML documents. The SDK ships native C++ headers. -->
+    <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <!-- The native modules use the projection headers of the C++/WinRT runtime. -->
     <PackageVersion Include="Microsoft.Windows.CppWinRT" Version="3.1.261203.4" />
     <PackageVersion Include="Microsoft.Windows.ImplementationLibrary" Version="1.0.260126.7" />

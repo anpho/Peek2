@@ -1,6 +1,8 @@
 ﻿<Project>
   <PropertyGroup>
     <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
+    <NuGetPackageRoot Condition="'$(NuGetPackageRoot)' == ''">$(USERPROFILE)\.nuget\packages\</NuGetPackageRoot>
+    <WebView2SdkDir>$(NuGetPackageRoot)microsoft.web.webview2\1.0.4314.35\build\native\</WebView2SdkDir>
   </PropertyGroup>
   <Import Project="$(RepoRoot)src\Version.props" />
   <PropertyGroup>

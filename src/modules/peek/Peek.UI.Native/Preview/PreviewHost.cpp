@@ -9,6 +9,7 @@
 #include "ShellPreviewHandlerPreviewer.h"
 #include "ShellThumbnailPreviewer.h"
 #include "HtmlPreviewer.h"
+#include "WebViewMarkdownPreviewer.h"
 #include "TextPreviewer.h"
 #include "TiffPreviewer.h"
 
@@ -204,8 +205,27 @@ void PreviewHost::CreatePreviewer()
         PEEK_TRACE("CreatePreviewer: tiff preview failed");
     }
 
-    // The documents written in markdown and the web pages are drawn by the
-    // renderer of the program.
+    // Markdown and web pages use WebView2 when the runtime is available. If it
+    // is missing or the view cannot be created, fall back to the built-in
+    // renderer so the document is still shown.
+    if (WebViewMarkdownPreviewer::IsSupported(*m_item))
+    {
+        auto previewer = std::make_unique<WebViewMarkdownPreviewer>();
+        if (previewer->Load(*m_item))
+        {
+            RECT client{};
+            GetClientRect(&client);
+            const HWND host = previewer->CreateHost(m_hWnd, client);
+            if (host)
+            {
+                m_host = host;
+                SetPreviewer(std::move(previewer));
+                return;
+            }
+            PEEK_TRACE("CreatePreviewer: WebView2 host creation failed, using built-in renderer");
+        }
+    }
+
     if (HtmlPreviewer::IsSupported(*m_item))
     {
         auto previewer = std::make_unique<HtmlPreviewer>();
