@@ -158,6 +158,11 @@ int PeekWindow::OnCreate(LPCREATESTRUCT)
 void PeekWindow::OnDestroy()
 {
     m_keyboard_hook.Uninstall();
+
+    // The media control bar is an owned popup. Clear the previewer here so it is
+    // destroyed with the preview window instead of lingering until its hide timer.
+    m_preview.Clear();
+
     ShellPreviewHandlerPreviewer::ReleaseCachedFactories();
     PostQuitMessage(0);
 }
