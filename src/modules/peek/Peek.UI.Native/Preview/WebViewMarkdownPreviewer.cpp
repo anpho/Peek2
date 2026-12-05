@@ -1,0 +1,429 @@
+#include "pch.h"
+#include "WebViewMarkdownPreviewer.h"
+
+#include "MarkdownToHtml.h"
+#include "TextFile.h"
+#include "Trace.h"
+#include "Localization.h"
+#include "common/utils/webview2.h"
+
+namespace
+{
+    constexpr const wchar_t* kVirtualHost = L"peek2.local";
+
+    bool IsMarkdown(const std::wstring& extension)
+    {
+        static constexpr const wchar_t* extensions[] =
+            { L".md", L".markdown", L".mdown", L".mkd", L".mkdn", L".mdwn", L".mdtxt" };
+        for (const auto* candidate : extensions)
+        {
+            if (_wcsicmp(extension.c_str(), candidate) == 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool IsHtml(const std::wstring& extension)
+    {
+        return extension == L".html" || extension == L".htm";
+    }
+
+    // Minimal WTL host for the WebView2 child window.
+    class WebViewHostWindow : public CWindowImpl<WebViewHostWindow>
+    {
+    public:
+        DECLARE_WND_CLASS_EX(L"Peek.WebViewHost", CS_HREDRAW | CS_VREDRAW, COLOR_WINDOW)
+
+        BEGIN_MSG_MAP(WebViewHostWindow)
+        END_MSG_MAP()
+    };
+}
+
+// Owns the asynchronous WebView2 creation. Callbacks run on the UI thread
+// through the normal message pump; the previewer clears alive on destruction.
+struct WebViewSessionState : std::enable_shared_from_this<WebViewSessionState>
+{
+    std::shared_ptr<bool> alive;
+    HWND host = nullptr;
+    std::wstring page;
+    std::filesystem::path base;
+    int zoom_percent = 100;
+
+    CComPtr<ICoreWebView2Environment> environment;
+    CComPtr<ICoreWebView2Controller> controller;
+    CComPtr<ICoreWebView2> webview;
+    CComPtr<ICoreWebView2NavigationStartingEventHandler> nav_handler;
+    EventRegistrationToken nav_token{};
+
+    void Start();
+    void OnEnvironment(HRESULT result, ICoreWebView2Environment* created);
+    void OnController(HRESULT result, ICoreWebView2Controller* created);
+};
+
+namespace
+{
+    class EnvironmentCreatedHandler : public CComObjectRootEx<CComSingleThreadModel>,
+                                      public ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
+    {
+    public:
+        BEGIN_COM_MAP(EnvironmentCreatedHandler)
+            COM_INTERFACE_ENTRY(ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler)
+        END_COM_MAP()
+
+        STDMETHOD(Invoke)(HRESULT result, ICoreWebView2Environment* environment) override
+        {
+            if (session)
+            {
+                session->OnEnvironment(result, environment);
+            }
+            return S_OK;
+        }
+
+        std::shared_ptr<WebViewSessionState> session;
+    };
+
+    // Intercepts link clicks. Same-document anchors stay inside WebView2;
+    // external links are confirmed and opened in the default browser.
+    class NavigationStartingHandler : public CComObjectRootEx<CComSingleThreadModel>,
+                                      public ICoreWebView2NavigationStartingEventHandler
+    {
+    public:
+        BEGIN_COM_MAP(NavigationStartingHandler)
+            COM_INTERFACE_ENTRY(ICoreWebView2NavigationStartingEventHandler)
+        END_COM_MAP()
+
+        std::shared_ptr<bool> alive;
+        HWND owner = nullptr;
+
+        STDMETHOD(Invoke)(ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) override
+        {
+            if (!args || (alive && !*alive))
+            {
+                return S_OK;
+            }
+
+            LPWSTR uri_raw = nullptr;
+            if (FAILED(args->get_Uri(&uri_raw)) || !uri_raw)
+            {
+                return S_OK;
+            }
+            std::wstring target(uri_raw);
+            CoTaskMemFree(uri_raw);
+            // Anchors and the initial about:blank navigation stay in the view.
+            if (target.empty() || target[0] == L'#' ||
+                target.starts_with(L"about:") || target.starts_with(L"https://peek2.local/"))
+            {
+                return S_OK;
+            }
+
+            if (!target.starts_with(L"http:") && !target.starts_with(L"https:"))
+            {
+                return S_OK;
+            }
+
+            args->put_Cancel(TRUE);
+
+            const std::wstring prompt = i18n::Format(StringId::OpenExternalLinkPrompt, target);
+            if (MessageBoxW(owner, prompt.c_str(), i18n::Get(StringId::AppName).c_str(),
+                            MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES)
+            {
+                ShellExecuteW(nullptr, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            }
+            return S_OK;
+        }
+    };
+
+    class ControllerCreatedHandler : public CComObjectRootEx<CComSingleThreadModel>,
+                                     public ICoreWebView2CreateCoreWebView2ControllerCompletedHandler
+    {
+    public:
+        BEGIN_COM_MAP(ControllerCreatedHandler)
+            COM_INTERFACE_ENTRY(ICoreWebView2CreateCoreWebView2ControllerCompletedHandler)
+        END_COM_MAP()
+
+        STDMETHOD(Invoke)(HRESULT result, ICoreWebView2Controller* controller) override
+        {
+            if (session)
+            {
+                session->OnController(result, controller);
+            }
+            return S_OK;
+        }
+
+        std::shared_ptr<WebViewSessionState> session;
+    };
+}
+
+void WebViewSessionState::Start()
+{
+    CComObject<EnvironmentCreatedHandler>* raw = nullptr;
+    if (FAILED(CComObject<EnvironmentCreatedHandler>::CreateInstance(&raw)))
+    {
+        PEEK_TRACE("webview2: env handler creation failed");
+        return;
+    }
+
+    CComPtr<EnvironmentCreatedHandler> handler(raw);
+    handler->session = shared_from_this();
+    const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
+        nullptr, nullptr, nullptr, handler);
+    PEEK_TRACE("webview2: start environment hr=0x%08X", hr);
+}
+
+void WebViewSessionState::OnEnvironment(HRESULT result, ICoreWebView2Environment* created)
+{
+    if (!*alive)
+    {
+        return;
+    }
+    if (FAILED(result) || !created)
+    {
+        PEEK_TRACE("webview2: environment failed hr=0x%08X", result);
+        return;
+    }
+    environment = created;
+
+    CComObject<ControllerCreatedHandler>* raw = nullptr;
+    if (FAILED(CComObject<ControllerCreatedHandler>::CreateInstance(&raw)))
+    {
+        PEEK_TRACE("webview2: controller handler creation failed");
+        return;
+    }
+
+    CComPtr<ControllerCreatedHandler> handler(raw);
+    handler->session = shared_from_this();
+    const HRESULT hr = environment->CreateCoreWebView2Controller(host, handler);
+    PEEK_TRACE("webview2: start controller hr=0x%08X", hr);
+}
+
+void WebViewSessionState::OnController(HRESULT result, ICoreWebView2Controller* created)
+{
+    if (!*alive)
+    {
+        if (created)
+        {
+            created->Close();
+        }
+        return;
+    }
+    if (FAILED(result) || !created)
+    {
+        PEEK_TRACE("webview2: controller failed hr=0x%08X", result);
+        return;
+    }
+
+    controller = created;
+    if (FAILED(controller->get_CoreWebView2(&webview)))
+    {
+        PEEK_TRACE("webview2: get_CoreWebView2 failed");
+        controller.Release();
+        return;
+    }
+
+    RECT local{};
+    ::GetClientRect(host, &local);
+    controller->put_Bounds(local);
+    controller->put_IsVisible(TRUE);
+    controller->put_ZoomFactor(static_cast<float>(zoom_percent) / 100.0f);
+
+    CComPtr<ICoreWebView2_3> webview3;
+    if (SUCCEEDED(webview->QueryInterface(&webview3)))
+    {
+        webview3->SetVirtualHostNameToFolderMapping(
+            kVirtualHost,
+            base.wstring().c_str(),
+            COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW);
+    }
+
+    CComObject<NavigationStartingHandler>* nav_raw = nullptr;
+    if (SUCCEEDED(CComObject<NavigationStartingHandler>::CreateInstance(&nav_raw)))
+    {
+        nav_handler = nav_raw;
+        auto* nav = static_cast<NavigationStartingHandler*>(nav_raw);
+        nav->alive = alive;
+        nav->owner = ::GetAncestor(host, GA_ROOT);
+        webview->add_NavigationStarting(nav_handler, &nav_token);
+    }
+
+    // Rewrite relative image URLs to the virtual host mapped to the document's
+    // folder. A <base> tag does not work reliably for a NavigateToString page
+    // (its document URL is about:blank), so each src is made absolute.
+    std::wstring html = page;
+    constexpr wchar_t kSrc[] = L"src=\"";
+    size_t pos = 0;
+    while ((pos = html.find(kSrc, pos)) != std::wstring::npos)
+    {
+        const size_t value_start = pos + std::size(kSrc) - 1;
+        const size_t value_end = html.find(L'"', value_start);
+        if (value_end == std::wstring::npos)
+        {
+            break;
+        }
+
+        const std::wstring url = html.substr(value_start, value_end - value_start);
+        const bool is_absolute = url.starts_with(L"http:") || url.starts_with(L"https:") ||
+                                 url.starts_with(L"data:") || url.starts_with(L"file:");
+        if (!is_absolute)
+        {
+            html.replace(value_start, value_end - value_start,
+                         std::wstring(L"https://peek2.local/") + url);
+            pos = value_start + std::wstring(L"https://peek2.local/").size() + url.size();
+        }
+        else
+        {
+            pos = value_end;
+        }
+    }
+
+    webview->NavigateToString(html.c_str());
+    PEEK_TRACE("webview2: navigated, page length=%zu", page.size());
+}
+
+bool WebViewMarkdownPreviewer::IsSupported(const FileItem& item)
+{
+    if (item.is_folder)
+    {
+        return false;
+    }
+
+    const std::wstring extension = item.path.extension().wstring();
+    if (!IsMarkdown(extension) && !IsHtml(extension))
+    {
+        return false;
+    }
+
+    const std::wstring version = webview2::InstalledRuntimeVersion();
+    PEEK_TRACE("webview2: ext=%ls runtime=[%ls]", extension.c_str(), version.c_str());
+    return !version.empty();
+}
+
+WebViewMarkdownPreviewer::~WebViewMarkdownPreviewer()
+{
+    DestroyHost();
+}
+
+bool WebViewMarkdownPreviewer::Load(const FileItem& item)
+{
+    if (item.is_folder || !webview2::IsRuntimeAvailable())
+    {
+        return false;
+    }
+
+    const std::wstring content = preview::ReadTextFile(item.path);
+    if (content.empty())
+    {
+        return false;
+    }
+
+    m_item = item;
+    m_base = item.path.parent_path();
+    m_page = IsMarkdown(item.path.extension().wstring())
+                 ? markdown::ToHtml(content, item.name)
+                 : content;
+    m_zoom_percent = 100;
+    m_zoom_factor = 1.0f;
+    return true;
+}
+
+HWND WebViewMarkdownPreviewer::CreateHost(HWND parent, const RECT& bounds)
+{
+    if (m_host || m_page.empty())
+    {
+        return m_host;
+    }
+
+    m_parent = parent;
+    auto host = std::make_unique<WebViewHostWindow>();
+    RECT host_rect = bounds;
+    if (!host->Create(parent, host_rect, nullptr,
+                      WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS))
+    {
+        return nullptr;
+    }
+
+    m_host = host->m_hWnd;
+    host.release();
+
+    m_alive = std::make_shared<bool>(true);
+    m_session = std::make_shared<WebViewSessionState>();
+    m_session->alive = m_alive;
+    m_session->host = m_host;
+    m_session->page = m_page;
+    m_session->base = m_base;
+    m_session->zoom_percent = m_zoom_percent;
+    m_session->Start();
+
+    return m_host;
+}
+
+void WebViewMarkdownPreviewer::ResizeHost(const RECT& bounds)
+{
+    if (!m_host || !::IsWindow(m_host))
+    {
+        return;
+    }
+
+    ::MoveWindow(m_host, bounds.left, bounds.top,
+                 bounds.right - bounds.left, bounds.bottom - bounds.top, TRUE);
+    if (m_session && m_session->controller)
+    {
+        RECT local{ 0, 0, bounds.right - bounds.left, bounds.bottom - bounds.top };
+        m_session->controller->put_Bounds(local);
+    }
+}
+
+void WebViewMarkdownPreviewer::DestroyHost()
+{
+    if (m_alive)
+    {
+        *m_alive = false;
+    }
+    m_session.reset();
+    m_alive.reset();
+
+    if (m_host && ::IsWindow(m_host))
+    {
+        ::DestroyWindow(m_host);
+    }
+    m_host = nullptr;
+    m_parent = nullptr;
+}
+
+bool WebViewMarkdownPreviewer::Scroll(int steps, POINT)
+{
+    if (!m_session || !m_session->webview || steps == 0)
+    {
+        return false;
+    }
+
+    std::wstring script = L"window.scrollBy(0, " + std::to_wstring(steps * 60) + L");";
+    m_session->webview->ExecuteScript(script.c_str(), nullptr);
+    return true;
+}
+
+bool WebViewMarkdownPreviewer::Zoom(int, POINT)
+{
+    m_zoom_percent = std::clamp(m_zoom_percent + 10, 50, 200);
+    UpdateZoom();
+    return true;
+}
+
+bool WebViewMarkdownPreviewer::ResetZoom()
+{
+    m_zoom_percent = 100;
+    UpdateZoom();
+    return true;
+}
+
+void WebViewMarkdownPreviewer::UpdateZoom()
+{
+    if (!m_session || !m_session->controller)
+    {
+        return;
+    }
+
+    m_zoom_factor = static_cast<float>(m_zoom_percent) / 100.0f;
+    m_session->controller->put_ZoomFactor(m_zoom_factor);
+}

@@ -237,4 +237,10 @@
     <value>基于 PowerToys Peek
 Based on PowerToys Peek</value>
   </data>
+  <data name="WEBVIEW2_MISSING_TITLE" xml:space="preserve">
+    <value>Peek2：缺少 WebView2 运行时</value>
+  </data>
+  <data name="WEBVIEW2_MISSING_MESSAGE" xml:space="preserve">
+    <value>未安装 WebView2 运行时，Markdown 与 HTML 预览速度较慢。点击此处安装以提升速度。</value>
+  </data>
 </root>
