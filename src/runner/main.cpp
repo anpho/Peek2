@@ -21,6 +21,7 @@
 #include <common/updating/updateState.h>
 #include <common/utils/appMutex.h>
 #include <common/utils/elevation.h>
+#include <common/utils/webview2.h>
 #include <common/utils/os-detect.h>
 #include <common/utils/processApi.h>
 #include <common/utils/resources.h>
@@ -240,6 +241,19 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
     start_tray_icon(isProcessElevated, settings.showThemeAdaptiveTrayIcon);
     set_tray_icon_visible(settings.showSystemTrayIcon);
     CentralizedKeyboardHook::Start();
+
+    // Without the WebView2 Runtime the Markdown and HTML previews fall back to
+    // the slower built-in renderer. Let the user know how to speed them up.
+    if (!webview2::IsRuntimeAvailable())
+    {
+        std::thread{
+            [] {
+                Sleep(10000);
+                notifications::show_toast(GET_RESOURCE_STRING(IDS_WEBVIEW2_MISSING_MESSAGE),
+                                          GET_RESOURCE_STRING(IDS_WEBVIEW2_MISSING_TITLE));
+            }
+        }.detach();
+    }
 
     int result = -1;
     try

@@ -243,7 +243,7 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                 <a class="button" href="https://github.com/anpho/Peek2">查看源码</a>
             </div>
             <p style="margin:.8rem 0 0;color:var(--fg-soft);font-size:.9rem">
-                当前版本 <strong>0.1.1</strong> · 查看 <a href="https://github.com/anpho/Peek2/releases">全部发布</a> 与 <a href="https://github.com/anpho/Peek2/blob/main/doc/release-notes/v0.1.1.md">更新说明</a>。
+                当前版本 <strong>0.1.2</strong> · 查看 <a href="https://github.com/anpho/Peek2/releases">全部发布</a> 与 <a href="https://github.com/anpho/Peek2/blob/main/doc/release-notes/v0.1.2.md">更新说明</a>。
             </p>
         </div>
         <div class="shot">
@@ -255,7 +255,7 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
         <div class="stat"><b>2.9 MB</b><span>安装包体积</span></div>
         <div class="stat"><b>0</b><span>运行时依赖（C++ 运行时全静态链接）</span></div>
         <div class="stat"><b>C++20</b><span>原生 Win32 + WTL 实现</span></div>
-        <div class="stat"><b>92,100</b><span>行代码</span></div>
+        <div class="stat"><b>92,177</b><span>行代码</span></div>
     </div>
 </div>
 
@@ -286,7 +286,7 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                     <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
                     Markdown 与网页预览
                 </h3>
-                <p>内置渲染器把 Markdown 与网页按排版后的文档显示：标题、列表、表格、代码块与引用都用界面字体绘制，超出窗口可滚轮滚动。它不是完整的浏览器引擎，不执行 JavaScript，也不加载外部资源。</p>
+                <p>Markdown 与网页优先用系统 WebView2 渲染，标题、列表、表格、代码块等按 GitHub 风格显示；文内锚点直接跳转，外部链接先确认再打开。没有 WebView2 时自动回退到内置渲染器。</p>
             </div>
 
             <div class="card">
@@ -334,7 +334,7 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                     <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     零运行时依赖
                 </h3>
-                <p>C++ 运行时、STL 与 UCRT 全部静态链接，不依赖 <code>ucrtbase.dll</code> 或 VC 运行库，也不需要 .NET、Windows App SDK 或 WebView2。精简版 Windows 上同样可以直接启动。</p>
+                <p>C++ 运行时、STL 与 UCRT 全部静态链接，不依赖 <code>ucrtbase.dll</code> 或 VC 运行库，也不需要 .NET 或 Windows App SDK。精简版 Windows 上同样可以直接启动；WebView2 仅用于获得更好的预览效果，缺失时自动回退。</p>
             </div>
 
             <div class="card">
@@ -361,13 +361,13 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                 <tbody>
                     <tr><td>定位</td><td>三十多个 Windows 工具的集合</td><td class="right"><strong>只做文件预览</strong></td></tr>
                     <tr><td>界面技术栈</td><td>WinUI 3 + Windows App SDK + .NET</td><td class="right"><strong>原生 Win32 + WTL（C++20）</strong></td></tr>
-                    <tr><td>仓库文件数</td><td>9,868</td><td class="right"><strong>422</strong></td></tr>
-                    <tr><td>源码体积</td><td>228.4 MB</td><td class="right"><strong>3.9 MB</strong></td></tr>
-                    <tr><td>代码行数</td><td>1,424,697</td><td class="right"><strong>92,100</strong></td></tr>
+                    <tr><td>仓库文件数</td><td>9,868</td><td class="right"><strong>391</strong></td></tr>
+                    <tr><td>源码体积</td><td>228.4 MB</td><td class="right"><strong>3.8 MB</strong></td></tr>
+                    <tr><td>代码行数</td><td>1,424,697</td><td class="right"><strong>92,177</strong></td></tr>
                     <tr><td>C# / XAML 行数</td><td>703,103 / 47,602</td><td class="right"><strong>0 / 0</strong></td></tr>
                     <tr><td>功能模块</td><td>32</td><td class="right"><strong>1（Peek）</strong></td></tr>
-                    <tr><td>运行时依赖</td><td>.NET 运行时 + Windows App SDK + WebView2</td><td class="right"><strong>无（C++ 运行时全静态链接）</strong></td></tr>
-                    <tr><td>发布包体积</td><td>约 309 MB</td><td class="right"><strong>2.9 MB / 1.6 MB</strong></td></tr>
+                    <tr><td>运行时依赖</td><td>.NET 运行时 + Windows App SDK + WebView2</td><td class="right"><strong>无（C++ 运行时全静态链接；WebView2 可选）</strong></td></tr>
+                    <tr><td>发布包体积</td><td>约 309 MB</td><td class="right"><strong>2.9 MB / 1.7 MB</strong></td></tr>
                 </tbody>
             </table>
         </div>
@@ -427,13 +427,13 @@ cd Peek2
 .\tools\build\build-essentials.cmd
 
 #（可选）指定版本；不执行则用 src\Version.props 中的当前值
-.\tools\build\versionSetting.ps1 -versionNumber 0.1.1 -DevEnvironment 'Local'
+.\tools\build\versionSetting.ps1 -versionNumber 0.1.2 -DevEnvironment 'Local'
 
 # 构建整个解决方案（含 Shell 扩展）
 .\tools\build\build.ps1 -Platform x64 -Configuration Release
 
 # 构建安装器（若上面设了版本，这里传同一个值；否则去掉 -Version）
-.\tools\build\build-installer.ps1 -Platform x64 -Configuration Release -Version 0.1.1 -Force -SkipBuild
+.\tools\build\build-installer.ps1 -Platform x64 -Configuration Release -Version 0.1.2 -Force -SkipBuild
 
 # 打包发布文件（peek2.zip 与 peek2_setup.exe）
 .\tools\build\package-release.ps1 -Platform x64 -Configuration Release</code></pre>

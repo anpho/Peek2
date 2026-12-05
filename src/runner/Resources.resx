@@ -236,4 +236,10 @@
   <data name="ABOUT_BOX_BODY" xml:space="preserve">
     <value>基于 PowerToys Peek\nBased on PowerToys Peek</value>
   </data>
+  <data name="WEBVIEW2_MISSING_TITLE" xml:space="preserve">
+    <value>Peek2: WebView2 Runtime missing</value>
+  </data>
+  <data name="WEBVIEW2_MISSING_MESSAGE" xml:space="preserve">
+    <value>Markdown and HTML previews are slower without the WebView2 Runtime. Click to install it and speed them up.</value>
+  </data>
 </root>
