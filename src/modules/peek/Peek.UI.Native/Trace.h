@@ -3,8 +3,11 @@
 // Lightweight diagnostic tracing. Disabled unless the process is started with the
 // PEEK_TRACE environment variable set, in which case lines are appended to
 // %TEMP%\Peek.Native.trace.log (and mirrored to the debugger via OutputDebugString).
+#include <Shlobj.h>
 #include <cstdarg>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <string>
 
@@ -14,7 +17,41 @@ namespace peek_trace
     {
         static const bool enabled = [] {
             wchar_t buffer[8]{};
-            return GetEnvironmentVariableW(L"PEEK_TRACE", buffer, ARRAYSIZE(buffer)) > 0;
+            if (GetEnvironmentVariableW(L"PEEK_TRACE", buffer, ARRAYSIZE(buffer)) > 0)
+            {
+                return true;
+            }
+            // The "Record program logs" setting also enables tracing, so the
+            // timing diagnostics can be collected without extra setup. Read
+            // the setting directly to avoid depending on the logger library.
+            PWSTR path = nullptr;
+            if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path)))
+            {
+                return false;
+            }
+            const std::wstring settings = std::wstring(path) + L"\\anpho\\Peek2\\settings.json";
+            CoTaskMemFree(path);
+            std::ifstream file(settings, std::ios::binary);
+            if (!file.is_open())
+            {
+                return false;
+            }
+            const std::string bytes{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+            const size_t key = bytes.find("LogEnabled");
+            if (key == std::string::npos)
+            {
+                return false;
+            }
+            const size_t value = bytes.find("\"value\"", key);
+            if (value == std::string::npos)
+            {
+                return false;
+            }
+            const size_t after = value + 7;
+            const size_t true_pos = bytes.find("true", after);
+            const size_t false_pos = bytes.find("false", after);
+            return true_pos != std::string::npos &&
+                   (false_pos == std::string::npos || true_pos < false_pos);
         }();
 
         return enabled;
