@@ -11,12 +11,20 @@ namespace
     constexpr int kMinWidth = 480;
     constexpr int kMinHeight = 320;
     constexpr ULONGLONG kNavigationThrottleMs = 100;
+
+    // The stack is re-checked for a short while after the window appears: the shell raises
+    // the window the preview was opened from 100-300 ms later, which pushes the preview
+    // behind it again.
+    constexpr UINT_PTR kRaiseTimerId = 3;
+    constexpr UINT kRaiseIntervalMs = 150;
+    constexpr int kRaiseAttempts = 10;
     constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
 
-    // The pointer is checked in that interval, because the mouse messages do not reach the
-    // window when the preview draws into a child window (video, shell preview handler).
-    constexpr UINT_PTR kPointerTimerId = 1;
-    constexpr UINT kPointerIntervalMs = 200;
+    // Commands added to the system menu of the preview window.
+    constexpr UINT kMenuOpenWith = 0x1001;
+    constexpr UINT kMenuPin = 0x1002;
+    constexpr UINT kMenuRotateLeft = 0x1003;
+    constexpr UINT kMenuRotateRight = 0x1004;
 
     SIZE WorkAreaOf(HWND reference)
     {
@@ -91,6 +99,70 @@ namespace
         name.resize(wcslen(name.c_str()));
         return name;
     }
+
+    // Stacking
+    //
+    // The preview is deliberately not a topmost window: a topmost preview would also cover
+    // Peek's own settings dialog and every topmost window of other applications. Instead it
+    // is placed directly above the highest visible window of the monitor it appears on,
+    // which is what "one level above everything that is visible" means in the normal band.
+
+    struct MonitorStackProbe
+    {
+        HWND self = nullptr;
+        HMONITOR monitor = nullptr;
+        DWORD process_id = 0;
+        HWND highest = nullptr;      // highest visible window of the monitor, excluding Peek
+        bool preview_on_top = false; // no visible window is stacked above the preview
+    };
+
+    bool IsCloaked(HWND window)
+    {
+        BOOL cloaked = FALSE;
+        return SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) &&
+               cloaked;
+    }
+
+    BOOL CALLBACK FindHighestVisibleWindow(HWND window, LPARAM param)
+    {
+        auto* probe = reinterpret_cast<MonitorStackProbe*>(param);
+
+        if (window == probe->self)
+        {
+            // EnumWindows walks the stack from the top down, so reaching the preview before
+            // any other window means nothing visible is stacked above it.
+            probe->preview_on_top = probe->highest == nullptr;
+            return TRUE;
+        }
+
+        if (!IsWindowVisible(window) || IsIconic(window) || GetAncestor(window, GA_ROOT) != window)
+        {
+            return TRUE;
+        }
+
+        // Peek's own popups (the media bar) belong above the preview, not below it.
+        DWORD process_id = 0;
+        GetWindowThreadProcessId(window, &process_id);
+        if (process_id == probe->process_id)
+        {
+            return TRUE;
+        }
+
+        // Topmost windows live in a band above every normal window and are left untouched.
+        if ((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0 || IsCloaked(window))
+        {
+            return TRUE;
+        }
+
+        if (MonitorFromWindow(window, MONITOR_DEFAULTTONULL) != probe->monitor)
+        {
+            return TRUE;
+        }
+
+        probe->highest = window;
+        return FALSE;
+    }
+
 }
 
 bool PeekWindow::Create(const PeekSettings& settings)
@@ -102,7 +174,7 @@ bool PeekWindow::Create(const PeekSettings& settings)
     if (!CWindowImpl::Create(nullptr,
                              initial,
                              L"Peek",
-                             WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU | WS_CLIPCHILDREN,
+                             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                              WS_EX_APPWINDOW))
     {
         return false;
@@ -115,13 +187,6 @@ bool PeekWindow::Create(const PeekSettings& settings)
 int PeekWindow::OnCreate(LPCREATESTRUCT)
 {
     ApplyDarkModeAttribute(m_hWnd, m_dark_mode);
-
-    // The desktop window manager draws a thin line along the top of every window with a
-    // frame. The preview has no frame of its own, so the line is switched off. The drop
-    // shadow is not touched: it is drawn by the window manager as the system settings ask
-    // for it, so it disappears together with the shadow of every other window.
-    const COLORREF no_border = DWMWA_COLOR_NONE;
-    DwmSetWindowAttribute(m_hWnd, DWMWA_BORDER_COLOR, &no_border, sizeof(no_border));
 
     HICON icon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),
                                                MAKEINTRESOURCEW(IDI_PEEK_ICON),
@@ -144,11 +209,18 @@ int PeekWindow::OnCreate(LPCREATESTRUCT)
 
     m_preview.SetDelegate(this);
 
-    // The toolbar floats above the preview. It is owned by the window, so it always stays
-    // above it and disappears together with it.
-    if (!m_toolbar.Create(m_hWnd, m_hWnd, this))
+    // The actions that a standard title bar does not provide live in the system menu,
+    // reachable by right-clicking the title bar or clicking the window icon.
+    HMENU menu = GetSystemMenu(FALSE);
+    if (menu)
     {
-        return -1;
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, kMenuOpenWith, L"");
+        AppendMenuW(menu, MF_STRING, kMenuPin, L"");
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, kMenuRotateLeft, L"");
+        AppendMenuW(menu, MF_STRING, kMenuRotateRight, L"");
+        UpdateSystemMenu();
     }
 
     m_keyboard_hook.Install(m_hWnd);
@@ -169,8 +241,8 @@ void PeekWindow::OnDestroy()
 
 void PeekWindow::OnSize(UINT, CSize)
 {
-    m_toolbar.SetMaximized(IsZoomed() != FALSE);
     LayoutChildren();
+    UpdateTitleBarState();
     InvalidateRect(nullptr, FALSE);
 }
 
@@ -183,14 +255,18 @@ void PeekWindow::LayoutChildren()
 
     RECT client{};
     GetClientRect(&client);
+
+    // The title bar is drawn by the window itself and owns the top strip of the client
+    // area, so the preview starts below it and never runs under it.
+    m_titlebar.Layout(m_hWnd, client.right);
+    const int bar = m_titlebar.Height(m_hWnd);
+
     m_preview.SetWindowPos(nullptr,
                            0,
-                           0,
+                           bar,
                            client.right,
-                           std::max(0L, client.bottom),
+                           std::max(0L, client.bottom - bar),
                            SWP_NOZORDER | SWP_NOACTIVATE);
-
-    m_toolbar.Layout();
 }
 
 void PeekWindow::OnPaint(HDC)
@@ -202,8 +278,8 @@ void PeekWindow::OnPaint(HDC)
         return;
     }
 
-    // The preview covers the whole client area, so the window only paints the background
-    // that shows while the preview is being created.
+    // The preview covers the rest of the client area, so the window paints the background
+    // that shows while the preview is being created and the title bar on top of it.
     RECT client{};
     GetClientRect(&client);
     const COLORREF background = m_dark_mode ? RGB(32, 32, 32) : RGB(243, 243, 243);
@@ -213,6 +289,8 @@ void PeekWindow::OnPaint(HDC)
         FillRect(dc, &client, brush);
         DeleteObject(brush);
     }
+
+    PaintTitleBar(dc);
 
     EndPaint(&ps);
 }
@@ -229,6 +307,8 @@ void PeekWindow::OnClose()
 
 void PeekWindow::OnActivate(UINT state, BOOL, HWND)
 {
+    UpdateTitleBarState();
+
     if (state == WA_INACTIVE && m_visible && !m_delete_dialog_open && m_settings.close_after_losing_focus)
     {
         Hide();
@@ -302,66 +382,192 @@ LRESULT PeekWindow::OnMouseWheel(UINT, WPARAM wparam, LPARAM lparam, BOOL& handl
     return 0;
 }
 
-LRESULT PeekWindow::OnNcHitTest(UINT, WPARAM, LPARAM lparam, BOOL&)
+LRESULT PeekWindow::OnSysCommand(UINT, WPARAM wparam, LPARAM, BOOL& handled)
 {
-    POINT screen{ GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
-    const UINT dpi = WindowDpi(m_hWnd);
-    const int border = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-
-    if (!IsZoomed())
+    switch (wparam & 0xFFF0)
     {
-        RECT window{};
-        GetWindowRect(&window);
+    case kMenuOpenWith:
+        OpenWithDefaultApp();
+        handled = TRUE;
+        return 0;
+    case kMenuPin:
+        TogglePin();
+        handled = TRUE;
+        return 0;
+    case kMenuRotateLeft:
+        Rotate(-1);
+        handled = TRUE;
+        return 0;
+    case kMenuRotateRight:
+        Rotate(1);
+        handled = TRUE;
+        return 0;
+    default:
+        handled = FALSE;
+        return 0;
+    }
+}
 
-        const bool left = screen.x < window.left + border;
-        const bool right = screen.x >= window.right - border;
-        const bool top = screen.y < window.top + border;
-        const bool bottom = screen.y >= window.bottom - border;
-
-        if (top && left)
-        {
-            return HTTOPLEFT;
-        }
-
-        if (top && right)
-        {
-            return HTTOPRIGHT;
-        }
-
-        if (bottom && left)
-        {
-            return HTBOTTOMLEFT;
-        }
-
-        if (bottom && right)
-        {
-            return HTBOTTOMRIGHT;
-        }
-
-        if (left)
-        {
-            return HTLEFT;
-        }
-
-        if (right)
-        {
-            return HTRIGHT;
-        }
-
-        if (top)
-        {
-            return HTTOP;
-        }
-
-        if (bottom)
-        {
-            return HTBOTTOM;
-        }
+LRESULT PeekWindow::OnTimer(UINT, WPARAM wparam, LPARAM, BOOL&)
+{
+    if (wparam != kRaiseTimerId)
+    {
+        return 0;
     }
 
-    // The window has no title bar, so the whole client area belongs to the preview. The
-    // window is moved with the name in the floating toolbar.
-    return HTCLIENT;
+    KillTimer(kRaiseTimerId);
+
+    if (!m_visible)
+    {
+        return 0;
+    }
+
+    // Re-check the stack instead of raising unconditionally: the shell raises the window the
+    // preview was opened from shortly after the preview appears, which puts the preview
+    // behind it. RaiseAboveVisibleWindows() is a no-op while the preview is already the
+    // highest visible window, so the repeated checks do not restack (and repaint) anything.
+    RaiseAboveVisibleWindows();
+
+    if (++m_raise_attempts < kRaiseAttempts)
+    {
+        SetTimer(kRaiseTimerId, kRaiseIntervalMs, nullptr);
+    }
+
+    return 0;
+}
+
+LRESULT PeekWindow::OnNcCalcSize(UINT, WPARAM wparam, LPARAM lparam, BOOL& handled)
+{
+    if (!wparam)
+    {
+        handled = FALSE;
+        return 0;
+    }
+
+    auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+
+    // Let the system compute the frame, then take the caption back into the client area:
+    // the window keeps its resizing border, the caption is drawn by the window instead of
+    // the desktop window manager.
+    ::DefWindowProcW(m_hWnd, WM_NCCALCSIZE, wparam, lparam);
+    params->rgrc[0].top -= GetSystemMetricsForDpi(SM_CYCAPTION, WindowDpi(m_hWnd));
+
+    handled = TRUE;
+    return 0;
+}
+
+LRESULT PeekWindow::OnNcHitTest(UINT, WPARAM wparam, LPARAM lparam, BOOL&)
+{
+    // The frame still decides about resizing, so the default result is the starting point.
+    const LRESULT fallback = ::DefWindowProcW(m_hWnd, WM_NCHITTEST, wparam, lparam);
+
+    POINT point{ GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
+    ::ScreenToClient(m_hWnd, &point);
+
+    if (point.y < 0 || point.y >= m_titlebar.Height(m_hWnd))
+    {
+        return fallback;
+    }
+
+    switch (m_titlebar.HitTest(point))
+    {
+    case TitleBar::Part::Minimize:
+        return HTMINBUTTON;
+    case TitleBar::Part::Maximize:
+        // Also what makes the snap layouts flyout appear over the button.
+        return HTMAXBUTTON;
+    case TitleBar::Part::Close:
+        return HTCLOSE;
+    case TitleBar::Part::None:
+        return fallback;
+    default:
+        // The rest of the strip drags the window; the extra buttons are picked up by the
+        // button down handler, which keeps them from starting a drag.
+        return HTCAPTION;
+    }
+}
+
+LRESULT PeekWindow::OnNcLButtonDown(UINT, WPARAM, LPARAM lparam, BOOL& handled)
+{
+    POINT point{ GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
+    ::ScreenToClient(m_hWnd, &point);
+
+    const TitleBar::Part part = m_titlebar.HitTest(point);
+    switch (part)
+    {
+    case TitleBar::Part::OpenWith:
+    case TitleBar::Part::Pin:
+    case TitleBar::Part::RotateLeft:
+    case TitleBar::Part::RotateRight:
+        // Consumed, so the caption does not start moving the window.
+        ActivateTitleBarAction(part);
+        handled = TRUE;
+        return 0;
+    case TitleBar::Part::Minimize:
+        ShowWindow(SW_MINIMIZE);
+        handled = TRUE;
+        return 0;
+    case TitleBar::Part::Maximize:
+        ShowWindow(IsZoomed() ? SW_RESTORE : SW_MAXIMIZE);
+        handled = TRUE;
+        return 0;
+    case TitleBar::Part::Close:
+        PostMessageW(WM_CLOSE, 0, 0);
+        handled = TRUE;
+        return 0;
+    default:
+        break;
+    }
+
+    handled = FALSE;
+    return 0;
+}
+
+LRESULT PeekWindow::OnNcLButtonDblClk(UINT, WPARAM, LPARAM lparam, BOOL& handled)
+{
+    POINT point{ GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
+    ::ScreenToClient(m_hWnd, &point);
+
+    const TitleBar::Part part = m_titlebar.HitTest(point);
+    if (part == TitleBar::Part::None)
+    {
+        handled = FALSE;
+        return 0;
+    }
+
+    // A double click on a title bar button must not maximise the window, a double click on
+    // the title itself must.
+    if (part == TitleBar::Part::Title)
+    {
+        ShowWindow(IsZoomed() ? SW_RESTORE : SW_MAXIMIZE);
+    }
+
+    handled = TRUE;
+    return 0;
+}
+
+LRESULT PeekWindow::OnNcMouseMove(UINT, WPARAM, LPARAM lparam, BOOL& handled)
+{
+    POINT point{ GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
+    ::ScreenToClient(m_hWnd, &point);
+    m_titlebar.SetHot(m_hWnd, m_titlebar.HitTest(point));
+
+    if (!m_tracking_caption_mouse)
+    {
+        TRACKMOUSEEVENT track{ sizeof(track), TME_NONCLIENT, m_hWnd, 0 };
+        TrackMouseEvent(&track);
+        m_tracking_caption_mouse = true;
+    }
+
+    handled = FALSE;
+    return 0;
+}
+
+LRESULT PeekWindow::OnNcMouseLeave(UINT, WPARAM, LPARAM, BOOL&)
+{
+    m_tracking_caption_mouse = false;
+    m_titlebar.SetHot(m_hWnd, TitleBar::Part::None);
+    return 0;
 }
 
 LRESULT PeekWindow::OnDpiChanged(UINT, WPARAM wparam, LPARAM lparam, BOOL&)
@@ -385,6 +591,7 @@ LRESULT PeekWindow::OnDpiChanged(UINT, WPARAM wparam, LPARAM lparam, BOOL&)
     }
 
     LayoutChildren();
+    UpdateTitleBarState();
     InvalidateRect(nullptr, FALSE);
     return 0;
 }
@@ -397,13 +604,14 @@ LRESULT PeekWindow::OnSettingChange(UINT, WPARAM, LPARAM lparam, BOOL& handled)
     {
         m_dark_mode = IsDarkModeEnabled();
         ApplyDarkModeAttribute(m_hWnd, m_dark_mode);
+        m_titlebar.SetDarkMode(m_hWnd, m_dark_mode);
         InvalidateRect(nullptr, FALSE);
     }
 
     return 0;
 }
 
-void PeekWindow::ShowItems(std::vector<FileItem> items, size_t index, bool exit_on_close, bool space_mode)
+void PeekWindow::ShowItems(std::vector<FileItem> items, size_t index, bool exit_on_close)
 {
     m_exit_on_close = exit_on_close;
     m_items = std::move(items);
@@ -415,26 +623,24 @@ void PeekWindow::ShowItems(std::vector<FileItem> items, size_t index, bool exit_
 
     ShowWindow(IsIconic() || IsZoomed() ? SW_RESTORE : SW_SHOW);
     m_visible = true;
-    SetTimer(kPointerTimerId, kPointerIntervalMs, nullptr);
 
-    // Space-activated previews must sit above Explorer even when "Always on top" is off:
-    // Explorer often keeps the foreground and would otherwise paint over Peek.
-    if (space_mode || m_settings.always_on_top)
-    {
-        SetWindowPos(HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    }
+    // Raise the preview above every visible window of the monitor it is shown on, so the
+    // window it was triggered from can never cover it. It stays a normal window: "Always on
+    // top" remains an explicit opt-in handled by ApplySettings().
+    RaiseAboveVisibleWindows();
 
     ForceForeground();
     SetFocus();
+
+    m_raise_attempts = 0;
+    SetTimer(kRaiseTimerId, kRaiseIntervalMs, nullptr);
 }
 
 void PeekWindow::Hide()
 {
     m_keyboard_hook.SetBlocked(false);
-
-    KillTimer(kPointerTimerId);
-    m_pointer_inside = false;
-    m_toolbar.Hide();
+    KillTimer(kRaiseTimerId);
+    m_raise_attempts = 0;
 
     if (m_exit_on_close)
     {
@@ -445,6 +651,8 @@ void PeekWindow::Hide()
 
     if (IsWindow())
     {
+        m_tracking_caption_mouse = false;
+        m_titlebar.SetHot(m_hWnd, TitleBar::Part::None);
         ShowWindow(SW_HIDE);
         // Drop the temporary topmost state from space-activated previews.
         ApplySettings();
@@ -455,9 +663,7 @@ void PeekWindow::Hide()
     m_index = 0;
     m_preview.Clear();
     m_pinned = false;
-    m_toolbar.SetItem(nullptr, 0, 0);
-    m_toolbar.SetPinned(false);
-    m_toolbar.ResetHotPart();
+    UpdateSystemMenu();
 }
 
 void PeekWindow::RefreshPreview()
@@ -475,7 +681,7 @@ void PeekWindow::RefreshPreview()
         m_preview.SetItem(m_items[m_index]);
     }
 
-    UpdateToolbar();
+    UpdateSystemMenu();
 }
 
 UINT PeekWindow::TargetDpi() const
@@ -493,12 +699,101 @@ UINT PeekWindow::TargetDpi() const
     return WindowDpi(m_hWnd);
 }
 
-void PeekWindow::UpdateToolbar()
+void PeekWindow::UpdateSystemMenu()
 {
+    HMENU menu = GetSystemMenu(FALSE);
+    if (!menu)
+    {
+        return;
+    }
+
     const FileItem* item = m_items.empty() ? nullptr : &m_items[m_index];
-    m_toolbar.SetItem(item, m_index, m_items.size());
-    m_toolbar.SetMaximized(IsZoomed() != FALSE);
-    ::SetWindowTextW(m_hWnd, item ? item->name.c_str() : i18n::Get(StringId::AppName).c_str());
+
+    m_open_with_app.clear();
+    if (item && !item->is_folder)
+    {
+        m_open_with_app = QueryFriendlyAppName(item->path.extension().wstring());
+    }
+
+    const std::wstring open_with = m_open_with_app.empty()
+                                       ? i18n::Get(StringId::MenuOpenWith)
+                                       : i18n::Format(StringId::OpenWithFormat, m_open_with_app);
+
+    ModifyMenuW(menu, kMenuOpenWith, MF_BYCOMMAND | MF_STRING, kMenuOpenWith, open_with.c_str());
+    ModifyMenuW(menu,
+                kMenuPin,
+                MF_BYCOMMAND | MF_STRING,
+                kMenuPin,
+                i18n::Get(m_pinned ? StringId::MenuUnpin : StringId::MenuPin).c_str());
+    CheckMenuItem(menu, kMenuPin, MF_BYCOMMAND | (m_pinned ? MF_CHECKED : MF_UNCHECKED));
+
+    const UINT rotate_flags = MF_BYCOMMAND | (m_preview.CanRotate() ? MF_ENABLED : MF_GRAYED);
+    EnableMenuItem(menu, kMenuRotateLeft, rotate_flags);
+    EnableMenuItem(menu, kMenuRotateRight, rotate_flags);
+
+    m_title = item ? item->name : i18n::Get(StringId::AppName);
+    // The window text is what the taskbar and Alt+Tab show, the title bar draws its own.
+    ::SetWindowTextW(m_hWnd, m_title.c_str());
+
+    UpdateTitleBarState();
+
+    RECT strip = m_titlebar.Strip();
+    InvalidateRect(&strip, FALSE);
+}
+
+void PeekWindow::UpdateTitleBarState()
+{
+    TitleBar::State state;
+    state.open_with = !m_open_with_app.empty();
+    state.can_rotate = m_preview.CanRotate();
+    state.pinned = m_pinned;
+    state.maximized = IsZoomed() != FALSE;
+    state.active = GetActiveWindow() == m_hWnd;
+    m_titlebar.SetState(m_hWnd, state);
+}
+
+void PeekWindow::PaintTitleBar(HDC dc)
+{
+    RECT client{};
+    GetClientRect(&client);
+    m_titlebar.Layout(m_hWnd, client.right);
+    m_titlebar.SetDarkMode(m_hWnd, m_dark_mode);
+    m_titlebar.Paint(m_hWnd, dc, m_title);
+}
+
+void PeekWindow::ActivateTitleBarAction(TitleBar::Part part)
+{
+    switch (part)
+    {
+    case TitleBar::Part::OpenWith:
+        OpenWithDefaultApp();
+        break;
+    case TitleBar::Part::Pin:
+        TogglePin();
+        break;
+    case TitleBar::Part::RotateLeft:
+        Rotate(-1);
+        break;
+    case TitleBar::Part::RotateRight:
+        Rotate(1);
+        break;
+    default:
+        break;
+    }
+}
+
+void PeekWindow::TogglePin()
+{
+    m_pinned = !m_pinned;
+    UpdateSystemMenu();
+}
+
+void PeekWindow::Rotate(int steps)
+{
+    if (m_preview.Rotate(steps))
+    {
+        ResizeToPreview();
+    }
 }
 
 void PeekWindow::Navigate(int delta)
@@ -523,9 +818,6 @@ void PeekWindow::Navigate(int delta)
 
     RefreshPreview();
     ResizeToPreview();
-
-    // Show the toolbar for a moment, so that the user sees which file is shown now.
-    m_toolbar.Show();
 }
 
 void PeekWindow::DeleteCurrentItem()
@@ -733,7 +1025,7 @@ void PeekWindow::ResizeToPreview()
 
     SIZE available{};
     available.cx = std::max<LONG>(1, work_area.cx - (frame.right - frame.left));
-    available.cy = std::max<LONG>(1, work_area.cy - (frame.bottom - frame.top));
+    available.cy = std::max<LONG>(1, work_area.cy - (frame.bottom - frame.top) - m_titlebar.Height(m_hWnd));
 
     const SIZE client = m_preview.FitToArea(available);
 
@@ -792,7 +1084,7 @@ void PeekWindow::ShowCurrentSelection(HWND foreground_window)
 
     if (selected.size() > 1)
     {
-        ShowItems(std::move(selected), 0, false, true);
+        ShowItems(std::move(selected), 0, false);
         return;
     }
 
@@ -808,11 +1100,11 @@ void PeekWindow::ShowCurrentSelection(HWND foreground_window)
             }
         }
 
-        ShowItems(std::move(all), index, false, true);
+        ShowItems(std::move(all), index, false);
         return;
     }
 
-    ShowItems(std::move(selected), 0, false, true);
+    ShowItems(std::move(selected), 0, false);
 }
 
 bool PeekWindow::ItemsMatch(const FileItem& left, const FileItem& right) const
@@ -827,6 +1119,43 @@ bool PeekWindow::ItemsMatch(const FileItem& left, const FileItem& right) const
     std::error_code ec;
     const bool equivalent = std::filesystem::equivalent(left.path, right.path, ec);
     return !ec && equivalent;
+}
+
+void PeekWindow::RaiseAboveVisibleWindows()
+{
+    if (!IsWindow())
+    {
+        return;
+    }
+
+    if (m_settings.always_on_top)
+    {
+        SetWindowPos(HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        return;
+    }
+
+    MonitorStackProbe probe;
+    probe.self = m_hWnd;
+    probe.monitor = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
+    probe.process_id = GetCurrentProcessId();
+    EnumWindows(FindHighestVisibleWindow, reinterpret_cast<LPARAM>(&probe));
+
+    // Nothing visible on this monitor is stacked above the preview: restacking would only
+    // repaint the window for no reason.
+    if (!probe.highest || probe.preview_on_top)
+    {
+        return;
+    }
+
+    // SetWindowPos puts a window *behind* hWndInsertAfter, so the insertion point is the
+    // window currently sitting above the highest visible one; HWND_TOP when there is none.
+    const HWND above_highest = ::GetWindow(probe.highest, GW_HWNDPREV);
+    SetWindowPos(above_highest ? above_highest : HWND_TOP,
+                 0,
+                 0,
+                 0,
+                 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 void PeekWindow::ForceForeground()
@@ -844,36 +1173,32 @@ void PeekWindow::ForceForeground()
     // Windows can refuse foreground changes requested by a background process; borrow the
     // input state of the thread that currently owns the foreground window.
     const HWND foreground = GetForegroundWindow();
-    if (!foreground)
+    if (foreground)
     {
-        return;
+        const DWORD foreground_thread = GetWindowThreadProcessId(foreground, nullptr);
+        const DWORD target_thread = GetWindowThreadProcessId(m_hWnd, nullptr);
+        if (foreground_thread != 0 && target_thread != 0 && foreground_thread != target_thread &&
+            AttachThreadInput(foreground_thread, target_thread, TRUE))
+        {
+            SetForegroundWindow(m_hWnd);
+            SetFocus();
+            AttachThreadInput(foreground_thread, target_thread, FALSE);
+
+            if (GetForegroundWindow() == m_hWnd)
+            {
+                return;
+            }
+        }
     }
 
-    const DWORD foreground_thread = GetWindowThreadProcessId(foreground, nullptr);
-    const DWORD target_thread = GetWindowThreadProcessId(m_hWnd, nullptr);
-    if (foreground_thread == 0 || target_thread == 0 || foreground_thread == target_thread)
-    {
-        return;
-    }
-
-    if (AttachThreadInput(foreground_thread, target_thread, TRUE))
-    {
-        SetForegroundWindow(m_hWnd);
-        SetFocus();
-        AttachThreadInput(foreground_thread, target_thread, FALSE);
-    }
+    // Last resort: the shell allows this for a window the user just asked for, and the
+    // preview is useless without the focus because the keyboard drives it.
+    SwitchToThisWindow(m_hWnd, TRUE);
 }
 
-void PeekWindow::OnPointerHover(bool hovered)
+void PeekWindow::OnPointerHover(bool)
 {
-    if (hovered)
-    {
-        m_toolbar.Show();
-    }
-    else
-    {
-        m_toolbar.ScheduleHide();
-    }
+    // The command bar is docked and always visible while the preview is open.
 }
 
 void PeekWindow::OnPreviewSizeChanged()
@@ -891,109 +1216,6 @@ void PeekWindow::OnPreviewSizeChanged()
     }
 
     LayoutChildren();
-}
-
-void PeekWindow::OnTimer(UINT_PTR timer)
-{
-    if (timer == kPointerTimerId)
-    {
-        UpdatePointerState();
-    }
-}
-
-void PeekWindow::UpdatePointerState()
-{
-    // The preview is drawn by child windows for videos and shell preview handlers, so the
-    // mouse messages never reach this window. The position of the pointer is checked
-    // instead, and the toolbar only reacts when the pointer enters or leaves the window.
-    POINT cursor{};
-    if (!GetCursorPos(&cursor))
-    {
-        return;
-    }
-
-    RECT client{};
-    GetClientRect(&client);
-
-    POINT origin{ client.left, client.top };
-    ::ClientToScreen(m_hWnd, &origin);
-
-    const RECT screen_rect{ origin.x, origin.y, origin.x + client.right, origin.y + client.bottom };
-    const bool inside = PtInRect(&screen_rect, cursor);
-    if (inside == m_pointer_inside)
-    {
-        return;
-    }
-
-    m_pointer_inside = inside;
-    if (inside)
-    {
-        m_toolbar.Show();
-    }
-    else
-    {
-        m_toolbar.ScheduleHide();
-    }
-}
-
-void PeekWindow::OnToolbarOpenWith()
-{
-    OpenWithDefaultApp();
-}
-
-void PeekWindow::OnToolbarTogglePin()
-{
-    m_pinned = !m_pinned;
-    m_toolbar.SetPinned(m_pinned);
-}
-
-void PeekWindow::OnToolbarMinimize()
-{
-    ShowWindow(SW_MINIMIZE);
-}
-
-void PeekWindow::OnToolbarToggleMaximize()
-{
-    ShowWindow(IsZoomed() ? SW_RESTORE : SW_MAXIMIZE);
-}
-
-void PeekWindow::OnToolbarClose()
-{
-    Hide();
-}
-
-bool PeekWindow::CanRotate() const
-{
-    return m_preview.CanRotate();
-}
-
-void PeekWindow::OnToolbarRotate(int steps)
-{
-    if (m_preview.Rotate(steps))
-    {
-        ResizeToPreview();
-    }
-}
-
-bool PeekWindow::IsPinned() const
-{
-    return m_pinned;
-}
-
-bool PeekWindow::IsWindowMaximized() const
-{
-    return IsZoomed() != FALSE;
-}
-
-std::wstring PeekWindow::OpenWithAppName() const
-{
-    const FileItem* item = m_preview.CurrentItem();
-    if (!item || item->is_folder)
-    {
-        return {};
-    }
-
-    return QueryFriendlyAppName(item->path.extension().wstring());
 }
 
 LRESULT PeekWindow::OnAppShow(UINT, WPARAM, LPARAM, BOOL&)

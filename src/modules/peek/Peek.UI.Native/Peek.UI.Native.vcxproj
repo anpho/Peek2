@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Label="Globals">
@@ -44,7 +44,7 @@
   <ItemGroup>
     <ClInclude Include="AppMessages.h" />
     <ClInclude Include="AutoStart.h" />
-    <ClInclude Include="FloatingToolbar.h" />
+    <ClInclude Include="TitleBar.h" />
     <ClInclude Include="KeyboardHook.h" />
     <ClInclude Include="Localization.h" />
     <ClInclude Include="Model\FileItem.h" />
@@ -80,7 +80,7 @@
       <PrecompiledHeader Condition="'$(UsePrecompiledHeaders)' != 'false'">Create</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="AutoStart.cpp" />
-    <ClCompile Include="FloatingToolbar.cpp" />
+    <ClCompile Include="TitleBar.cpp" />
     <ClCompile Include="KeyboardHook.cpp" />
     <ClCompile Include="Localization.cpp" />
     <ClCompile Include="PeekWindow.cpp" />

@@ -1,18 +1,19 @@
 #pragma once
 
 #include "AppMessages.h"
-#include "FloatingToolbar.h"
+#include "TitleBar.h"
 #include "KeyboardHook.h"
 #include "Preview/PreviewHost.h"
 #include "Settings/PeekSettings.h"
 
 // The preview window.
 //
-// The window has no title bar: the actions are shown in a floating toolbar that appears when
-// the pointer moves over the preview and hides itself again when the pointer rests.
+// The window keeps its resizing frame, but the caption is drawn by the window itself: the
+// desktop window manager ignores non-client drawing, so a title bar painted there would
+// never show up. That gives the file name, the system buttons and the extra actions (open
+// with, pin, rotate) in one strip, and nothing covers the preview.
 class PeekWindow : public CWindowImpl<PeekWindow>,
-                   public PreviewHost::Delegate,
-                   public FloatingToolbar::Delegate
+                   public PreviewHost::Delegate
 {
 public:
     DECLARE_WND_CLASS_EX(L"Peek.MainWindow", CS_HREDRAW | CS_VREDRAW, COLOR_WINDOW)
@@ -20,7 +21,7 @@ public:
     BOOL PreTranslateMessage(MSG*) { return FALSE; }
 
     bool Create(const PeekSettings& settings);
-    void ShowItems(std::vector<FileItem> items, size_t index, bool exit_on_close, bool space_mode = false);
+    void ShowItems(std::vector<FileItem> items, size_t index, bool exit_on_close);
     void Hide();
 
     BEGIN_MSG_MAP(PeekWindow)
@@ -33,8 +34,14 @@ public:
         MSG_WM_ACTIVATE(OnActivate)
         MSG_WM_KEYDOWN(OnKeyDown)
         MSG_WM_GETMINMAXINFO(OnGetMinMaxInfo)
-        MSG_WM_TIMER(OnTimer)
+        MESSAGE_HANDLER(WM_SYSCOMMAND, OnSysCommand)
+        MESSAGE_HANDLER(WM_NCCALCSIZE, OnNcCalcSize)
         MESSAGE_HANDLER(WM_NCHITTEST, OnNcHitTest)
+        MESSAGE_HANDLER(WM_NCLBUTTONDOWN, OnNcLButtonDown)
+        MESSAGE_HANDLER(WM_NCLBUTTONDBLCLK, OnNcLButtonDblClk)
+        MESSAGE_HANDLER(WM_TIMER, OnTimer)
+        MESSAGE_HANDLER(WM_NCMOUSEMOVE, OnNcMouseMove)
+        MESSAGE_HANDLER(WM_NCMOUSELEAVE, OnNcMouseLeave)
         MESSAGE_HANDLER(WM_MOUSEWHEEL, OnMouseWheel)
         MESSAGE_HANDLER(WM_DPICHANGED, OnDpiChanged)
         MESSAGE_HANDLER(WM_SETTINGCHANGE, OnSettingChange)
@@ -48,23 +55,11 @@ public:
     void OnPointerHover(bool hovered) override;
     void OnPreviewSizeChanged() override;
 
-    // FloatingToolbar::Delegate
-    void OnToolbarOpenWith() override;
-    void OnToolbarTogglePin() override;
-    void OnToolbarMinimize() override;
-    void OnToolbarToggleMaximize() override;
-    void OnToolbarClose() override;
-    bool CanRotate() const override;
-    void OnToolbarRotate(int steps) override;
-    bool IsPinned() const override;
-    bool IsWindowMaximized() const override;
-    std::wstring OpenWithAppName() const override;
-
 private:
     PeekSettings m_settings;
     PreviewHost m_preview;
-    FloatingToolbar m_toolbar;
     LowLevelKeyboardHook m_keyboard_hook;
+    TitleBar m_titlebar;
 
     std::vector<FileItem> m_items;
     size_t m_index = 0;
@@ -74,7 +69,10 @@ private:
     bool m_delete_dialog_open = false;
     bool m_dark_mode = false;
     bool m_pinned = false;
-    bool m_pointer_inside = false;
+    bool m_tracking_caption_mouse = false;
+    int m_raise_attempts = 0;
+    std::wstring m_open_with_app;
+    std::wstring m_title;
 
     // The size of the window the current content needs. The window must not become
     // smaller than this, otherwise an empty border would show up around the content.
@@ -89,9 +87,15 @@ private:
     void OnActivate(UINT, BOOL, HWND);
     void OnKeyDown(UINT, UINT, UINT);
     void OnGetMinMaxInfo(LPMINMAXINFO);
-    void OnTimer(UINT_PTR);
 
+    LRESULT OnSysCommand(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnTimer(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnNcCalcSize(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnNcHitTest(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnNcLButtonDown(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnNcLButtonDblClk(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnNcMouseMove(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnNcMouseLeave(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnMouseWheel(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnDpiChanged(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnSettingChange(UINT, WPARAM, LPARAM, BOOL&);
@@ -101,8 +105,12 @@ private:
     LRESULT OnKeyCommand(UINT, WPARAM, LPARAM, BOOL&);
 
     void ApplySettings();
-    void UpdateToolbar();
-    void UpdatePointerState();
+    void UpdateSystemMenu();
+    void TogglePin();
+    void Rotate(int steps);
+    void ActivateTitleBarAction(TitleBar::Part part);
+    void PaintTitleBar(HDC dc);
+    void UpdateTitleBarState();
     void RefreshPreview();
     UINT TargetDpi() const;
     void Navigate(int delta);
@@ -113,6 +121,7 @@ private:
     void LayoutChildren();
     void ResizeToPreview();
     void CenterOnForegroundMonitor(int width, int height);
+    void RaiseAboveVisibleWindows();
     void ForceForeground();
     bool ItemsMatch(const FileItem& left, const FileItem& right) const;
     void ShowCurrentSelection(HWND foreground_window);

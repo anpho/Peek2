@@ -86,6 +86,9 @@ BEGIN
     38 "Calculating..."
     39 "Open this link in your browser?\n\n{0}"
     40 "Record program logs"
+    41 "Open with..."
+    42 "Keep the preview on top"
+    43 "Stop keeping the preview on top"
 END
 
 STRINGTABLE
@@ -131,6 +134,9 @@ BEGIN
     38 "正在计算..."
     39 "是否在浏览器中打开此链接？\n\n{0}"
     40 "记录程序日志"
+    41 "打开方式..."
+    42 "固定预览"
+    43 "取消固定预览"
 END
 
 1 VERSIONINFO
