@@ -11,32 +11,29 @@
 IDI_PEEK_ICON ICON "Assets/Peek/Icon.ico"
 
 ///////////////////////////////////////////////////////////////////////////
-// Settings dialog. It has no title bar: the header of the dialog carries the
-// title and the close button and can be used to move the dialog.
+// Settings dialog with the standard Windows title bar and its close button.
 ///////////////////////////////////////////////////////////////////////////
 
-IDD_PEEK_SETTINGS DIALOGEX 0, 0, 340, 308
-STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP
+IDD_PEEK_SETTINGS DIALOGEX 0, 0, 340, 330
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 EXSTYLE WS_EX_APPWINDOW
 CAPTION "Peek2 settings"
 FONT 9, "Segoe UI", 400, 0, 0x1
 BEGIN
-    LTEXT "", IDC_PEEK_HEADER, 16, 12, 260, 12
-    PUSHBUTTON "×", IDC_PEEK_CLOSE_HEADER, 308, 9, 20, 16
-    LTEXT "Peek2 preview settings", IDC_PEEK_HEADING, 16, 36, 308, 10
-    CONTROL "Always on top", IDC_PEEK_ALWAYS_ON_TOP, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 54, 308, 12
-    CONTROL "Show taskbar icon", IDC_PEEK_TASKBAR_ICON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 72, 308, 12
-    CONTROL "Close when the preview loses focus", IDC_PEEK_CLOSE_ON_FOCUS_LOSS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 90, 308, 12
-    CONTROL "Ask before deleting a file", IDC_PEEK_CONFIRM_DELETE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 108, 308, 12
-    CONTROL "Play media files automatically", IDC_PEEK_AUTOPLAY, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 126, 308, 12
-    CONTROL "Start at login", IDC_PEEK_START_AT_LOGIN, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 144, 308, 12
-    LTEXT "Version", IDC_PEEK_VERSION_LABEL, 16, 170, 308, 10
-    LTEXT "", IDC_PEEK_VERSION, 16, 182, 308, 10
-    LTEXT "Based on PowerToys Peek", IDC_PEEK_BASED_ON, 16, 194, 308, 10
-    LTEXT "Press Space in File Explorer to preview the selected item; Space or Esc closes it. Left/Right or Alt+Left/Right moves between items, Delete sends the file to the Recycle Bin.", IDC_PEEK_HOTKEY, 16, 208, 308, 40
-    LTEXT "Settings file", IDC_PEEK_SETTINGS_FILE_LABEL, 16, 252, 308, 10
-    LTEXT "", IDC_PEEK_SETTINGS_PATH, 16, 264, 308, 10
-    DEFPUSHBUTTON "Close", IDOK, 252, 282, 72, 18
+    GROUPBOX "Peek2 preview settings", IDC_PEEK_HEADING, 12, 12, 316, 148
+    CONTROL "Always on top", IDC_PEEK_ALWAYS_ON_TOP, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 32, 292, 12
+    CONTROL "Show taskbar icon", IDC_PEEK_TASKBAR_ICON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 52, 292, 12
+    CONTROL "Close when the preview loses focus", IDC_PEEK_CLOSE_ON_FOCUS_LOSS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 72, 292, 12
+    CONTROL "Ask before deleting a file", IDC_PEEK_CONFIRM_DELETE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 92, 292, 12
+    CONTROL "Play media files automatically", IDC_PEEK_AUTOPLAY, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 112, 292, 12
+    CONTROL "Start at login", IDC_PEEK_START_AT_LOGIN, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 132, 292, 12
+    GROUPBOX "About", IDC_PEEK_VERSION_LABEL, 12, 166, 316, 116
+    LTEXT "", IDC_PEEK_VERSION, 24, 186, 292, 10
+    LTEXT "Based on PowerToys Peek", IDC_PEEK_BASED_ON, 24, 202, 292, 10
+    LTEXT "Press Space in File Explorer to preview the selected item; Space or Esc closes it. Left/Right or Alt+Left/Right moves between items, Delete sends the file to the Recycle Bin.", IDC_PEEK_HOTKEY, 24, 218, 292, 30
+    LTEXT "Settings file", IDC_PEEK_SETTINGS_FILE_LABEL, 24, 250, 292, 10
+    LTEXT "", IDC_PEEK_SETTINGS_PATH, 24, 262, 292, 12, SS_NOTIFY
+    DEFPUSHBUTTON "Close", IDOK, 252, 296, 72, 18
 END
 
 ///////////////////////////////////////////////////////////////////////////
@@ -57,7 +54,7 @@ BEGIN
     7  "Ask before deleting a file"
     8  "Play media files automatically"
     9  "Start at login"
-    10 "Version"
+    10 "About"
     11 "Settings file"
     12 "Close"
     13 "Press Space in File Explorer to preview the selected item; Space or Esc closes it. Left/Right or Alt+Left/Right moves between items, Delete sends the file to the Recycle Bin."
@@ -101,7 +98,7 @@ BEGIN
     7  "删除文件前询问"
     8  "自动播放媒体文件"
     9  "开机时自动启动"
-    10 "版本"
+    10 "关于"
     11 "设置文件"
     12 "关闭"
     13 "在文件资源管理器中按空格键预览选中项；空格或 Esc 关闭预览。左右方向键或 Alt+左右方向键切换文件，Delete 将文件移入回收站。"

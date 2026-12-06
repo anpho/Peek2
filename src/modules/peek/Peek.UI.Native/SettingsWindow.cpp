@@ -65,7 +65,6 @@ void SettingsWindow::ShowModal(HWND parent)
 
 void SettingsWindow::ApplyTexts()
 {
-    SetDlgItemTextW(IDC_PEEK_HEADER, i18n::Get(StringId::SettingsTitle).c_str());
     SetDlgItemTextW(IDC_PEEK_HEADING, i18n::Get(StringId::SettingsHeading).c_str());
     SetDlgItemTextW(IDC_PEEK_ALWAYS_ON_TOP, i18n::Get(StringId::SettingAlwaysOnTop).c_str());
     SetDlgItemTextW(IDC_PEEK_TASKBAR_ICON, i18n::Get(StringId::SettingTaskbarIcon).c_str());
@@ -100,6 +99,15 @@ LRESULT SettingsWindow::OnInitDialog(UINT, WPARAM, LPARAM, BOOL&)
 
     const std::wstring path = PeekSettings::FilePath();
     SetDlgItemTextW(IDC_PEEK_SETTINGS_PATH, path.c_str());
+    // Clicking the settings path opens its containing folder in Explorer.
+    m_settingsLink.SubclassWindow(GetDlgItem(IDC_PEEK_SETTINGS_PATH));
+    std::wstring folder = path;
+    const size_t separator = folder.find_last_of(L"\\/");
+    if (separator != std::wstring::npos)
+    {
+        folder.resize(separator);
+    }
+    m_settingsLink.SetHyperLink(folder.c_str());
 
     HICON icon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),
                                                MAKEINTRESOURCEW(IDI_PEEK_ICON),
@@ -128,31 +136,6 @@ void SettingsWindow::OnClose()
 {
     Persist();
     EndDialog(IDCANCEL);
-}
-
-void SettingsWindow::OnLButtonDown(UINT, CPoint point)
-{
-    // The header of the dialog takes the place of the title bar: it moves the dialog.
-    HWND header = GetDlgItem(IDC_PEEK_HEADER);
-    if (header)
-    {
-        RECT rect{};
-        ::GetWindowRect(header, &rect);
-
-        POINT screen{ point.x, point.y };
-        ::ClientToScreen(m_hWnd, &screen);
-
-        if (PtInRect(&rect, screen))
-        {
-            ::SendMessageW(m_hWnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
-            return;
-        }
-    }
-}
-
-void SettingsWindow::OnLButtonDoubleClick(UINT, CPoint point)
-{
-    OnLButtonDown(0, point);
 }
 
 void SettingsWindow::Persist()

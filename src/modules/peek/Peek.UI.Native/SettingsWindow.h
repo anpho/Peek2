@@ -3,11 +3,12 @@
 #include "Settings/PeekSettings.h"
 #include "resource.h"
 
+#include <atlctrlx.h>
+
 // The settings of the preview. It replaces the removed WinUI settings application and edits
 // %LOCALAPPDATA%\anpho\Peek2\settings.json.
 //
-// The dialog has no title bar: its header carries the title and the close button and moves
-// the dialog around.
+// Uses the standard Windows title bar (including its close button).
 class SettingsWindow : public CDialogImpl<SettingsWindow>
 {
 public:
@@ -20,10 +21,7 @@ public:
         MESSAGE_HANDLER(WM_INITDIALOG, OnInitDialog)
         COMMAND_ID_HANDLER(IDOK, OnCloseCommand)
         COMMAND_ID_HANDLER(IDCANCEL, OnCloseCommand)
-        COMMAND_ID_HANDLER(IDC_PEEK_CLOSE_HEADER, OnCloseCommand)
         MSG_WM_CLOSE(OnClose)
-        MSG_WM_LBUTTONDOWN(OnLButtonDown)
-        MSG_WM_LBUTTONDBLCLK(OnLButtonDoubleClick)
     END_MSG_MAP()
 
     void ShowModal(HWND parent);
@@ -31,12 +29,11 @@ public:
 private:
     PeekSettings m_settings;
     bool m_start_at_login = false;
+    WTL::CHyperLink m_settingsLink;
 
     LRESULT OnInitDialog(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnCloseCommand(WORD, WORD, HWND, BOOL&);
     void OnClose();
-    void OnLButtonDown(UINT, CPoint);
-    void OnLButtonDoubleClick(UINT, CPoint);
     void Persist();
 
     // Writes the texts of the dialog in the language of the user.

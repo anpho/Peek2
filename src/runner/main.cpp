@@ -531,6 +531,11 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
 
     auto open_settings_it = cmdLine.find("--open-settings");
     const bool open_settings = open_settings_it != std::string::npos;
+
+    // Silent startup (used by the auto-start task) must not pop any settings
+    // window, including OOBE / Scoobe which are derived from saved state.
+    const bool silent = cmdLine.find("-silent") != std::string::npos;
+    Logger::info("Silent startup requested: {}", silent);
     // Check if opening specific settings window
     open_settings_it = cmdLine.find("--open-settings=");
     std::string settings_window;
@@ -572,6 +577,17 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
     catch (const std::exception& e)
     {
         Logger::error("Failed to get last version with an exception: {}", e.what());
+    }
+
+    // A silent start must never show a settings window. Mark OOBE as seen so
+    // it does not reappear on the next interactive launch, and let the runner
+    // still persist the current version (its save is unconditional).
+    if (silent)
+    {
+        openOobe = false;
+        openScoobe = false;
+        showRestartNotificationAfterUpdate = false;
+        PTSettingsHelper::save_oobe_opened_state();
     }
 
     int result = 0;
@@ -639,12 +655,12 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
                 Logger::info("Restart as elevated failed. Running non-elevated.");
             }
 
-            result = runner(elevated, open_settings, settings_window, openOobe, openScoobe, showRestartNotificationAfterUpdate);
+            result = runner(elevated, silent ? false : open_settings, settings_window, openOobe, openScoobe, showRestartNotificationAfterUpdate);
         }
         else
         {
             Logger::info("Scheduling restart as elevated");
-            schedule_restart_as_elevated(open_settings);
+            schedule_restart_as_elevated(silent ? false : open_settings);
             result = 0;
         }
     }

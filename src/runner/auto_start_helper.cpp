@@ -135,19 +135,20 @@ bool create_auto_start_task_for_this_user(bool runElevated)
         }
     }
 
-    // If the task exists, just enable it.
+    // Replace an existing task so its action (including the -silent argument)
+    // is refreshed on upgrade. Previously the task was only re-enabled, which
+    // left old installations launching without -silent and popping the settings
+    // window at every login.
     {
         IRegisteredTask* pExistingRegisteredTask = NULL;
         hr = pTaskFolder->GetTask(_bstr_t(wstrTaskName.c_str()), &pExistingRegisteredTask);
         if (SUCCEEDED(hr))
         {
-            // Task exists, try enabling it.
-            hr = pExistingRegisteredTask->put_Enabled(VARIANT_TRUE);
             pExistingRegisteredTask->Release();
-            if (SUCCEEDED(hr))
+            hr = pTaskFolder->DeleteTask(_bstr_t(wstrTaskName.c_str()), 0);
+            if (FAILED(hr))
             {
-                // Function enable. Sounds like a success.
-                ExitFunction();
+                ExitOnFailure(hr, "Cannot delete existing autorun task for update: {:x}", hr);
             }
         }
     }
@@ -233,8 +234,12 @@ bool create_auto_start_task_for_this_user(bool runElevated)
 
         // Set the path of the executable to PowerToys (passed as CustomActionData).
         hr = pExecAction->put_Path(_bstr_t(wszExecutablePath));
-        pExecAction->Release();
         ExitOnFailure(hr, "Cannot set path of executable: {:x}", hr);
+
+        // Silent start at login: suppress the settings/OOBE window on boot.
+        hr = pExecAction->put_Arguments(_bstr_t(L"-silent"));
+        ExitOnFailure(hr, "Cannot set arguments of executable: {:x}", hr);
+        pExecAction->Release();
     }
 
     // ------------------------------------------------------
