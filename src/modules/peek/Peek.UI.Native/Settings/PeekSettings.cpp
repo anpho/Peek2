@@ -181,6 +181,7 @@ PeekSettings PeekSettings::Load()
     result.confirm_file_delete = ReadBoolProperty(root, L"ConfirmFileDelete", result.confirm_file_delete);
     result.show_file_preview_tooltip = ReadBoolProperty(root, L"ShowFilePreviewTooltip", result.show_file_preview_tooltip);
     result.auto_play_media = ReadBoolProperty(root, L"AutoPlayMedia", result.auto_play_media);
+    result.log_enabled = ReadBoolProperty(root, L"LogEnabled", result.log_enabled);
     return result;
 }
 
@@ -210,6 +211,7 @@ void PeekSettings::Save() const
     SetBoolProperty(properties, L"ConfirmFileDelete", confirm_file_delete);
     SetBoolProperty(properties, L"ShowFilePreviewTooltip", show_file_preview_tooltip);
     SetBoolProperty(properties, L"AutoPlayMedia", auto_play_media);
+    SetBoolProperty(properties, L"LogEnabled", log_enabled);
 
     if (!root.Find(L"name"))
     {

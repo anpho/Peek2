@@ -84,6 +84,13 @@ namespace LoggerHelpers
 
     inline void init_logger(std::wstring moduleName, std::wstring internalPath, std::string loggerName)
     {
+        // Logging is opt-in; skip all log-folder bookkeeping when disabled.
+        if (!Logger::isLoggingEnabled())
+        {
+            Logger::init(loggerName, L"", L"");
+            return;
+        }
+
         std::filesystem::path rootFolder(PTSettingsHelper::get_module_save_folder_location(moduleName));
         rootFolder.append(internalPath);
         

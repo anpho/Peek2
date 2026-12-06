@@ -8,6 +8,7 @@ struct PeekSettings
     bool confirm_file_delete = true;
     bool show_file_preview_tooltip = true;
     bool auto_play_media = true;
+    bool log_enabled = false;
 
     static PeekSettings Load();
 

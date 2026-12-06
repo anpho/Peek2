@@ -72,6 +72,7 @@ void SettingsWindow::ApplyTexts()
     SetDlgItemTextW(IDC_PEEK_CONFIRM_DELETE, i18n::Get(StringId::SettingConfirmDelete).c_str());
     SetDlgItemTextW(IDC_PEEK_AUTOPLAY, i18n::Get(StringId::SettingAutoPlay).c_str());
     SetDlgItemTextW(IDC_PEEK_START_AT_LOGIN, i18n::Get(StringId::SettingStartAtLogin).c_str());
+    SetDlgItemTextW(IDC_PEEK_LOG_ENABLED, i18n::Get(StringId::SettingLogEnabled).c_str());
     SetDlgItemTextW(IDC_PEEK_VERSION_LABEL, i18n::Get(StringId::VersionLabel).c_str());
     SetDlgItemTextW(IDC_PEEK_SETTINGS_FILE_LABEL, i18n::Get(StringId::SettingsFileLabel).c_str());
     SetDlgItemTextW(IDC_PEEK_BASED_ON, i18n::Get(StringId::BasedOnLabel).c_str());
@@ -89,6 +90,7 @@ LRESULT SettingsWindow::OnInitDialog(UINT, WPARAM, LPARAM, BOOL&)
     Check(m_hWnd, IDC_PEEK_CLOSE_ON_FOCUS_LOSS, m_settings.close_after_losing_focus);
     Check(m_hWnd, IDC_PEEK_CONFIRM_DELETE, m_settings.confirm_file_delete);
     Check(m_hWnd, IDC_PEEK_AUTOPLAY, m_settings.auto_play_media);
+    Check(m_hWnd, IDC_PEEK_LOG_ENABLED, m_settings.log_enabled);
 
     m_start_at_login = autostart::IsEnabled();
     Check(m_hWnd, IDC_PEEK_START_AT_LOGIN, m_start_at_login);
@@ -145,6 +147,7 @@ void SettingsWindow::Persist()
     m_settings.close_after_losing_focus = IsChecked(m_hWnd, IDC_PEEK_CLOSE_ON_FOCUS_LOSS);
     m_settings.confirm_file_delete = IsChecked(m_hWnd, IDC_PEEK_CONFIRM_DELETE);
     m_settings.auto_play_media = IsChecked(m_hWnd, IDC_PEEK_AUTOPLAY);
+    m_settings.log_enabled = IsChecked(m_hWnd, IDC_PEEK_LOG_ENABLED);
     m_settings.Save();
 
     // The entry is written to the registry of the current user, so it takes effect for this
