@@ -50,6 +50,9 @@ enum class StringId : int
     FolderStatsPending = 38,
     OpenExternalLinkPrompt = 39,
     SettingLogEnabled = 40,
+    MenuOpenWith = 41,
+    MenuPin = 42,
+    MenuUnpin = 43,
 };
 
 namespace i18n
