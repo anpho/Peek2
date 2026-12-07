@@ -1,23 +1,19 @@
 #include "pch.h"
 #include "TextPreviewer.h"
 #include "TextFile.h"
-
-#include <fstream>
+#include "FileTypeDetector.h"
+#include "Localization.h"
 
 namespace
 {
-    constexpr const wchar_t* kTextExtensions[] = {
-        L".txt", L".log", L".md", L".markdown", L".json", L".jsonc", L".xml", L".yaml", L".yml",
-        L".ini", L".cfg", L".conf", L".csv", L".tsv", L".cpp", L".cc", L".c", L".h", L".hpp",
-        L".cs", L".js", L".jsx", L".ts", L".tsx", L".py", L".ps1", L".psm1", L".bat", L".cmd",
-        L".html", L".htm", L".css", L".scss", L".sql", L".toml", L".props", L".targets", L".vcxproj",
-        L".csproj", L".sln", L".slnx", L".gitignore", L".editorconfig"
-    };
-
-    constexpr unsigned long long kMaxTextBytes = 2ull * 1024ull * 1024ull;
+    // Only the beginning of a large file is decoded. With line-based painting the
+    // size of the text no longer controls the time to the first frame, but a bound
+    // still keeps memory and line indexing predictable.
+    constexpr unsigned long long kPreviewBytes = 2ull * 1024ull * 1024ull;
     constexpr int kMargin = 24;
-    constexpr int kScrollStep = 60;
+    constexpr int kLinesPerScrollStep = 3;
     constexpr int kBaseFontHeight = 16;
+    constexpr int kNoticeHeight = 28;
 
     // The zoom levels scale the font of the text preview.
     constexpr double kZoomLevels[] = { 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0 };
@@ -37,7 +33,6 @@ namespace
         index = std::clamp(index + steps, 0, static_cast<int>(std::size(kZoomLevels)) - 1);
         return kZoomLevels[index];
     }
-
 }
 
 bool TextPreviewer::IsSupported(const FileItem& item)
@@ -47,27 +42,68 @@ bool TextPreviewer::IsSupported(const FileItem& item)
         return false;
     }
 
-    const auto extension = item.path.extension().wstring();
-    for (const auto* candidate : kTextExtensions)
+    // The name-based table is a cheap fast path for source files. Everything else
+    // gets one 1 KiB sniff, so extensionless scripts and unusual suffixes still
+    // open as text while archives and executables do not.
+    if (preview::IsTextByPath(item.path))
     {
-        if (_wcsicmp(extension.c_str(), candidate) == 0)
-        {
-            return true;
-        }
+        return true;
     }
 
-    return false;
+    return preview::Detect(item.path).looks_like_text;
 }
 
 bool TextPreviewer::Load(const FileItem& item)
 {
     m_name = item.name;
-    m_scroll = 0;
-    m_content_height = 0;
+    m_status.clear();
+    m_notice.clear();
+    m_first_line = 0;
     m_view_height = 0;
     m_zoom = 1.0;
-    m_text = preview::ReadTextFile(item.path, &m_status);
+
+    bool truncated = false;
+    m_text = preview::ReadTextFile(item.path, &m_status, kPreviewBytes, &truncated);
+    RebuildLines();
+
+    if (truncated)
+    {
+        std::error_code ec;
+        const auto total = std::filesystem::file_size(item.path, ec);
+        const std::wstring total_text = ec ? std::wstring(L"?") : preview::FormatBytes(total);
+        m_notice = i18n::Format(StringId::TextPreviewTruncated,
+                                preview::FormatBytes(kPreviewBytes),
+                                total_text);
+    }
+
     return true;
+}
+
+void TextPreviewer::RebuildLines()
+{
+    m_lines.clear();
+    size_t start = 0;
+    while (start <= m_text.size())
+    {
+        const size_t newline = m_text.find(L'\n', start);
+        if (newline == std::wstring::npos)
+        {
+            if (start < m_text.size())
+            {
+                m_lines.emplace_back(m_text.data() + start, m_text.size() - start);
+            }
+            break;
+        }
+
+        size_t end = newline;
+        if (end > start && m_text[end - 1] == L'\r')
+        {
+            --end; // CRLF: the carriage return is not part of the line
+        }
+
+        m_lines.emplace_back(m_text.data() + start, end - start);
+        start = newline + 1;
+    }
 }
 
 SIZE TextPreviewer::PreferredSize() const
@@ -75,12 +111,40 @@ SIZE TextPreviewer::PreferredSize() const
     return { 1040, 680 };
 }
 
+int TextPreviewer::FontHeight() const
+{
+    return std::clamp(static_cast<int>(std::lround(kBaseFontHeight * m_zoom)), 8, 160);
+}
+
+int TextPreviewer::LineHeight() const
+{
+    return std::max(8, FontHeight() * 4 / 3);
+}
+
+int TextPreviewer::MaxFirstLine() const
+{
+    const int visible_lines = std::max(1, m_view_height / LineHeight());
+    return std::max(0, static_cast<int>(m_lines.size()) - visible_lines);
+}
+
+void TextPreviewer::DrawNotice(HDC dc, RECT area) const
+{
+    if (m_notice.empty())
+    {
+        return;
+    }
+
+    RECT background = area;
+    FillRect(dc, &background, static_cast<HBRUSH>(GetStockObject(LTGRAY_BRUSH)));
+    SetTextColor(dc, RGB(70, 70, 70));
+    DrawTextW(dc, m_notice.c_str(), -1, &area,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+}
+
 void TextPreviewer::Paint(HDC dc, const RECT& client)
 {
     FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
-
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(32, 32, 32));
 
     HFONT font = CreateFontW(-FontHeight(),
                              0,
@@ -98,38 +162,67 @@ void TextPreviewer::Paint(HDC dc, const RECT& client)
                              L"Consolas");
     HGDIOBJ old_font = SelectObject(dc, font);
 
-    const int text_width = std::max(0, static_cast<int>(client.right - client.left) - 2 * kMargin);
-    m_view_height = std::max(0, static_cast<int>(client.bottom - client.top) - 2 * kMargin);
+    const int notice_height = m_notice.empty() ? 0 : kNoticeHeight;
+    RECT text_area{ client.left + kMargin,
+                    client.top + kMargin + notice_height,
+                    client.right - kMargin,
+                    client.bottom - kMargin };
 
-    if (m_status.empty() && !m_text.empty())
+    m_view_height = std::max(0, static_cast<int>(text_area.bottom - text_area.top));
+    m_first_line = std::clamp(m_first_line, 0, MaxFirstLine());
+
+    if (notice_height > 0)
     {
-        m_content_height = MeasureContent(dc, text_width);
-        ClampScroll();
-    }
-    else
-    {
-        m_scroll = 0;
-        m_content_height = 0;
+        RECT notice_text{ client.left + kMargin, client.top, client.right - kMargin, client.top + notice_height };
+        DrawNotice(dc, notice_text);
     }
 
-    // Word wrapping is always on, so vertical scrolling is the only axis that can overflow.
-    IntersectClipRect(dc, client.left, client.top, client.right, client.bottom);
+    IntersectClipRect(dc, text_area.left, text_area.top, text_area.right, text_area.bottom);
 
-    RECT text_rect{ client.left + kMargin,
-                    client.top + kMargin - m_scroll,
-                    client.left + kMargin + text_width,
-                    client.top + kMargin - m_scroll + std::max(m_content_height, m_view_height) };
+    SetTextColor(dc, RGB(32, 32, 32));
     if (!m_status.empty())
     {
-        DrawTextW(dc, m_status.c_str(), -1, &text_rect, DT_LEFT | DT_TOP | DT_WORDBREAK);
+        DrawTextW(dc, m_status.c_str(), -1, &text_area,
+                  DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
     }
-    else if (m_text.empty())
+    else if (m_lines.empty())
     {
-        DrawTextW(dc, L"Empty file", -1, &text_rect, DT_LEFT | DT_TOP | DT_WORDBREAK);
+        DrawTextW(dc, L"Empty file", -1, &text_area,
+                  DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
     }
     else
     {
-        DrawTextW(dc, m_text.c_str(), -1, &text_rect, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
+        // Tabs advance in fixed increments; no per-line copy is needed and only the
+        // lines inside the clip rectangle are drawn.
+        SIZE tab_measure{};
+        GetTextExtentPoint32W(dc, L"    ", 4, &tab_measure);
+        const int tab_width = static_cast<int>(std::max<LONG>(1, tab_measure.cx));
+        const int line_height = LineHeight();
+
+        const int last = std::min(static_cast<int>(m_lines.size()), m_first_line + m_view_height / line_height + 2);
+        for (int line = m_first_line; line < last; ++line)
+        {
+            const std::wstring_view view = m_lines[static_cast<size_t>(line)];
+            if (view.empty())
+            {
+                continue;
+            }
+
+            const int y = text_area.top + (line - m_first_line) * line_height;
+            if (y >= text_area.bottom)
+            {
+                break;
+            }
+
+            TabbedTextOutW(dc,
+                           text_area.left,
+                           y,
+                           view.data(),
+                           static_cast<int>(view.size()),
+                           1,
+                           &tab_width,
+                           0);
+        }
     }
 
     SelectObject(dc, old_font);
@@ -138,25 +231,19 @@ void TextPreviewer::Paint(HDC dc, const RECT& client)
 
 bool TextPreviewer::Scroll(int steps, POINT)
 {
-    if (steps == 0 || m_content_height <= m_view_height || m_text.empty())
+    if (steps == 0 || m_lines.empty())
     {
         return false;
     }
 
-    const int previous = m_scroll;
-    m_scroll += steps * kScrollStep;
-    ClampScroll();
-    return m_scroll != previous;
-}
-
-int TextPreviewer::FontHeight() const
-{
-    return std::clamp(static_cast<int>(std::lround(kBaseFontHeight * m_zoom)), 8, 160);
+    const int previous = m_first_line;
+    m_first_line = std::clamp(m_first_line + steps * kLinesPerScrollStep, 0, MaxFirstLine());
+    return m_first_line != previous;
 }
 
 bool TextPreviewer::Zoom(int steps, POINT)
 {
-    if (m_text.empty() || steps == 0)
+    if (m_lines.empty() || steps == 0)
     {
         return false;
     }
@@ -175,22 +262,4 @@ bool TextPreviewer::ResetZoom()
 
     m_zoom = 1.0;
     return true;
-}
-
-int TextPreviewer::MeasureContent(HDC dc, int width) const
-{
-    if (width <= 0 || m_text.empty())
-    {
-        return 0;
-    }
-
-    RECT measure{ 0, 0, width, 0 };
-    DrawTextW(dc, m_text.c_str(), -1, &measure, DT_CALCRECT | DT_LEFT | DT_TOP | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
-    return measure.bottom - measure.top;
-}
-
-void TextPreviewer::ClampScroll()
-{
-    const int max_scroll = std::max(0, m_content_height - m_view_height);
-    m_scroll = std::clamp(m_scroll, 0, max_scroll);
 }

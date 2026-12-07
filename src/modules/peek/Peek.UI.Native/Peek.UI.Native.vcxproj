@@ -54,6 +54,7 @@
     <ClInclude Include="Preview\HtmlRenderer.h" />
     <ClInclude Include="Preview\IPreviewer.h" />
     <ClInclude Include="Preview\ImagePreviewer.h" />
+    <ClInclude Include="Preview\FileTypeDetector.h" />
     <ClInclude Include="Preview\InfoPreviewer.h" />
     <ClInclude Include="Preview\MediaControlBar.h" />
     <ClInclude Include="Preview\MarkdownToHtml.h" />
@@ -88,6 +89,7 @@
     <ClCompile Include="Preview\WebViewMarkdownPreviewer.cpp" />
     <ClCompile Include="Preview\HtmlRenderer.cpp" />
     <ClCompile Include="Preview\ImagePreviewer.cpp" />
+    <ClCompile Include="Preview\FileTypeDetector.cpp" />
     <ClCompile Include="Preview\InfoPreviewer.cpp" />
     <ClCompile Include="Preview\MarkdownToHtml.cpp" />
     <ClCompile Include="Preview\MediaControlBar.cpp" />
