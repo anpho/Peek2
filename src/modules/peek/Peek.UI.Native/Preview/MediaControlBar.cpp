@@ -267,9 +267,32 @@ void MediaControlBar::Layout()
     const int play_size = Scale(30);
     m_play_rect = { pad, (height - play_size) / 2, pad + play_size, (height + play_size) / 2 };
 
+    const int button_size = Scale(30);
+    const int button_gap = Scale(4);
+    m_open_with_rect = {};
+    m_pin_rect = {};
+    int action_right = width - pad;
+
+    if (m_open_with)
+    {
+        m_open_with_rect = { action_right - button_size,
+                             (height - button_size) / 2,
+                             action_right,
+                             (height + button_size) / 2 };
+        action_right = m_open_with_rect.left - button_gap;
+    }
+
+    m_pin_rect = { action_right - button_size,
+                   (height - button_size) / 2,
+                   action_right,
+                   (height + button_size) / 2 };
+
     const int speed_width = Scale(46);
     const int speed_height = Scale(26);
-    m_speed_rect = { width - pad - speed_width, (height - speed_height) / 2, width - pad, (height + speed_height) / 2 };
+    m_speed_rect = { m_pin_rect.left - button_gap - speed_width,
+                     (height - speed_height) / 2,
+                     m_pin_rect.left - button_gap,
+                     (height + speed_height) / 2 };
 
     const int time_width = Scale(102);
     m_time_rect = { m_play_rect.right + pad, 0, m_play_rect.right + pad + time_width, height };
@@ -290,6 +313,19 @@ void MediaControlBar::Layout()
     Render();
 }
 
+void MediaControlBar::SetActions(bool open_with, bool pinned)
+{
+    if (m_open_with == open_with && m_pinned == pinned)
+    {
+        return;
+    }
+
+    m_open_with = open_with;
+    m_pinned = pinned;
+    // Layout only redraws the surface; visibility belongs to Show/Hide.
+    Layout();
+}
+
 void MediaControlBar::Render()
 {
     if (!m_hWnd || !m_surface_dc || !m_surface_bits)
@@ -308,6 +344,7 @@ void MediaControlBar::Render()
     PaintTime(m_surface_dc);
     PaintProgress(m_surface_dc);
     PaintSpeed(m_surface_dc);
+    PaintActions(m_surface_dc);
 
     ApplyAlphaMask();
 
@@ -401,6 +438,61 @@ void MediaControlBar::ApplyAlphaMask()
     }
 }
 
+void MediaControlBar::PaintActions(HDC dc)
+{
+    const wchar_t* glyph_face = L"Segoe MDL2 Assets";
+    HFONT font = CreateFontW(-Scale(12),
+                             0,
+                             0,
+                             0,
+                             FW_NORMAL,
+                             FALSE,
+                             FALSE,
+                             FALSE,
+                             DEFAULT_CHARSET,
+                             OUT_DEFAULT_PRECIS,
+                             CLIP_DEFAULT_PRECIS,
+                             ANTIALIASED_QUALITY,
+                             DEFAULT_PITCH | FF_DONTCARE,
+                             glyph_face);
+    HGDIOBJ previous_font = font ? SelectObject(dc, font) : nullptr;
+    SetBkMode(dc, TRANSPARENT);
+
+    auto paint_button = [&](const RECT& rect, wchar_t glyph, Part part) {
+        if (rect.left >= rect.right)
+        {
+            return;
+        }
+
+        const bool hot = m_hot == part;
+        HBRUSH brush = CreateSolidBrush(hot ? kHoverColor : RGB(48, 48, 56));
+        HGDIOBJ previous_brush = SelectObject(dc, brush);
+        RoundRect(dc, rect.left, rect.top, rect.right, rect.bottom, Scale(6), Scale(6));
+        SelectObject(dc, previous_brush);
+        DeleteObject(brush);
+
+        SetTextColor(dc, kTextColor);
+        RECT glyph_rect = rect;
+        DrawTextW(dc, &glyph, 1, &glyph_rect,
+                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    };
+
+    if (m_open_with)
+    {
+        paint_button(m_open_with_rect, L'\xE8E5', Part::OpenWith);
+    }
+    paint_button(m_pin_rect, m_pinned ? L'\xE77A' : L'\xE718', Part::Pin);
+
+    if (previous_font)
+    {
+        SelectObject(dc, previous_font);
+    }
+    if (font)
+    {
+        DeleteObject(font);
+    }
+}
+
 MediaControlBar::Part MediaControlBar::HitTest(POINT point) const
 {
     if (PtInRect(&m_play_rect, point))
@@ -411,6 +503,16 @@ MediaControlBar::Part MediaControlBar::HitTest(POINT point) const
     if (PtInRect(&m_speed_rect, point))
     {
         return Part::Speed;
+    }
+
+    if (PtInRect(&m_open_with_rect, point))
+    {
+        return Part::OpenWith;
+    }
+
+    if (PtInRect(&m_pin_rect, point))
+    {
+        return Part::Pin;
     }
 
     RECT progress_hit = m_progress_rect;
@@ -660,6 +762,24 @@ void MediaControlBar::OnLButtonDown(UINT, CPoint point)
     if (part == Part::Speed)
     {
         ShowSpeedMenu();
+        return;
+    }
+
+    if (part == Part::OpenWith)
+    {
+        if (m_delegate)
+        {
+            m_delegate->OnOpenWith();
+        }
+        return;
+    }
+
+    if (part == Part::Pin)
+    {
+        if (m_delegate)
+        {
+            m_delegate->OnTogglePin();
+        }
         return;
     }
 

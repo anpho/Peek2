@@ -2,6 +2,8 @@
 
 #include "IPreviewer.h"
 
+#include <functional>
+
 class PreviewHost : public CWindowImpl<PreviewHost>
 {
 public:
@@ -13,6 +15,9 @@ public:
         virtual ~Delegate() = default;
 
         virtual void OnPointerHover(bool hovered) = 0;
+
+        // Actions that live inside a previewer's own controls (the media bar).
+        virtual void OnPreviewAction(int action) = 0;
 
         // The previewer learned the size of its content after the window was shown
         // (for example a video whose metadata was read from the stream).
@@ -27,6 +32,11 @@ public:
     void SetItem(const FileItem& item);
     void Clear();
     void SetMediaAutoPlay(bool auto_play) { m_auto_play_media = auto_play; }
+
+    // Lets the window update the action buttons hosted by a previewer.
+    void SetPreviewActions(bool open_with, bool pinned);
+    void SetPreviewActionCallback(std::function<void(int)> callback);
+    bool HasMediaPreviewer() const;
 
     // The resolution the preview is rendered at.
     void SetDpi(UINT dpi);

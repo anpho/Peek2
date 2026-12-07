@@ -22,6 +22,8 @@ public:
         virtual void OnTogglePlayPause() = 0;
         virtual void OnSeek(double seconds) = 0;
         virtual void OnSetPlaybackRate(double rate) = 0;
+        virtual void OnOpenWith() = 0;
+        virtual void OnTogglePin() = 0;
 
         virtual double CurrentTime() const = 0;
         virtual double Duration() const = 0;
@@ -40,6 +42,9 @@ public:
 
     // Moves the bar to the bottom of the anchor window and redraws it.
     void Layout();
+
+    // Extra actions shown to the right of the playback controls.
+    void SetActions(bool open_with, bool pinned);
 
     void Show();
     void Hide();
@@ -70,6 +75,8 @@ private:
         PlayPause,
         Progress,
         Speed,
+        OpenWith,
+        Pin,
     };
 
     int Scale(int value) const;
@@ -82,6 +89,7 @@ private:
     void PaintTime(HDC dc);
     void PaintProgress(HDC dc);
     void PaintSpeed(HDC dc);
+    void PaintActions(HDC dc);
 
     void Render();
     void ApplyAlphaMask();
@@ -116,6 +124,8 @@ private:
     double m_duration = 0.0;
     double m_rate = 1.0;
     bool m_playing = false;
+    bool m_open_with = false;
+    bool m_pinned = false;
     UINT m_dpi = 96;
 
     // Off screen surface the bar is drawn into. It is handed to UpdateLayeredWindow, which
@@ -131,4 +141,6 @@ private:
     RECT m_time_rect{};
     RECT m_progress_rect{};
     RECT m_speed_rect{};
+    RECT m_open_with_rect{};
+    RECT m_pin_rect{};
 };

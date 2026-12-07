@@ -44,7 +44,6 @@
   <ItemGroup>
     <ClInclude Include="AppMessages.h" />
     <ClInclude Include="AutoStart.h" />
-    <ClInclude Include="TitleBar.h" />
     <ClInclude Include="KeyboardHook.h" />
     <ClInclude Include="Localization.h" />
     <ClInclude Include="Model\FileItem.h" />
@@ -54,6 +53,7 @@
     <ClInclude Include="Preview\HtmlRenderer.h" />
     <ClInclude Include="Preview\IPreviewer.h" />
     <ClInclude Include="Preview\ImagePreviewer.h" />
+    <ClInclude Include="Preview\ActionToolbar.h" />
     <ClInclude Include="Preview\FileTypeDetector.h" />
     <ClInclude Include="Preview\InfoPreviewer.h" />
     <ClInclude Include="Preview\MediaControlBar.h" />
@@ -81,7 +81,6 @@
       <PrecompiledHeader Condition="'$(UsePrecompiledHeaders)' != 'false'">Create</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="AutoStart.cpp" />
-    <ClCompile Include="TitleBar.cpp" />
     <ClCompile Include="KeyboardHook.cpp" />
     <ClCompile Include="Localization.cpp" />
     <ClCompile Include="PeekWindow.cpp" />
@@ -89,6 +88,7 @@
     <ClCompile Include="Preview\WebViewMarkdownPreviewer.cpp" />
     <ClCompile Include="Preview\HtmlRenderer.cpp" />
     <ClCompile Include="Preview\ImagePreviewer.cpp" />
+    <ClCompile Include="Preview\ActionToolbar.cpp" />
     <ClCompile Include="Preview\FileTypeDetector.cpp" />
     <ClCompile Include="Preview\InfoPreviewer.cpp" />
     <ClCompile Include="Preview\MarkdownToHtml.cpp" />
