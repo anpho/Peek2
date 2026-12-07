@@ -9,6 +9,11 @@ namespace
 {
     // The column with the page thumbnails. The thumbnails are centered in it, so there
     // is a gap on the left and on the right.
+    // Render pages at display resolution. Windows.Data.Pdf dominates render time and is
+    // roughly linear in pixel count; a fixed 2x supersample made a 20 MB invoice take
+    // 300-700 ms per page. Zoom still redraws at the requested size.
+    constexpr double kPageRenderScale = 1.0;
+
     constexpr int kStripWidth = 132;
     constexpr int kThumbnailWidth = 100;
 
@@ -691,9 +696,8 @@ void PagedPreviewer::EnsurePageBitmap()
                                 static_cast<double>(view_height) / natural.cy);
     const double scale = fit * m_zoom;
 
-    // The page is rendered twice as large as it is shown, so that it stays sharp.
-    int render_width = static_cast<int>(std::lround(document.cx * scale * 2.0));
-    int render_height = static_cast<int>(std::lround(document.cy * scale * 2.0));
+    int render_width = static_cast<int>(std::lround(document.cx * scale * kPageRenderScale));
+    int render_height = static_cast<int>(std::lround(document.cy * scale * kPageRenderScale));
     render_width = std::clamp(render_width, 16, 4096);
     render_height = std::clamp(render_height, 16, 4096);
 
