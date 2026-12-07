@@ -1,17 +1,16 @@
 #pragma once
 
 #include "AppMessages.h"
-#include "TitleBar.h"
 #include "KeyboardHook.h"
+#include "Preview/ActionToolbar.h"
 #include "Preview/PreviewHost.h"
 #include "Settings/PeekSettings.h"
 
 // The preview window.
 //
-// The window keeps its resizing frame, but the caption is drawn by the window itself: the
-// desktop window manager ignores non-client drawing, so a title bar painted there would
-// never show up. That gives the file name, the system buttons and the extra actions (open
-// with, pin, rotate) in one strip, and nothing covers the preview.
+// The standard Windows title bar is always used: the file name, dragging, snapping and
+// the system buttons all belong to the native caption. Actions the caption cannot host
+// (open with, pin, rotate) live in a small floating toolbar in the preview area.
 class PeekWindow : public CWindowImpl<PeekWindow>,
                    public PreviewHost::Delegate
 {
@@ -35,13 +34,7 @@ public:
         MSG_WM_KEYDOWN(OnKeyDown)
         MSG_WM_GETMINMAXINFO(OnGetMinMaxInfo)
         MESSAGE_HANDLER(WM_SYSCOMMAND, OnSysCommand)
-        MESSAGE_HANDLER(WM_NCCALCSIZE, OnNcCalcSize)
-        MESSAGE_HANDLER(WM_NCHITTEST, OnNcHitTest)
-        MESSAGE_HANDLER(WM_NCLBUTTONDOWN, OnNcLButtonDown)
-        MESSAGE_HANDLER(WM_NCLBUTTONDBLCLK, OnNcLButtonDblClk)
         MESSAGE_HANDLER(WM_TIMER, OnTimer)
-        MESSAGE_HANDLER(WM_NCMOUSEMOVE, OnNcMouseMove)
-        MESSAGE_HANDLER(WM_NCMOUSELEAVE, OnNcMouseLeave)
         MESSAGE_HANDLER(WM_MOUSEWHEEL, OnMouseWheel)
         MESSAGE_HANDLER(WM_DPICHANGED, OnDpiChanged)
         MESSAGE_HANDLER(WM_SETTINGCHANGE, OnSettingChange)
@@ -53,13 +46,14 @@ public:
 
     // PreviewHost::Delegate
     void OnPointerHover(bool hovered) override;
+    void OnPreviewAction(int action) override;
     void OnPreviewSizeChanged() override;
 
 private:
     PeekSettings m_settings;
     PreviewHost m_preview;
     LowLevelKeyboardHook m_keyboard_hook;
-    TitleBar m_titlebar;
+    ActionToolbar m_toolbar;
 
     std::vector<FileItem> m_items;
     size_t m_index = 0;
@@ -69,7 +63,9 @@ private:
     bool m_delete_dialog_open = false;
     bool m_dark_mode = false;
     bool m_pinned = false;
-    bool m_tracking_caption_mouse = false;
+    bool m_pointer_inside = false;
+    POINT m_last_cursor{};
+    ULONGLONG m_last_toolbar_activity = 0;
     int m_raise_attempts = 0;
     std::wstring m_open_with_app;
     std::wstring m_title;
@@ -90,12 +86,6 @@ private:
 
     LRESULT OnSysCommand(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnTimer(UINT, WPARAM, LPARAM, BOOL&);
-    LRESULT OnNcCalcSize(UINT, WPARAM, LPARAM, BOOL&);
-    LRESULT OnNcHitTest(UINT, WPARAM, LPARAM, BOOL&);
-    LRESULT OnNcLButtonDown(UINT, WPARAM, LPARAM, BOOL&);
-    LRESULT OnNcLButtonDblClk(UINT, WPARAM, LPARAM, BOOL&);
-    LRESULT OnNcMouseMove(UINT, WPARAM, LPARAM, BOOL&);
-    LRESULT OnNcMouseLeave(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnMouseWheel(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnDpiChanged(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnSettingChange(UINT, WPARAM, LPARAM, BOOL&);
@@ -108,9 +98,10 @@ private:
     void UpdateSystemMenu();
     void TogglePin();
     void Rotate(int steps);
-    void ActivateTitleBarAction(TitleBar::Part part);
-    void PaintTitleBar(HDC dc);
-    void UpdateTitleBarState();
+    void ActivateAction(ActionToolbar::Part part);
+    void UpdateToolbarState();
+    void OnToolbarActivity();
+    void UpdateToolbarVisibility();
     void RefreshPreview();
     UINT TargetDpi() const;
     void Navigate(int delta);

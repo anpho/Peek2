@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "MediaPreviewer.h"
+#include "ActionToolbar.h"
 #include "MediaEngineApi.h"
 #include "PreviewHost.h"
 
@@ -1093,6 +1094,30 @@ void MediaPreviewer::OnSetPlaybackRate(double rate)
     if (SUCCEEDED(hr))
     {
         m_rate = rate;
+    }
+}
+
+void MediaPreviewer::SetActions(bool open_with, bool pinned)
+{
+    if (m_control_bar)
+    {
+        m_control_bar->SetActions(open_with, pinned);
+    }
+}
+
+void MediaPreviewer::OnOpenWith()
+{
+    if (m_action_callback)
+    {
+        m_action_callback(static_cast<int>(ActionToolbar::Part::OpenWith));
+    }
+}
+
+void MediaPreviewer::OnTogglePin()
+{
+    if (m_action_callback)
+    {
+        m_action_callback(static_cast<int>(ActionToolbar::Part::Pin));
     }
 }
 

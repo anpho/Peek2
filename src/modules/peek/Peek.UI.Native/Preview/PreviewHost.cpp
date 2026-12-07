@@ -15,6 +15,27 @@
 
 #include <cstring>
 
+void PreviewHost::SetPreviewActions(bool open_with, bool pinned)
+{
+    if (auto* media = dynamic_cast<MediaPreviewer*>(m_previewer.get()))
+    {
+        media->SetActions(open_with, pinned);
+    }
+}
+
+bool PreviewHost::HasMediaPreviewer() const
+{
+    return dynamic_cast<const MediaPreviewer*>(m_previewer.get()) != nullptr;
+}
+
+void PreviewHost::SetPreviewActionCallback(std::function<void(int)> callback)
+{
+    if (auto* media = dynamic_cast<MediaPreviewer*>(m_previewer.get()))
+    {
+        media->SetActionCallback(std::move(callback));
+    }
+}
+
 int PreviewHost::OnCreate(LPCREATESTRUCT)
 {
     return 0;

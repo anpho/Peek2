@@ -18,6 +18,12 @@ namespace
     constexpr UINT_PTR kRaiseTimerId = 3;
     constexpr UINT kRaiseIntervalMs = 150;
     constexpr int kRaiseAttempts = 10;
+
+    // The floating toolbar follows the pointer: it appears on movement and goes away when
+    // the pointer leaves the window or stops moving for a while.
+    constexpr UINT_PTR kToolbarTimerId = 4;
+    constexpr UINT kToolbarTimerIntervalMs = 200;
+    constexpr ULONGLONG kToolbarIdleMs = 1600;
     constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
 
     // Commands added to the system menu of the preview window.
@@ -208,6 +214,20 @@ int PeekWindow::OnCreate(LPCREATESTRUCT)
     }
 
     m_preview.SetDelegate(this);
+    m_preview.SetPreviewActionCallback([this](int action) {
+        ActivateAction(static_cast<ActionToolbar::Part>(action));
+    });
+
+    // Created after the preview so it stays above it in the parent's z-order.
+    if (!m_toolbar.Create(m_hWnd))
+    {
+        return -1;
+    }
+    m_toolbar.SetCallback([this](ActionToolbar::Part part) { ActivateAction(part); });
+    m_toolbar.SetActivityCallback([this]() { OnToolbarActivity(); });
+    SetTimer(kToolbarTimerId, kToolbarTimerIntervalMs, nullptr);
+    m_toolbar.Show(false);
+    UpdateToolbarState();
 
     // The actions that a standard title bar does not provide live in the system menu,
     // reachable by right-clicking the title bar or clicking the window icon.
@@ -242,7 +262,7 @@ void PeekWindow::OnDestroy()
 void PeekWindow::OnSize(UINT, CSize)
 {
     LayoutChildren();
-    UpdateTitleBarState();
+    UpdateToolbarState();
     InvalidateRect(nullptr, FALSE);
 }
 
@@ -253,20 +273,17 @@ void PeekWindow::LayoutChildren()
         return;
     }
 
+    // The native caption is outside the client area now, so the preview can use all of it.
     RECT client{};
     GetClientRect(&client);
 
-    // The title bar is drawn by the window itself and owns the top strip of the client
-    // area, so the preview starts below it and never runs under it.
-    m_titlebar.Layout(m_hWnd, client.right);
-    const int bar = m_titlebar.Height(m_hWnd);
-
     m_preview.SetWindowPos(nullptr,
                            0,
-                           bar,
+                           0,
                            client.right,
-                           std::max(0L, client.bottom - bar),
+                           client.bottom,
                            SWP_NOZORDER | SWP_NOACTIVATE);
+    m_toolbar.Layout();
 }
 
 void PeekWindow::OnPaint(HDC)
@@ -278,8 +295,8 @@ void PeekWindow::OnPaint(HDC)
         return;
     }
 
-    // The preview covers the rest of the client area, so the window paints the background
-    // that shows while the preview is being created and the title bar on top of it.
+    // The preview covers the whole client area; this background shows only while the
+    // preview is being created. The native caption is drawn by Windows.
     RECT client{};
     GetClientRect(&client);
     const COLORREF background = m_dark_mode ? RGB(32, 32, 32) : RGB(243, 243, 243);
@@ -289,8 +306,6 @@ void PeekWindow::OnPaint(HDC)
         FillRect(dc, &client, brush);
         DeleteObject(brush);
     }
-
-    PaintTitleBar(dc);
 
     EndPaint(&ps);
 }
@@ -307,7 +322,7 @@ void PeekWindow::OnClose()
 
 void PeekWindow::OnActivate(UINT state, BOOL, HWND)
 {
-    UpdateTitleBarState();
+    UpdateToolbarState();
 
     if (state == WA_INACTIVE && m_visible && !m_delete_dialog_open && m_settings.close_after_losing_focus)
     {
@@ -373,6 +388,44 @@ void PeekWindow::OnGetMinMaxInfo(LPMINMAXINFO info)
     info->ptMinTrackSize.y = min_height;
 }
 
+void PeekWindow::OnToolbarActivity()
+{
+    // Repeated mouse messages with an unchanged position (hover tracking, media redraws)
+    // must not keep the toolbar alive forever.
+    POINT cursor{};
+    if (GetCursorPos(&cursor))
+    {
+        if (m_pointer_inside && cursor.x == m_last_cursor.x && cursor.y == m_last_cursor.y)
+        {
+            return;
+        }
+        m_last_cursor = cursor;
+    }
+
+    m_pointer_inside = true;
+    m_last_toolbar_activity = GetTickCount64();
+
+    // Media controls are merged into the bottom bar; never show the top-right toolbar for them.
+    if (!m_preview.HasMediaPreviewer())
+    {
+        m_toolbar.Show(true);
+    }
+}
+
+void PeekWindow::UpdateToolbarVisibility()
+{
+    if (!m_toolbar.IsWindow())
+    {
+        return;
+    }
+
+    const ULONGLONG idle = GetTickCount64() - m_last_toolbar_activity;
+    if (!m_pointer_inside || idle > kToolbarIdleMs)
+    {
+        m_toolbar.Show(false);
+    }
+}
+
 LRESULT PeekWindow::OnMouseWheel(UINT, WPARAM wparam, LPARAM lparam, BOOL& handled)
 {
     // The wheel is delivered to the window that owns the focus, which is the Peek window
@@ -410,6 +463,12 @@ LRESULT PeekWindow::OnSysCommand(UINT, WPARAM wparam, LPARAM, BOOL& handled)
 
 LRESULT PeekWindow::OnTimer(UINT, WPARAM wparam, LPARAM, BOOL&)
 {
+    if (wparam == kToolbarTimerId)
+    {
+        UpdateToolbarVisibility();
+        return 0;
+    }
+
     if (wparam != kRaiseTimerId)
     {
         return 0;
@@ -436,140 +495,6 @@ LRESULT PeekWindow::OnTimer(UINT, WPARAM wparam, LPARAM, BOOL&)
     return 0;
 }
 
-LRESULT PeekWindow::OnNcCalcSize(UINT, WPARAM wparam, LPARAM lparam, BOOL& handled)
-{
-    if (!wparam)
-    {
-        handled = FALSE;
-        return 0;
-    }
-
-    auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
-
-    // Let the system compute the frame, then take the caption back into the client area:
-    // the window keeps its resizing border, the caption is drawn by the window instead of
-    // the desktop window manager.
-    ::DefWindowProcW(m_hWnd, WM_NCCALCSIZE, wparam, lparam);
-    params->rgrc[0].top -= GetSystemMetricsForDpi(SM_CYCAPTION, WindowDpi(m_hWnd));
-
-    handled = TRUE;
-    return 0;
-}
-
-LRESULT PeekWindow::OnNcHitTest(UINT, WPARAM wparam, LPARAM lparam, BOOL&)
-{
-    // The frame still decides about resizing, so the default result is the starting point.
-    const LRESULT fallback = ::DefWindowProcW(m_hWnd, WM_NCHITTEST, wparam, lparam);
-
-    POINT point{ GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
-    ::ScreenToClient(m_hWnd, &point);
-
-    if (point.y < 0 || point.y >= m_titlebar.Height(m_hWnd))
-    {
-        return fallback;
-    }
-
-    switch (m_titlebar.HitTest(point))
-    {
-    case TitleBar::Part::Minimize:
-        return HTMINBUTTON;
-    case TitleBar::Part::Maximize:
-        // Also what makes the snap layouts flyout appear over the button.
-        return HTMAXBUTTON;
-    case TitleBar::Part::Close:
-        return HTCLOSE;
-    case TitleBar::Part::None:
-        return fallback;
-    default:
-        // The rest of the strip drags the window; the extra buttons are picked up by the
-        // button down handler, which keeps them from starting a drag.
-        return HTCAPTION;
-    }
-}
-
-LRESULT PeekWindow::OnNcLButtonDown(UINT, WPARAM, LPARAM lparam, BOOL& handled)
-{
-    POINT point{ GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
-    ::ScreenToClient(m_hWnd, &point);
-
-    const TitleBar::Part part = m_titlebar.HitTest(point);
-    switch (part)
-    {
-    case TitleBar::Part::OpenWith:
-    case TitleBar::Part::Pin:
-    case TitleBar::Part::RotateLeft:
-    case TitleBar::Part::RotateRight:
-        // Consumed, so the caption does not start moving the window.
-        ActivateTitleBarAction(part);
-        handled = TRUE;
-        return 0;
-    case TitleBar::Part::Minimize:
-        ShowWindow(SW_MINIMIZE);
-        handled = TRUE;
-        return 0;
-    case TitleBar::Part::Maximize:
-        ShowWindow(IsZoomed() ? SW_RESTORE : SW_MAXIMIZE);
-        handled = TRUE;
-        return 0;
-    case TitleBar::Part::Close:
-        PostMessageW(WM_CLOSE, 0, 0);
-        handled = TRUE;
-        return 0;
-    default:
-        break;
-    }
-
-    handled = FALSE;
-    return 0;
-}
-
-LRESULT PeekWindow::OnNcLButtonDblClk(UINT, WPARAM, LPARAM lparam, BOOL& handled)
-{
-    POINT point{ GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
-    ::ScreenToClient(m_hWnd, &point);
-
-    const TitleBar::Part part = m_titlebar.HitTest(point);
-    if (part == TitleBar::Part::None)
-    {
-        handled = FALSE;
-        return 0;
-    }
-
-    // A double click on a title bar button must not maximise the window, a double click on
-    // the title itself must.
-    if (part == TitleBar::Part::Title)
-    {
-        ShowWindow(IsZoomed() ? SW_RESTORE : SW_MAXIMIZE);
-    }
-
-    handled = TRUE;
-    return 0;
-}
-
-LRESULT PeekWindow::OnNcMouseMove(UINT, WPARAM, LPARAM lparam, BOOL& handled)
-{
-    POINT point{ GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
-    ::ScreenToClient(m_hWnd, &point);
-    m_titlebar.SetHot(m_hWnd, m_titlebar.HitTest(point));
-
-    if (!m_tracking_caption_mouse)
-    {
-        TRACKMOUSEEVENT track{ sizeof(track), TME_NONCLIENT, m_hWnd, 0 };
-        TrackMouseEvent(&track);
-        m_tracking_caption_mouse = true;
-    }
-
-    handled = FALSE;
-    return 0;
-}
-
-LRESULT PeekWindow::OnNcMouseLeave(UINT, WPARAM, LPARAM, BOOL&)
-{
-    m_tracking_caption_mouse = false;
-    m_titlebar.SetHot(m_hWnd, TitleBar::Part::None);
-    return 0;
-}
-
 LRESULT PeekWindow::OnDpiChanged(UINT, WPARAM wparam, LPARAM lparam, BOOL&)
 {
     const UINT dpi = LOWORD(wparam);
@@ -591,7 +516,7 @@ LRESULT PeekWindow::OnDpiChanged(UINT, WPARAM wparam, LPARAM lparam, BOOL&)
     }
 
     LayoutChildren();
-    UpdateTitleBarState();
+    UpdateToolbarState();
     InvalidateRect(nullptr, FALSE);
     return 0;
 }
@@ -604,7 +529,7 @@ LRESULT PeekWindow::OnSettingChange(UINT, WPARAM, LPARAM lparam, BOOL& handled)
     {
         m_dark_mode = IsDarkModeEnabled();
         ApplyDarkModeAttribute(m_hWnd, m_dark_mode);
-        m_titlebar.SetDarkMode(m_hWnd, m_dark_mode);
+        UpdateToolbarState();
         InvalidateRect(nullptr, FALSE);
     }
 
@@ -623,6 +548,10 @@ void PeekWindow::ShowItems(std::vector<FileItem> items, size_t index, bool exit_
 
     ShowWindow(IsIconic() || IsZoomed() ? SW_RESTORE : SW_SHOW);
     m_visible = true;
+    m_pointer_inside = false;
+    m_last_cursor = {};
+    m_last_toolbar_activity = 0;
+    m_toolbar.Show(false);
 
     // Raise the preview above every visible window of the monitor it is shown on, so the
     // window it was triggered from can never cover it. It stays a normal window: "Always on
@@ -651,8 +580,8 @@ void PeekWindow::Hide()
 
     if (IsWindow())
     {
-        m_tracking_caption_mouse = false;
-        m_titlebar.SetHot(m_hWnd, TitleBar::Part::None);
+        m_toolbar.Show(false);
+        m_pointer_inside = false;
         ShowWindow(SW_HIDE);
         // Drop the temporary topmost state from space-activated previews.
         ApplySettings();
@@ -732,49 +661,49 @@ void PeekWindow::UpdateSystemMenu()
     EnableMenuItem(menu, kMenuRotateRight, rotate_flags);
 
     m_title = item ? item->name : i18n::Get(StringId::AppName);
-    // The window text is what the taskbar and Alt+Tab show, the title bar draws its own.
+    // The native title bar shows the same text, so the taskbar, Alt+Tab and the caption agree.
     ::SetWindowTextW(m_hWnd, m_title.c_str());
 
-    UpdateTitleBarState();
-
-    RECT strip = m_titlebar.Strip();
-    InvalidateRect(&strip, FALSE);
+    UpdateToolbarState();
 }
 
-void PeekWindow::UpdateTitleBarState()
+void PeekWindow::UpdateToolbarState()
 {
-    TitleBar::State state;
-    state.open_with = !m_open_with_app.empty();
-    state.can_rotate = m_preview.CanRotate();
+    const bool open_with = !m_open_with_app.empty();
+    const bool can_rotate = m_preview.CanRotate();
+
+    // Media already has a bottom control bar. Its extra actions are merged into that bar,
+    // so the top-right floating toolbar must not appear at all.
+    const bool media = m_preview.HasMediaPreviewer();
+    if (media)
+    {
+        m_preview.SetPreviewActions(open_with, m_pinned);
+        m_toolbar.Show(false);
+        return;
+    }
+
+    ActionToolbar::State state;
+    state.open_with = open_with;
+    state.can_rotate = can_rotate;
     state.pinned = m_pinned;
-    state.maximized = IsZoomed() != FALSE;
-    state.active = GetActiveWindow() == m_hWnd;
-    m_titlebar.SetState(m_hWnd, state);
+    state.dark = m_dark_mode;
+    m_toolbar.SetState(state);
 }
 
-void PeekWindow::PaintTitleBar(HDC dc)
-{
-    RECT client{};
-    GetClientRect(&client);
-    m_titlebar.Layout(m_hWnd, client.right);
-    m_titlebar.SetDarkMode(m_hWnd, m_dark_mode);
-    m_titlebar.Paint(m_hWnd, dc, m_title);
-}
-
-void PeekWindow::ActivateTitleBarAction(TitleBar::Part part)
+void PeekWindow::ActivateAction(ActionToolbar::Part part)
 {
     switch (part)
     {
-    case TitleBar::Part::OpenWith:
+    case ActionToolbar::Part::OpenWith:
         OpenWithDefaultApp();
         break;
-    case TitleBar::Part::Pin:
+    case ActionToolbar::Part::Pin:
         TogglePin();
         break;
-    case TitleBar::Part::RotateLeft:
+    case ActionToolbar::Part::RotateLeft:
         Rotate(-1);
         break;
-    case TitleBar::Part::RotateRight:
+    case ActionToolbar::Part::RotateRight:
         Rotate(1);
         break;
     default:
@@ -786,12 +715,14 @@ void PeekWindow::TogglePin()
 {
     m_pinned = !m_pinned;
     UpdateSystemMenu();
+    UpdateToolbarState();
 }
 
 void PeekWindow::Rotate(int steps)
 {
     if (m_preview.Rotate(steps))
     {
+        UpdateToolbarState();
         ResizeToPreview();
     }
 }
@@ -1023,25 +954,19 @@ void PeekWindow::ResizeToPreview()
     RECT frame{ 0, 0, 0, 0 };
     AdjustWindowRectExForDpi(&frame, style, FALSE, exstyle, dpi);
 
-    // The caption is part of the client area (see OnNcCalcSize), so only the resize
-    // borders are lost to the non-client area. Counting the caption as well would make
-    // the window shorter than the content needs and leave a black bar around the picture.
+    // The whole frame, caption included, is outside the client area now. Counting the
+    // caption as part of the content would leave a black bar around the picture.
     const int border_width = frame.right - frame.left;
-    const int border_height =
-        (frame.bottom - frame.top) - GetSystemMetricsForDpi(SM_CYCAPTION, dpi);
-    const int bar = m_titlebar.Height(m_hWnd);
+    const int border_height = frame.bottom - frame.top;
 
     SIZE available{};
     available.cx = std::max<LONG>(1, work_area.cx - border_width);
-    available.cy = std::max<LONG>(1, work_area.cy - border_height - bar);
+    available.cy = std::max<LONG>(1, work_area.cy - border_height);
 
     const SIZE client = m_preview.FitToArea(available);
 
-    // The client area holds the title bar as well, so it is asked for the content plus
-    // the bar. AdjustWindowRectExForDpi adds the caption that the window does not have.
-    RECT rect{ 0, 0, client.cx, client.cy + bar };
+    RECT rect{ 0, 0, client.cx, client.cy };
     AdjustWindowRectExForDpi(&rect, style, FALSE, exstyle, dpi);
-    rect.bottom -= GetSystemMetricsForDpi(SM_CYCAPTION, dpi);
 
     const int width = rect.right - rect.left;
     const int height = rect.bottom - rect.top;
@@ -1207,9 +1132,23 @@ void PeekWindow::ForceForeground()
     SwitchToThisWindow(m_hWnd, TRUE);
 }
 
-void PeekWindow::OnPointerHover(bool)
+void PeekWindow::OnPointerHover(bool hovered)
 {
-    // The command bar is docked and always visible while the preview is open.
+    // The preview host covers the whole client area, so this delegate is the reliable
+    // source of pointer activity over the content.
+    if (hovered)
+    {
+        OnToolbarActivity();
+    }
+    else
+    {
+        m_pointer_inside = false;
+    }
+}
+
+void PeekWindow::OnPreviewAction(int action)
+{
+    ActivateAction(static_cast<ActionToolbar::Part>(action));
 }
 
 void PeekWindow::OnPreviewSizeChanged()

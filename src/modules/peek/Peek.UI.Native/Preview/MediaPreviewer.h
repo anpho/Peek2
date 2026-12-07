@@ -4,6 +4,7 @@
 #include "MediaControlBar.h"
 
 #include <atomic>
+#include <functional>
 #include <mutex>
 #include <thread>
 
@@ -34,6 +35,12 @@ public:
 
     void SetAutoPlay(bool auto_play) { m_auto_play = auto_play; }
 
+    // Called by the host when the available window actions change.
+    void SetActions(bool open_with, bool pinned);
+
+    // Set by the host so the media bar can invoke window actions.
+    void SetActionCallback(std::function<void(int)> callback) { m_action_callback = std::move(callback); }
+
     bool Load(const FileItem& item) override;
     SIZE PreferredSize() const override;
 
@@ -63,6 +70,8 @@ public:
     void OnTogglePlayPause() override;
     void OnSeek(double seconds) override;
     void OnSetPlaybackRate(double rate) override;
+    void OnOpenWith() override;
+    void OnTogglePin() override;
     double CurrentTime() const override;
     double Duration() const override;
     bool IsPlaying() const override;
@@ -82,6 +91,8 @@ public:
 
 private:
     class EngineNotify;
+
+    std::function<void(int)> m_action_callback;
 
     bool StartEngine();
     void StopEngine();
