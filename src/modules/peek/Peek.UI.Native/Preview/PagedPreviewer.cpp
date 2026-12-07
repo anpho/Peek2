@@ -278,6 +278,14 @@ bool PagedPreviewer::SelectPage(size_t index)
     m_zoom = 1.0;
     EnsureThumbnailVisible(index);
 
+    // A thumbnail is much cheaper than a full page. If the target page does not have one
+    // yet, put it ahead of the page render so the first frame can show that page's content
+    // instead of an empty canvas.
+    if (SupportsAsyncRendering())
+    {
+        EnsureThumbnail(index, true);
+    }
+
     if (before.cx != after.cx || before.cy != after.cy)
     {
         const HWND host = m_notify_hwnd.load();
@@ -481,11 +489,19 @@ void PagedPreviewer::QueueRender(const RenderJob& job)
         return pending.kind == job.kind && pending.index == job.index;
     });
 
-    // The current page is what the user is looking at. Always put it ahead of queued
-    // thumbnails; the thumbnails are still lazy, but they must never delay the page.
-    if (job.kind == RenderKind::Page)
+    // The current page normally goes first, but a page-switch thumbnail is rendered
+    // before it: that small bitmap is needed for the first visible frame.
+    if (job.priority)
     {
         m_render_queue.push_front(job);
+    }
+    else if (job.kind == RenderKind::Page)
+    {
+        // Keep priority thumbnails ahead even when the page render is queued afterwards.
+        const auto first_normal = std::find_if(m_render_queue.begin(),
+                                               m_render_queue.end(),
+                                               [](const RenderJob& pending) { return !pending.priority; });
+        m_render_queue.insert(first_normal, job);
     }
     else
     {
@@ -623,7 +639,7 @@ void PagedPreviewer::SetHostWindow(HWND window)
     m_notify_hwnd = window;
 }
 
-void PagedPreviewer::EnsureThumbnail(size_t index)
+void PagedPreviewer::EnsureThumbnail(size_t index, bool priority)
 {
     if (index >= m_thumbnails.size() || m_thumbnails[index].bitmap ||
         (m_thumbnail_tokens[index] != 0))
@@ -649,6 +665,7 @@ void PagedPreviewer::EnsureThumbnail(size_t index)
         job.height = height;
         job.rotation = m_rotation;
         job.token = ++m_next_token;
+        job.priority = priority;
         m_thumbnail_tokens[index] = job.token;
         QueueRender(job);
         return;
@@ -836,22 +853,45 @@ void PagedPreviewer::Paint(HDC dc, const RECT& client)
         }
     }
 
-    // The current page. A cached bitmap is stretched to the new size right away; the
-    // sharp render catches up on the worker thread.
+    // The current page. While the sharp render is running, show this page's thumbnail
+    // instead of an empty canvas. The thumbnail has the same aspect ratio as the page,
+    // so stretching it to the page rectangle does not distort the content.
     const RECT page = PageRect();
-    if (m_page_bitmap && page.right > page.left && page.bottom > page.top)
+    HBITMAP shown = nullptr;
+    int shown_width = 0;
+    int shown_height = 0;
+
+    if (m_page_bitmap && m_page_render_page == m_current_page &&
+        m_page_render_width > 0 && m_page_render_height > 0)
+    {
+        shown = m_page_bitmap;
+        shown_width = m_page_render_width;
+        shown_height = m_page_render_height;
+    }
+    else if (m_current_page < m_thumbnails.size())
+    {
+        const auto& thumbnail = m_thumbnails[m_current_page];
+        if (thumbnail.bitmap && thumbnail.width > 0 && thumbnail.height > 0)
+        {
+            shown = thumbnail.bitmap;
+            shown_width = thumbnail.width;
+            shown_height = thumbnail.height;
+        }
+    }
+
+    if (shown && page.right > page.left && page.bottom > page.top)
     {
         HDC memory = CreateCompatibleDC(dc);
         if (memory)
         {
-            HGDIOBJ old = SelectObject(memory, m_page_bitmap);
+            HGDIOBJ old = SelectObject(memory, shown);
             // PreviewHost reuses its DC, so restore the stretch mode and brush origin
             // before handing it back.
             const int saved = SaveDC(dc);
             SetStretchBltMode(dc, HALFTONE);
             SetBrushOrgEx(dc, 0, 0, nullptr);
             StretchBlt(dc, page.left, page.top, page.right - page.left, page.bottom - page.top,
-                       memory, 0, 0, m_page_render_width, m_page_render_height, SRCCOPY);
+                       memory, 0, 0, shown_width, shown_height, SRCCOPY);
             RestoreDC(dc, saved);
             SelectObject(memory, old);
             DeleteDC(memory);

@@ -90,6 +90,7 @@ private:
         int height = 0;
         int rotation = 0;
         uint64_t token = 0;
+        bool priority = false;
     };
 
     struct RenderResult
@@ -103,7 +104,7 @@ private:
     void ResetAttemptState();
     bool SelectPage(size_t index);
     void EnsurePageBitmap();
-    void EnsureThumbnail(size_t index);
+    void EnsureThumbnail(size_t index, bool priority = false);
     void StartWorker();
     void WorkerLoop();
     void QueueRender(const RenderJob& job);
