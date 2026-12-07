@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "InfoPreviewer.h"
+#include "FileTypeDetector.h"
 
 #include <functional>
 #include <sstream>
@@ -203,6 +204,10 @@ bool InfoPreviewer::Load(const FileItem& item)
     m_item = item;
     m_size_text.clear();
     m_modified_text.clear();
+    m_type_text.clear();
+    m_mime_text.clear();
+    m_encoding_text.clear();
+    m_detection_text.clear();
 
     if (item.is_folder)
     {
@@ -221,6 +226,24 @@ bool InfoPreviewer::Load(const FileItem& item)
                 (static_cast<unsigned long long>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
             m_size_text = FormatBytes(size);
             m_modified_text = FormatFileTime(data.ftLastWriteTime);
+        }
+
+        const auto detected = preview::Detect(item.path);
+        if (!detected.type_name.empty())
+        {
+            m_type_text = i18n::Format(StringId::TypeFormat, detected.type_name);
+        }
+        if (!detected.mime.empty())
+        {
+            m_mime_text = i18n::Format(StringId::MimeFormat, detected.mime);
+        }
+        if (!detected.encoding.empty())
+        {
+            m_encoding_text = i18n::Format(StringId::EncodingFormat, detected.encoding);
+        }
+        if (!detected.detection.empty())
+        {
+            m_detection_text = i18n::Format(StringId::DetectedFormat, detected.detection);
         }
     }
 
@@ -285,6 +308,17 @@ void InfoPreviewer::Paint(HDC dc, const RECT& client)
               DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
 
     int line = client.top + padding + scale(72);
+    const auto draw_line = [&](const std::wstring& text) {
+        if (text.empty())
+        {
+            return;
+        }
+        RECT line_rect{ text_left, line, client.right - padding, line + scale(22) };
+        DrawTextW(dc, text.c_str(), -1, &line_rect,
+                  DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
+        line += scale(26);
+    };
+
     if (m_item.is_folder)
     {
         const bool done = m_stats_done.load();
@@ -330,20 +364,21 @@ void InfoPreviewer::Paint(HDC dc, const RECT& client)
             m_stats_thread.join();
         }
     }
-    else if (!m_size_text.empty())
+    else
     {
-        const std::wstring text = i18n::Format(StringId::SizeFormat, m_size_text);
-        RECT line_rect{ text_left, line, client.right - padding, line + scale(22) };
-        DrawTextW(dc, text.c_str(), -1, &line_rect, DT_LEFT | DT_TOP | DT_SINGLELINE);
-        line += scale(26);
+        draw_line(m_type_text);
+        draw_line(m_mime_text);
+        draw_line(m_encoding_text);
+        draw_line(m_detection_text);
+        if (!m_size_text.empty())
+        {
+            draw_line(i18n::Format(StringId::SizeFormat, m_size_text));
+        }
     }
 
     if (!m_modified_text.empty())
     {
-        const std::wstring text = i18n::Format(StringId::ModifiedFormat, m_modified_text);
-        RECT line_rect{ text_left, line, client.right - padding, line + scale(22) };
-        DrawTextW(dc, text.c_str(), -1, &line_rect, DT_LEFT | DT_TOP | DT_SINGLELINE);
-        line += scale(26);
+        draw_line(i18n::Format(StringId::ModifiedFormat, m_modified_text));
     }
 
     if (!m_item.path.empty())

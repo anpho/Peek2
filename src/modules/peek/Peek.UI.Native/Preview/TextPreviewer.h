@@ -2,6 +2,9 @@
 
 #include "IPreviewer.h"
 
+#include <string_view>
+#include <vector>
+
 class TextPreviewer final : public IPreviewer
 {
 public:
@@ -15,15 +18,20 @@ public:
     bool ResetZoom() override;
 
 private:
-    int MeasureContent(HDC dc, int width) const;
-    void ClampScroll();
     int FontHeight() const;
+    int LineHeight() const;
+    int MaxFirstLine() const;
+    void RebuildLines();
+    void DrawNotice(HDC dc, RECT area) const;
 
     std::wstring m_name;
+    // Stable storage: the line views below point into this string and are never
+    // rewritten after Load().
     std::wstring m_text;
+    std::vector<std::wstring_view> m_lines;
     std::wstring m_status;
-    int m_scroll = 0;
-    int m_content_height = 0;
+    std::wstring m_notice;
+    int m_first_line = 0;
     int m_view_height = 0;
     double m_zoom = 1.0;
 };

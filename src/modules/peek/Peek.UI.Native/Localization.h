@@ -53,6 +53,11 @@ enum class StringId : int
     MenuOpenWith = 41,
     MenuPin = 42,
     MenuUnpin = 43,
+    TypeFormat = 44,
+    MimeFormat = 45,
+    EncodingFormat = 46,
+    DetectedFormat = 47,
+    TextPreviewTruncated = 48,
 };
 
 namespace i18n

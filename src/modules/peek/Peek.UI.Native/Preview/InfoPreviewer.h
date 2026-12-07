@@ -26,6 +26,12 @@ private:
     HICON m_icon = nullptr;
     std::wstring m_size_text;
     std::wstring m_modified_text;
+    // Filled from a 1 KiB content sniff, so the fallback page says what the file
+    // actually is instead of just "Preview not available".
+    std::wstring m_type_text;
+    std::wstring m_mime_text;
+    std::wstring m_encoding_text;
+    std::wstring m_detection_text;
 
     // Folder statistics are computed on a worker thread and published through
     // atomics. The worker posts a refresh message as it goes, so a large folder
