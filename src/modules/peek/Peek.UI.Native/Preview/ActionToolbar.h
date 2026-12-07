@@ -3,7 +3,10 @@
 #include <atlbase.h>
 #include <atlwin.h>
 
+#include <atlctrls.h>
+
 #include <functional>
+#include <string>
 #include <vector>
 
 // Floating strip of actions that a standard Windows title bar cannot host.
@@ -29,6 +32,7 @@ public:
         bool can_rotate = false;
         bool pinned = false;
         bool dark = false;
+        std::wstring open_with_text;
     };
 
     DECLARE_WND_CLASS_EX(L"Peek.ActionToolbar", 0, NULL_BRUSH)
@@ -40,6 +44,8 @@ public:
         MSG_WM_MOUSEMOVE(OnMouseMove)
         MSG_WM_MOUSELEAVE(OnMouseLeave)
     END_MSG_MAP()
+
+    ~ActionToolbar();
 
     bool Create(HWND parent);
     void SetCallback(std::function<void(Part)> callback);
@@ -61,6 +67,8 @@ private:
     void OnLButtonDown(UINT flags, CPoint point);
     void OnMouseMove(UINT flags, CPoint point);
     void OnMouseLeave();
+    void RebuildTooltips();
+    std::wstring TooltipText(Part part) const;
 
     Part HitTest(POINT point) const;
     int Scale(int value) const;
@@ -69,6 +77,7 @@ private:
     std::function<void(Part)> m_callback;
     std::function<void()> m_activity_callback;
     std::vector<Slot> m_slots;
+    CToolTipCtrl m_tooltip;
     HFONT m_glyph_font = nullptr;
     UINT m_dpi = 96;
     Part m_hot = Part::None;

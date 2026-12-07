@@ -108,6 +108,10 @@ public:
     // Animated previews (video) ask the host to call OnAnimationTick on a timer instead
     // of owning a window of their own. They draw straight into the preview surface, so
     // the picture always matches the client area it is given.
+    // Only the plain information preview is a fixed-size window. Rich previews
+    // (documents, images, media) let the user resize the preview.
+    virtual bool WantsFixedSizeWindow() const { return false; }
+
     virtual bool WantsAnimation() const { return false; }
     virtual void OnAnimationTick() {}
 
@@ -115,6 +119,9 @@ public:
     // window never grows a horizontal scrollbar. The cursor is given in client
     // coordinates.
     virtual bool Scroll(int /*steps*/, POINT /*cursor*/) { return false; }
+
+    // Sent by a native scroll bar hosted in the preview surface.
+    virtual bool OnVScroll(UINT /*code*/, int /*position*/) { return false; }
 
     // Fired when the preview surface is clicked (used to toggle media playback).
     virtual void OnSurfaceClick() {}

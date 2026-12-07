@@ -58,6 +58,11 @@ enum class StringId : int
     EncodingFormat = 46,
     DetectedFormat = 47,
     TextPreviewTruncated = 48,
+    TooltipPlay = 49,
+    TooltipPause = 50,
+    TooltipSeek = 51,
+    TooltipSpeed = 52,
+    FileHeaderInfo = 53,
 };
 
 namespace i18n

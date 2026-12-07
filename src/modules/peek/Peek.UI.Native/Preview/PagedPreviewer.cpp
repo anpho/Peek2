@@ -159,6 +159,7 @@ PagedPreviewer::~PagedPreviewer()
     StopWorker();
     ReleaseThumbnails();
     ReleasePage();
+    ReleasePageCache();
 }
 
 bool PagedPreviewer::Load(const FileItem& item)
@@ -166,6 +167,7 @@ bool PagedPreviewer::Load(const FileItem& item)
     StopWorker();
     ReleaseThumbnails();
     ReleasePage();
+    ReleasePageCache();
     ResetAttemptState();
 
     m_page_count = OpenDocument(item);
@@ -257,6 +259,20 @@ void PagedPreviewer::ReleasePage()
     ResetAttemptState();
 }
 
+void PagedPreviewer::ReleasePageCache()
+{
+    for (auto& page : m_page_cache)
+    {
+        if (page.bitmap)
+        {
+            DeleteObject(page.bitmap);
+            page.bitmap = nullptr;
+        }
+    }
+
+    m_page_cache.clear();
+}
+
 bool PagedPreviewer::SelectPage(size_t index)
 {
     if (index >= m_page_count || index == m_current_page)
@@ -308,6 +324,17 @@ void PagedPreviewer::ResetAttemptState()
     m_attempt_width = 0;
     m_attempt_height = 0;
     m_attempt_rotation = 0;
+}
+
+void PagedPreviewer::SetDpi(UINT dpi)
+{
+    if (m_dpi == dpi)
+    {
+        return;
+    }
+
+    IPreviewer::SetDpi(dpi);
+    ReleasePageCache();
 }
 
 int PagedPreviewer::Scale(int value) const
@@ -476,6 +503,18 @@ bool PagedPreviewer::IsCurrentJob(const RenderJob& job) const
         return job.token == m_page_token;
     }
 
+    if (job.kind == RenderKind::Prefetch)
+    {
+        if (job.token == m_page_token)
+        {
+            return true;
+        }
+
+        return std::any_of(m_page_cache.begin(), m_page_cache.end(), [&](const CachedPage& page) {
+            return page.token == job.token;
+        });
+    }
+
     return job.index < m_thumbnail_tokens.size() && job.token == m_thumbnail_tokens[job.index];
 }
 
@@ -486,6 +525,17 @@ void PagedPreviewer::QueueRender(const RenderJob& job)
     // A wheel burst produces many zoom levels in a few milliseconds. Only the newest
     // request for a given page is worth rendering.
     std::erase_if(m_render_queue, [&](const RenderJob& pending) {
+        if (pending.kind == RenderKind::Prefetch)
+        {
+            const auto cached = std::find_if(m_page_cache.begin(), m_page_cache.end(), [&](const CachedPage& page) {
+                return page.token == pending.token;
+            });
+            if (cached != m_page_cache.end())
+            {
+                cached->token = 0;
+            }
+        }
+
         return pending.kind == job.kind && pending.index == job.index;
     });
 
@@ -592,24 +642,38 @@ void PagedPreviewer::OnRenderCompleted()
             continue;
         }
 
-        if (result.job.kind == RenderKind::Page)
+        if (result.job.kind == RenderKind::Page || result.job.kind == RenderKind::Prefetch)
         {
             if (!result.bitmap)
             {
                 continue;
             }
 
-            if (m_page_bitmap)
+            bool promoted = result.job.kind == RenderKind::Prefetch &&
+                            result.job.token == m_page_token;
+
+            if (result.job.kind == RenderKind::Prefetch && !promoted)
             {
-                DeleteObject(m_page_bitmap);
+                const auto cached = std::find_if(m_page_cache.begin(),
+                                                 m_page_cache.end(),
+                                                 [&](const CachedPage& page) { return page.token == result.job.token; });
+                if (cached == m_page_cache.end())
+                {
+                    DeleteObject(result.bitmap);
+                    continue;
+                }
+
+                cached->bitmap = result.bitmap;
+                cached->token = 0;
+                TrimPageCache();
+                continue;
             }
 
-            m_page_bitmap = result.bitmap;
-            m_page_render_page = result.job.index;
-            m_page_request_width = result.job.width;
-            m_page_request_height = result.job.height;
-            m_page_render_width = BitmapWidth(result.bitmap);
-            m_page_render_height = BitmapHeight(result.bitmap);
+            InstallPageBitmap(result.bitmap, result.job.index, result.job.width, result.job.height);
+
+            TrimPageCache();
+            QueuePrefetch(m_current_page - 1, result.job.width, result.job.height);
+            QueuePrefetch(m_current_page + 1, result.job.width, result.job.height);
         }
         else if (result.job.index < m_thumbnails.size())
         {
@@ -718,6 +782,46 @@ void PagedPreviewer::EnsurePageBitmap()
     render_width = std::clamp(render_width, 16, 4096);
     render_height = std::clamp(render_height, 16, 4096);
 
+    const auto cached = std::find_if(m_page_cache.begin(), m_page_cache.end(), [&](const CachedPage& page) {
+        return page.bitmap && page.index == m_current_page && page.rotation == m_rotation;
+    });
+    if (cached != m_page_cache.end())
+    {
+        HBITMAP bitmap = cached->bitmap;
+        cached->bitmap = nullptr;
+        m_page_cache.erase(cached);
+
+        InstallPageBitmap(bitmap, m_current_page, render_width, render_height);
+
+        m_attempt_page = m_current_page;
+        m_attempt_zoom = m_zoom;
+        m_attempt_width = render_width;
+        m_attempt_height = render_height;
+        m_attempt_rotation = m_rotation;
+
+        QueuePrefetch(m_current_page - 1, render_width, render_height);
+        QueuePrefetch(m_current_page + 1, render_width, render_height);
+        return;
+    }
+
+    // If a prefetch for this page is still running, promote it instead of starting a
+    // duplicate render. Its result will be installed as the current page.
+    const auto pending = std::find_if(m_page_cache.begin(), m_page_cache.end(), [&](const CachedPage& page) {
+        return page.token != 0 && page.index == m_current_page && page.rotation == m_rotation;
+    });
+    if (pending != m_page_cache.end())
+    {
+        m_page_token = pending->token;
+        m_page_cache.erase(pending);
+
+        m_attempt_page = m_current_page;
+        m_attempt_zoom = m_zoom;
+        m_attempt_width = render_width;
+        m_attempt_height = render_height;
+        m_attempt_rotation = m_rotation;
+        return;
+    }
+
     if (m_attempt_page == m_current_page && std::abs(m_attempt_zoom - m_zoom) < 0.001 &&
         m_attempt_width == render_width && m_attempt_height == render_height &&
         m_attempt_rotation == m_rotation)
@@ -754,22 +858,110 @@ void PagedPreviewer::EnsurePageBitmap()
         bitmap = RotateBitmap(bitmap, m_rotation);
     }
 
-    if (!bitmap)
+    if (bitmap)
     {
-        return;
+        InstallPageBitmap(bitmap, m_current_page, render_width, render_height);
     }
+}
 
+void PagedPreviewer::InstallPageBitmap(HBITMAP bitmap, size_t index, int width, int height)
+{
     if (m_page_bitmap)
     {
         DeleteObject(m_page_bitmap);
     }
 
     m_page_bitmap = bitmap;
-    m_page_render_page = m_current_page;
-    m_page_request_width = render_width;
-    m_page_request_height = render_height;
+    m_page_render_page = index;
+    m_page_request_width = width;
+    m_page_request_height = height;
     m_page_render_width = BitmapWidth(bitmap);
     m_page_render_height = BitmapHeight(bitmap);
+}
+
+void PagedPreviewer::QueuePrefetch(size_t index, int current_width, int current_height)
+{
+    if (!SupportsAsyncRendering() || index >= m_page_count || index == m_current_page ||
+        std::abs(m_zoom - 1.0) > 0.001)
+    {
+        return;
+    }
+
+    // Derive the neighbour's size from the size the current page was actually rendered
+    // at. ViewRect() is only updated during Paint(), so reading it here could use a stale
+    // view and produce a one-pixel mismatch that makes the cache entry unusable.
+    const SIZE current = DocumentPageNaturalSize(m_current_page);
+    const SIZE target = DocumentPageNaturalSize(index);
+    if (current.cx <= 0 || current.cy <= 0 || target.cx <= 0 || target.cy <= 0)
+    {
+        return;
+    }
+
+    const int width = std::clamp(static_cast<int>(std::lround(
+                                     static_cast<double>(current_width) * target.cx / current.cx)),
+                                 16,
+                                 4096);
+    const int height = std::clamp(static_cast<int>(std::lround(
+                                      static_cast<double>(current_height) * target.cy / current.cy)),
+                                  16,
+                                  4096);
+    const int rotation = m_rotation;
+
+    for (auto it = m_page_cache.begin(); it != m_page_cache.end();)
+    {
+        const bool same = it->index == index && it->rotation == rotation;
+        if (same && (it->bitmap || it->token != 0))
+        {
+            return;
+        }
+
+        // Drop a stale entry whose job was cancelled before it started.
+        if (same)
+        {
+            it = m_page_cache.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+
+    StartWorker();
+    CachedPage page;
+    page.index = index;
+    page.width = width;
+    page.height = height;
+    page.rotation = rotation;
+    page.token = ++m_next_token;
+    m_page_cache.push_back(page);
+
+    RenderJob job;
+    job.kind = RenderKind::Prefetch;
+    job.index = index;
+    job.width = width;
+    job.height = height;
+    job.rotation = rotation;
+    job.token = page.token;
+    QueueRender(job);
+}
+
+void PagedPreviewer::TrimPageCache()
+{
+    for (auto it = m_page_cache.begin(); it != m_page_cache.end();)
+    {
+        if (it->index + 1 < m_current_page || it->index > m_current_page + 1)
+        {
+            if (it->bitmap)
+            {
+                DeleteObject(it->bitmap);
+            }
+            it = m_page_cache.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
 }
 
 void PagedPreviewer::Paint(HDC dc, const RECT& client)
@@ -1010,6 +1202,8 @@ bool PagedPreviewer::Zoom(int steps, POINT cursor)
         return false;
     }
 
+    ReleasePageCache();
+
     // Capture the page rectangle BEFORE changing the zoom level. PageRect() uses m_zoom,
     // so taking it after the assignment would anchor against the new (wrong) rectangle.
     const RECT before = PageRect();
@@ -1070,6 +1264,7 @@ bool PagedPreviewer::ResetZoom()
     m_zoom = 1.0;
     m_pan_x = 0;
     m_pan_y = 0;
+    ReleasePageCache();
     return true;
 }
 
@@ -1098,6 +1293,7 @@ bool PagedPreviewer::Rotate(int steps)
     m_thumb_scroll = 0;
     ResetAttemptState();
     ReleasePage();
+    ReleasePageCache();
     ReleaseThumbnails();
     m_thumbnails.resize(m_page_count);
     m_thumbnail_tokens.assign(m_page_count, 0);

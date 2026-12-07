@@ -51,6 +51,7 @@ public:
     void OnPreviewSizeChanged() override;
 
 private:
+    void ApplyWindowSizeMode();
     PeekSettings m_settings;
     PreviewHost m_preview;
     LowLevelKeyboardHook m_keyboard_hook;

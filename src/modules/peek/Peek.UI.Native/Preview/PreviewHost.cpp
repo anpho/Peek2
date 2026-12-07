@@ -15,11 +15,13 @@
 
 #include <cstring>
 
-void PreviewHost::SetPreviewActions(bool open_with, bool pinned)
+void PreviewHost::SetPreviewActions(bool open_with,
+                                    bool pinned,
+                                    const std::wstring& open_with_text)
 {
     if (auto* media = dynamic_cast<MediaPreviewer*>(m_previewer.get()))
     {
-        media->SetActions(open_with, pinned);
+        media->SetActions(open_with, pinned, open_with_text);
     }
 }
 
@@ -647,6 +649,19 @@ LRESULT PreviewHost::OnSizeChanged(UINT, WPARAM, LPARAM, BOOL&)
         m_delegate->OnPreviewSizeChanged();
     }
 
+    return 0;
+}
+
+LRESULT PreviewHost::OnVScroll(UINT, WPARAM wparam, LPARAM, BOOL& handled)
+{
+    if (!m_previewer || !m_previewer->OnVScroll(LOWORD(wparam), HIWORD(wparam)))
+    {
+        handled = FALSE;
+        return 0;
+    }
+
+    Invalidate(FALSE);
+    handled = TRUE;
     return 0;
 }
 

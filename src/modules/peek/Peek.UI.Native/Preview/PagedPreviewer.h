@@ -28,6 +28,7 @@ public:
 
     bool Load(const FileItem& item) override;
     SIZE PreferredSize() const override { return { 1040, 720 }; }
+    void SetDpi(UINT dpi) override;
     SIZE ContentSize() const override;
     SIZE ChromeSize() const override;
     void Paint(HDC dc, const RECT& client) override;
@@ -80,6 +81,7 @@ private:
     {
         Page,
         Thumbnail,
+        Prefetch,
     };
 
     struct RenderJob
@@ -99,11 +101,25 @@ private:
         HBITMAP bitmap = nullptr;
     };
 
+    struct CachedPage
+    {
+        size_t index = 0;
+        int width = 0;
+        int height = 0;
+        int rotation = 0;
+        uint64_t token = 0;
+        HBITMAP bitmap = nullptr;
+    };
+
     void ReleaseThumbnails();
     void ReleasePage();
+    void ReleasePageCache();
     void ResetAttemptState();
     bool SelectPage(size_t index);
     void EnsurePageBitmap();
+    void InstallPageBitmap(HBITMAP bitmap, size_t index, int width, int height);
+    void QueuePrefetch(size_t index, int current_width, int current_height);
+    void TrimPageCache();
     void EnsureThumbnail(size_t index, bool priority = false);
     void StartWorker();
     void WorkerLoop();
@@ -140,6 +156,11 @@ private:
     int m_attempt_width = 0;
     int m_attempt_height = 0;
     int m_attempt_rotation = 0;
+
+    // Up to two neighbouring pages are kept rendered so stepping through a document
+    // can show the sharp page immediately. Everything here is invalidated when the
+    // zoom, rotation, DPI or document changes.
+    std::vector<CachedPage> m_page_cache;
 
     double m_zoom = 1.0;
     int m_pan_x = 0;

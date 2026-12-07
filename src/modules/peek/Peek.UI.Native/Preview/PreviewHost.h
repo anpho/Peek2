@@ -3,6 +3,7 @@
 #include "IPreviewer.h"
 
 #include <functional>
+#include <string>
 
 class PreviewHost : public CWindowImpl<PreviewHost>
 {
@@ -34,9 +35,10 @@ public:
     void SetMediaAutoPlay(bool auto_play) { m_auto_play_media = auto_play; }
 
     // Lets the window update the action buttons hosted by a previewer.
-    void SetPreviewActions(bool open_with, bool pinned);
+    void SetPreviewActions(bool open_with, bool pinned, const std::wstring& open_with_text);
     void SetPreviewActionCallback(std::function<void(int)> callback);
     bool HasMediaPreviewer() const;
+    bool WantsFixedSizeWindow() const { return m_previewer && m_previewer->WantsFixedSizeWindow(); }
 
     // The resolution the preview is rendered at.
     void SetDpi(UINT dpi);
@@ -78,6 +80,7 @@ public:
         MSG_WM_CAPTURECHANGED(OnCaptureChanged)
         MSG_WM_MOUSEWHEEL(OnMouseWheel)
         MSG_WM_TIMER(OnTimer)
+        MESSAGE_HANDLER(WM_VSCROLL, OnVScroll)
         MESSAGE_HANDLER(SizeChangedMessage(), OnSizeChanged)
         MESSAGE_HANDLER(PreviewRenderCompletedMessage(), OnRenderCompleted)
     END_MSG_MAP()
@@ -120,6 +123,7 @@ private:
     BOOL OnMouseWheel(UINT, short, CPoint);
     void OnTimer(UINT_PTR);
     LRESULT OnSizeChanged(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnVScroll(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnRenderCompleted(UINT, WPARAM, LPARAM, BOOL&);
 
     void CreatePreviewer();
