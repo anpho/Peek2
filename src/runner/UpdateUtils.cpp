@@ -104,19 +104,69 @@ void ShowOpenSettingsForUpdate(const new_version_download_info& info)
                                 L"peek2://open_overview/");
 }
 
-SHELLEXECUTEINFOW LaunchPowerToysUpdate(const wchar_t* cmdline)
+// The release ships a WiX bootstrapper instead of a separate updater executable, so the
+// downloaded installer is launched directly. The per-user bundle does not need elevation.
+// When nothing has been downloaded yet, the release page is opened instead of leaving the
+// click without feedback.
+void LaunchPeekUpdate()
 {
-    std::wstring powertoysUpdaterPath;
-    powertoysUpdaterPath = get_module_folderpath();
+    const std::filesystem::path updates = updating::get_pending_updates_path();
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(updates, ec))
+    {
+        const std::wstring installer = entry.path().wstring();
+        std::wstring lower = installer;
+        std::transform(lower.begin(), lower.end(), lower.begin(), ::towlower);
+        if (!lower.ends_with(L".exe") || lower.find(L"peek2_setup") == std::wstring::npos)
+        {
+            continue;
+        }
 
-    powertoysUpdaterPath += L"\\PowerToys.Update.exe";
+        // The updates folder is user-writable, so verify the exact bytes about to be launched and
+        // keep the handle open (sharing denies write/delete) across the launch itself, so nothing
+        // can swap the file between the check and the execution.
+        wil::unique_hfile locked{ CreateFileW(installer.c_str(),
+                                             GENERIC_READ,
+                                             FILE_SHARE_READ,
+                                             nullptr,
+                                             OPEN_EXISTING,
+                                             FILE_ATTRIBUTE_NORMAL,
+                                             nullptr) };
+        if (!locked)
+        {
+            Logger::error(L"Couldn't open the downloaded installer '{}' for verification (error {:#x})", installer, GetLastError());
+            continue;
+        }
+
+        if (!verify_installer_trust(installer, locked.get()))
+        {
+            Logger::error(L"Refusing to launch the downloaded installer '{}'", installer);
+            continue;
+        }
+
+        SHELLEXECUTEINFOW sei{ sizeof(sei) };
+        sei.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+        sei.lpFile = installer.c_str();
+        sei.nShow = SW_SHOWNORMAL;
+        if (ShellExecuteExW(&sei))
+        {
+            return;
+        }
+
+        Logger::error(L"Couldn't launch the downloaded installer '{}' (error {:#x})", installer, GetLastError());
+    }
+
+    std::wstring url = UpdateState::read().releasePageUrl;
+    if (url.empty())
+    {
+        url = L"https://github.com/anpho/Peek2/releases/latest";
+    }
+
     SHELLEXECUTEINFOW sei{ sizeof(sei) };
-    sei.fMask = { SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS };
-    sei.lpFile = powertoysUpdaterPath.c_str();
+    sei.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+    sei.lpFile = url.c_str();
     sei.nShow = SW_SHOWNORMAL;
-    sei.lpParameters = cmdline;
     ShellExecuteExW(&sei);
-    return sei;
 }
 
 bool IsMeteredConnection()

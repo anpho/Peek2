@@ -7,13 +7,12 @@ void CheckForUpdatesCallback();
 
 namespace cmdArg
 {
-    // Starts first stage of the PowerToys auto-update process, which involves copying action runner to a temp path and
-    // restarting it from there, so it doesn't interfere with the installation process.
+    // Kept for the toast activation URI. There is no separate updater executable in this
+    // build: the downloaded bootstrapper is launched directly.
     const inline wchar_t* UPDATE_NOW_LAUNCH_STAGE1 = L"-update_now";
-    // Stage 2 consists of starting the installer and optionally launching newly installed PowerToys binary.
-    const inline wchar_t* UPDATE_NOW_LAUNCH_STAGE2 = L"-update_now_stage_2";
 
     const inline wchar_t* UPDATE_REPORT_SUCCESS = L"-report_update_success";
 }
 
-SHELLEXECUTEINFOW LaunchPowerToysUpdate(const wchar_t* cmdline);
+// Runs the downloaded installer, or opens the release page when nothing was downloaded.
+void LaunchPeekUpdate();

@@ -435,3 +435,30 @@ LExit:
 
     return (SUCCEEDED(hr));
 }
+
+// Older versions registered a logon entry of their own under the per-user Run key, in
+// addition to the Task Scheduler task. Both fired at logon, and the Run entry also lacked
+// the silent switch, so every boot showed a settings window. The task is the only
+// mechanism now, so the stale value is removed once the task is known to exist. When it
+// does not, the value is kept as a fallback and the migration runs again on the next start.
+void remove_legacy_run_key_auto_start()
+{
+    constexpr wchar_t run_key_path[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    constexpr wchar_t run_value_name[] = L"anpho.Peek2";
+
+    if (!is_auto_start_task_active_for_this_user())
+    {
+        return;
+    }
+
+    wil::unique_hkey key;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, run_key_path, 0, KEY_SET_VALUE, &key) != ERROR_SUCCESS)
+    {
+        return;
+    }
+
+    if (RegDeleteValueW(key.get(), run_value_name) == ERROR_SUCCESS)
+    {
+        Logger::info(L"Removed the legacy per-user Run logon entry");
+    }
+}

@@ -8,6 +8,9 @@
 #include <common/logger/logger.h>
 
 #include <cstdio>
+#include <cstring>
+#include <algorithm>
+#include <filesystem>
 #include <vector>
 
 #include <wincrypt.h>
@@ -25,25 +28,38 @@ namespace updating
 {
     namespace
     {
-        // Identity anchors for the official PowerToys installer. These are compile-time constants
-        // (never read from the attacker-writable UpdateState.json or from the network), so the
-        // identity check also holds for fully offline updates. The .exe bootstrapper version
-        // resource reports ProductName "PowerToys (Preview) <arch>" and CompanyName
-        // "Microsoft Corporation"; the .msi UpgradeCodes are shared with MsiUtils.h.
-        constexpr const wchar_t* MICROSOFT_ORGANIZATION_NAME = L"Microsoft Corporation";
-        // NOTE: This must match the WiX bundle ProductName ("PowerToys (Preview) <arch>", see
-        // installer/PowerToysSetupVNext/PowerToys.wxs). It is intentionally a prefix so the trailing
-        // architecture varies. If the product is ever renamed (e.g. a stable/GA build that drops
-        // "(Preview)"), this constant MUST be updated in lockstep, otherwise a legitimate installer
-        // would be rejected here in the elevated update path.
-        constexpr const wchar_t* POWERTOYS_PRODUCT_NAME_PREFIX = L"PowerToys (Preview)";
+        // Identity anchors for the Peek2 installer. These are compile-time constants (never read
+        // from the attacker-writable UpdateState.json or from the network), so the identity check
+        // also holds for fully offline updates. The .exe bootstrapper version resource reports
+        // ProductName "Peek2 <arch>" and CompanyName "anpho"; the .msi UpgradeCodes are shared
+        // with MsiUtils.h.
+        constexpr const wchar_t* PEEK2_PUBLISHER_ORGANIZATION_NAME = L"anpho";
+        // NOTE: This must match the WiX bundle Name ("Peek2 $(var.Peek2Platform)", see
+        // installer/Peek2SetupVNext/Peek2.wxs). It is intentionally a prefix so the trailing
+        // architecture varies. If the product is ever renamed, this constant MUST be updated in
+        // lockstep, otherwise a legitimate installer would be rejected here.
+        constexpr const wchar_t* PEEK2_PRODUCT_NAME_PREFIX = L"Peek2";
+        // Release asset name prefix, kept in sync with updating::INSTALLER_FILENAME_PATTERN.
+        constexpr const wchar_t* PEEK2_INSTALLER_FILENAME_PREFIX = L"peek2_setup";
+
+        // Peek2 releases are currently published UNSIGNED: there is no code-signing certificate in
+        // the release pipeline (see .github/workflows/release.yml, which has no signtool step), and
+        // the shipped setup bootstrapper verifies as "NotSigned". Demanding an Authenticode
+        // signature today would therefore reject every legitimate update.
+        //
+        // The trust anchor is consequently the *identity* of the binary (version resource +
+        // UpgradeCode + asset name), which is still a compile-time constant an attacker cannot
+        // influence. A signature, when one is present, is always enforced on top of that: a broken
+        // or foreign signature is a hard failure. Flip this flag to true in the same change that
+        // starts signing releases, and a missing signature becomes a hard failure as well.
+        constexpr bool PEEK2_REQUIRE_AUTHENTICODE_SIGNATURE = false;
 
         // Reads the signer leaf certificate's Organization (O) from the ALREADY-VERIFIED
-        // WinVerifyTrust state and returns true only when it is "Microsoft Corporation". Reading
-        // from the verified provider data (instead of re-opening the file by path with
+        // WinVerifyTrust state and returns true only when it is the Peek2 publisher ("anpho").
+        // Reading from the verified provider data (instead of re-opening the file by path with
         // CryptQueryObject) binds the publisher check to exactly the signature that was validated
         // against the locked handle, so the file is never read a second time by path.
-        bool verified_signer_is_microsoft(CRYPT_PROVIDER_DATA* provData)
+        bool verified_signer_is_peek2_publisher(CRYPT_PROVIDER_DATA* provData)
         {
             CRYPT_PROVIDER_SGNR* signer = WTHelperGetProvSignerFromChain(provData, 0, FALSE, 0);
             if (!signer || signer->csCertChain == 0)
@@ -59,20 +75,34 @@ namespace updating
 
             // Match on the certificate's Organization (O) rather than the CN (which can vary,
             // e.g. ".NET"). Compare case-insensitively so a cosmetic casing difference can't cause
-            // a false negative. Mutable copy of the OID string: CertGetNameStringW takes a
+            // a false negative. Mutable copies of the OID strings: CertGetNameStringW takes a
             // non-const void* type param.
-            char organizationOid[] = szOID_ORGANIZATION_NAME;
-            const DWORD nameLen = CertGetNameStringW(leaf->pCert, CERT_NAME_ATTR_TYPE, 0, organizationOid, nullptr, 0);
-            if (nameLen <= 1)
+            //
+            // O is tried first; CN is only a fallback for a certificate that carries no O at all
+            // (some self-signed code-signing certificates are CN-only). Without the fallback such a
+            // certificate would be rejected here and a legitimate update would fail closed.
+            for (const char* oid : { static_cast<const char*>(szOID_ORGANIZATION_NAME), static_cast<const char*>(szOID_COMMON_NAME) })
             {
-                return false;
+                char attributeOid[64];
+                strcpy_s(attributeOid, oid);
+
+                const DWORD nameLen = CertGetNameStringW(leaf->pCert, CERT_NAME_ATTR_TYPE, 0, attributeOid, nullptr, 0);
+                if (nameLen <= 1)
+                {
+                    continue; // attribute absent; try the next one
+                }
+
+                std::wstring value(nameLen, L'\0');
+                CertGetNameStringW(leaf->pCert, CERT_NAME_ATTR_TYPE, 0, attributeOid, value.data(), nameLen);
+                value.resize(nameLen - 1); // drop the trailing null terminator
+
+                if (_wcsicmp(value.c_str(), PEEK2_PUBLISHER_ORGANIZATION_NAME) == 0)
+                {
+                    return true;
+                }
             }
 
-            std::wstring organization(nameLen, L'\0');
-            CertGetNameStringW(leaf->pCert, CERT_NAME_ATTR_TYPE, 0, organizationOid, organization.data(), nameLen);
-            organization.resize(nameLen - 1); // drop the trailing null terminator
-
-            return _wcsicmp(organization.c_str(), MICROSOFT_ORGANIZATION_NAME) == 0;
+            return false;
         }
 
         // Cached-only whole-chain revocation, evaluated against the same locked handle. Returns
@@ -123,9 +153,9 @@ namespace updating
             return {};
         }
 
-        // .exe (WiX bootstrapper) identity: version resource CompanyName must be
-        // "Microsoft Corporation" and ProductName must start with "PowerToys (Preview)".
-        bool exe_version_info_is_powertoys(const std::wstring& installerPath)
+        // .exe (WiX bootstrapper) identity: version resource CompanyName must be "anpho" and
+        // ProductName must start with "Peek2".
+        bool exe_version_info_is_peek2(const std::wstring& installerPath)
         {
             DWORD ignoredHandle = 0;
             const DWORD size = GetFileVersionInfoSizeW(installerPath.c_str(), &ignoredHandle);
@@ -162,20 +192,20 @@ namespace updating
                 const std::wstring company = read_version_string(versionInfo, translations[i].language, translations[i].codePage, L"CompanyName");
                 const std::wstring product = read_version_string(versionInfo, translations[i].language, translations[i].codePage, L"ProductName");
 
-                if (_wcsicmp(company.c_str(), MICROSOFT_ORGANIZATION_NAME) == 0 &&
-                    product.starts_with(POWERTOYS_PRODUCT_NAME_PREFIX))
+                if (_wcsicmp(company.c_str(), PEEK2_PUBLISHER_ORGANIZATION_NAME) == 0 &&
+                    product.starts_with(PEEK2_PRODUCT_NAME_PREFIX))
                 {
                     return true;
                 }
             }
 
-            Logger::error(L"Installer '{}' version resource doesn't match the PowerToys bootstrapper identity", installerPath);
+            Logger::error(L"Installer '{}' version resource doesn't match the Peek2 bootstrapper identity", installerPath);
             return false;
         }
 
         // .msi identity: the package UpgradeCode (read read-only from the MSI database, so no
-        // custom actions run) must be one of PowerToys' UpgradeCodes (shared with MsiUtils.h).
-        bool msi_upgrade_code_is_powertoys(const std::wstring& installerPath)
+        // custom actions run) must be one of Peek2's UpgradeCodes (shared with MsiUtils.h).
+        bool msi_upgrade_code_is_peek2(const std::wstring& installerPath)
         {
             PMSIHANDLE database;
             UINT result = MsiOpenDatabaseW(installerPath.c_str(), MSIDBOPEN_READONLY, &database);
@@ -217,27 +247,47 @@ namespace updating
                 return false;
             }
 
-            if (_wcsicmp(upgradeCode, POWER_TOYS_UPGRADE_CODE) == 0 ||
-                _wcsicmp(upgradeCode, POWER_TOYS_UPGRADE_CODE_USER) == 0)
+            if (_wcsicmp(upgradeCode, PEEK2_UPGRADE_CODE) == 0 ||
+                _wcsicmp(upgradeCode, PEEK2_UPGRADE_CODE_USER) == 0)
             {
                 return true;
             }
 
-            Logger::error(L"MSI '{}' UpgradeCode {} is not a known PowerToys package", installerPath, upgradeCode);
+            Logger::error(L"MSI '{}' UpgradeCode {} is not a known Peek2 package", installerPath, upgradeCode);
             return false;
         }
 
-        // Confirms the installer is *the PowerToys installer*, not merely *some* Microsoft-signed
-        // binary. Without this, an attacker who can supply a different Microsoft-signed installer or
-        // tool could still have it launched elevated by the updater (a confused-deputy elevation).
-        bool is_expected_powertoys_installer(const std::wstring& installerPath)
+        // The release asset must still be named like the Peek2 setup bootstrapper. This is the
+        // cheapest of the three anchors and is what the download path itself keys on, so a
+        // same-identity binary dropped under a different name is still rejected.
+        bool filename_is_peek2_setup(const std::wstring& installerPath)
         {
+            std::wstring filename = std::filesystem::path(installerPath).filename().wstring();
+            std::transform(filename.begin(), filename.end(), filename.begin(), ::towlower);
+            if (filename.starts_with(PEEK2_INSTALLER_FILENAME_PREFIX))
+            {
+                return true;
+            }
+
+            Logger::error(L"Installer '{}' is not named like a Peek2 setup bootstrapper", installerPath);
+            return false;
+        }
+
+        // Confirms the installer is *the Peek2 installer*, not merely *some* signed or unsigned
+        // binary. Without this, an attacker who can drop any executable into the user-writable
+        // updates folder could have it launched by the updater (a confused-deputy execution).
+        bool is_expected_peek2_installer(const std::wstring& installerPath)
+        {
+            if (!filename_is_peek2_setup(installerPath))
+            {
+                return false;
+            }
             if (installerPath.ends_with(L".msi"))
             {
-                return msi_upgrade_code_is_powertoys(installerPath);
+                return msi_upgrade_code_is_peek2(installerPath);
             }
-            // Otherwise it is the WiX bootstrapper .exe (matching how Stage 2 launches it).
-            return exe_version_info_is_powertoys(installerPath);
+            // Otherwise it is the WiX bootstrapper .exe (matching how the update is launched).
+            return exe_version_info_is_peek2(installerPath);
         }
     }
 
@@ -267,47 +317,70 @@ namespace updating
 
         // Read the signer from the verified state BEFORE closing it, so the publisher check is
         // bound to exactly the signature just validated against the locked handle.
-        bool microsoftSigned = false;
+        bool signerIsPublisher = false;
         if (status == ERROR_SUCCESS)
         {
             if (CRYPT_PROVIDER_DATA* provData = WTHelperProvDataFromStateData(trustData.hWVTStateData))
             {
-                microsoftSigned = verified_signer_is_microsoft(provData);
+                signerIsPublisher = verified_signer_is_peek2_publisher(provData);
             }
         }
 
         trustData.dwStateAction = WTD_STATEACTION_CLOSE;
         WinVerifyTrust(static_cast<HWND>(INVALID_HANDLE_VALUE), &actionGuid, &trustData);
 
-        if (status != ERROR_SUCCESS)
+        // Three outcomes, because "no signature" and "bad signature" carry opposite meanings:
+        // a Peek2 release is legitimately unsigned today, but a present-and-broken signature is
+        // always the tamper signal.
+        const bool signed_ok = status == ERROR_SUCCESS;
+        const bool unsigned_file = status == TRUST_E_NOSIGNATURE ||
+                                   status == TRUST_E_SUBJECT_FORM_UNKNOWN ||
+                                   status == TRUST_E_PROVIDER_UNKNOWN;
+
+        if (!signed_ok && !unsigned_file)
         {
             Logger::error(L"Installer Authenticode trust verification failed for '{}' (status: {:#010x})", installerPath, static_cast<uint32_t>(status));
             return false;
         }
 
-        if (!microsoftSigned)
+        if (signed_ok && !signerIsPublisher)
         {
-            // Reaches here both when the signer's organization is not "Microsoft Corporation" and
-            // when the signer information couldn't be read from the verified state at all; the
-            // wording covers both so it isn't misread as "a specific, known non-Microsoft signer".
-            Logger::error(L"Installer '{}' is Authenticode-signed but its signer could not be confirmed as Microsoft Corporation; refusing to run it elevated", installerPath);
+            // Reaches here both when the signer's organization is not "anpho" and when the signer
+            // information couldn't be read from the verified state at all; the wording covers both
+            // so it isn't misread as "a specific, known foreign signer".
+            Logger::error(L"Installer '{}' is Authenticode-signed but its signer could not be confirmed as the Peek2 publisher; refusing to run it", installerPath);
             return false;
         }
 
-        // Reject only a chain that is DEFINITIVELY revoked per locally cached revocation data;
-        // offline/unknown is treated as not-revoked so offline updates still succeed.
-        if (cached_revocation_says_revoked(installerPath, verifiedFileHandle))
+        if (unsigned_file)
         {
-            Logger::error(L"Installer '{}' certificate chain is revoked; refusing to run it elevated", installerPath);
-            return false;
+            if (PEEK2_REQUIRE_AUTHENTICODE_SIGNATURE)
+            {
+                Logger::error(L"Installer '{}' is not Authenticode-signed, which this build requires; refusing to run it", installerPath);
+                return false;
+            }
+            // Accepted by policy (Peek2 releases are unsigned), but only together with the identity
+            // pinning below: the signature cannot vouch for the binary, so its identity must.
+            Logger::warn(L"Installer '{}' is not Authenticode-signed; relying on identity pinning instead", installerPath);
         }
 
-        // Identity pinning: confirm this is the PowerToys installer, not merely any Microsoft-signed
-        // binary, so a different Microsoft-signed installer/tool can't be used for a confused-deputy
-        // elevation.
-        if (!is_expected_powertoys_installer(installerPath))
+        if (signed_ok)
         {
-            Logger::error(L"Installer '{}' is Microsoft-signed but is not the PowerToys installer; refusing to run it elevated", installerPath);
+            // Reject only a chain that is DEFINITIVELY revoked per locally cached revocation data;
+            // offline/unknown is treated as not-revoked so offline updates still succeed.
+            if (cached_revocation_says_revoked(installerPath, verifiedFileHandle))
+            {
+                Logger::error(L"Installer '{}' certificate chain is revoked; refusing to run it", installerPath);
+                return false;
+            }
+        }
+
+        // Identity pinning is mandatory on every path: it is the only anchor available for an
+        // unsigned release, and it stops a differently-named or differently-built binary from being
+        // launched by the updater even when it carries a valid signature.
+        if (!is_expected_peek2_installer(installerPath))
+        {
+            Logger::error(L"Installer '{}' is not the Peek2 installer; refusing to run it", installerPath);
             return false;
         }
 

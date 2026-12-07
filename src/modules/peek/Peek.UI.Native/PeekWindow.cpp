@@ -1023,14 +1023,25 @@ void PeekWindow::ResizeToPreview()
     RECT frame{ 0, 0, 0, 0 };
     AdjustWindowRectExForDpi(&frame, style, FALSE, exstyle, dpi);
 
+    // The caption is part of the client area (see OnNcCalcSize), so only the resize
+    // borders are lost to the non-client area. Counting the caption as well would make
+    // the window shorter than the content needs and leave a black bar around the picture.
+    const int border_width = frame.right - frame.left;
+    const int border_height =
+        (frame.bottom - frame.top) - GetSystemMetricsForDpi(SM_CYCAPTION, dpi);
+    const int bar = m_titlebar.Height(m_hWnd);
+
     SIZE available{};
-    available.cx = std::max<LONG>(1, work_area.cx - (frame.right - frame.left));
-    available.cy = std::max<LONG>(1, work_area.cy - (frame.bottom - frame.top) - m_titlebar.Height(m_hWnd));
+    available.cx = std::max<LONG>(1, work_area.cx - border_width);
+    available.cy = std::max<LONG>(1, work_area.cy - border_height - bar);
 
     const SIZE client = m_preview.FitToArea(available);
 
-    RECT rect{ 0, 0, client.cx, client.cy };
+    // The client area holds the title bar as well, so it is asked for the content plus
+    // the bar. AdjustWindowRectExForDpi adds the caption that the window does not have.
+    RECT rect{ 0, 0, client.cx, client.cy + bar };
     AdjustWindowRectExForDpi(&rect, style, FALSE, exstyle, dpi);
+    rect.bottom -= GetSystemMetricsForDpi(SM_CYCAPTION, dpi);
 
     const int width = rect.right - rect.left;
     const int height = rect.bottom - rect.top;

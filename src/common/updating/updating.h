@@ -33,6 +33,8 @@ namespace updating
     void cleanup_updates();
 
     // non-localized
-    constexpr inline std::wstring_view INSTALLER_FILENAME_PATTERN = L"powertoyssetup";
-    constexpr inline std::wstring_view INSTALLER_FILENAME_PATTERN_USER = L"powertoysusersetup";
+    // The release ships a single setup executable for every install scope, so both names
+    // resolve to it. The architecture is matched separately by the caller.
+    constexpr inline std::wstring_view INSTALLER_FILENAME_PATTERN = L"peek2_setup";
+    constexpr inline std::wstring_view INSTALLER_FILENAME_PATTERN_USER = L"peek2_setup";
 }
