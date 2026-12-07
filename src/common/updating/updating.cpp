@@ -58,6 +58,11 @@ namespace updating
 
         for (const auto asset_extension : asset_extensions)
         {
+            // An asset that names the architecture wins. A release that ships a single
+            // architecture-neutral installer is accepted as a fallback, otherwise the
+            // release would be reported as a network error and never offered.
+            std::optional<std::pair<Uri, std::wstring>> architecture_neutral;
+
             for (auto asset_elem : release_object.GetNamedArray(L"assets"))
             {
                 auto asset{ asset_elem.GetObjectW() };
@@ -65,13 +70,27 @@ namespace updating
                 std::transform(begin(filename_lower), end(filename_lower), begin(filename_lower), ::towlower);
 
                 const bool extension_matched = filename_lower.ends_with(asset_extension);
-                const bool architecture_matched = filename_lower.find(required_architecture) != std::wstring::npos;
                 const bool filename_matched = filename_lower.find(required_filename_pattern) != std::wstring::npos;
-                const bool asset_matched = extension_matched && architecture_matched && filename_matched;
-                if (asset_matched)
+                if (!extension_matched || !filename_matched)
                 {
-                    return std::make_pair(Uri{ asset.GetNamedString(L"browser_download_url") }, std::move(filename_lower));
+                    continue;
                 }
+
+                auto candidate = std::make_pair(Uri{ asset.GetNamedString(L"browser_download_url") }, filename_lower);
+                if (filename_lower.find(required_architecture) != std::wstring::npos)
+                {
+                    return candidate;
+                }
+
+                if (!architecture_neutral)
+                {
+                    architecture_neutral = std::move(candidate);
+                }
+            }
+
+            if (architecture_neutral)
+            {
+                return *architecture_neutral;
             }
         }
 

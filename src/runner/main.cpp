@@ -11,6 +11,7 @@
 #include "RestartManagement.h"
 #include "Generated files/resource.h"
 #include "settings_telemetry.h"
+#include "auto_start_helper.h"
 
 #include <common/comUtils/comUtils.h>
 #include <common/display/dpi_aware.h>
@@ -444,8 +445,7 @@ toast_notification_handler_result toast_notification_handler(const std::wstring_
     }
     else if (param.starts_with(update_now))
     {
-        std::wstring args{ cmdArg::UPDATE_NOW_LAUNCH_STAGE1 };
-        LaunchPowerToysUpdate(args.c_str());
+        LaunchPeekUpdate();
         return toast_notification_handler_result::exit_success;
     }
     else if (param == couldnt_toggle_powerpreview_modules_disable)
@@ -546,11 +546,47 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
         iss >> settings_window;
     }
 
+    // Auto-start switches used by the settings dialog. They are handled before the
+    // single-instance check: the dialog asks the runner to register the logon task, and the
+    // answer must come back even when another instance already holds the mutex.
+    if (cmdLine.find("--set-autostart") != std::string::npos ||
+        cmdLine.find("--clear-autostart") != std::string::npos ||
+        cmdLine.find("--autostart-status") != std::string::npos)
+    {
+        bool handled = false;
+        if (cmdLine.find("--autostart-status") != std::string::npos)
+        {
+            handled = is_auto_start_task_active_for_this_user();
+        }
+        else if (cmdLine.find("--clear-autostart") != std::string::npos)
+        {
+            handled = delete_auto_start_task_for_this_user();
+        }
+        else
+        {
+            handled = create_auto_start_task_for_this_user(false);
+        }
+
+        Logger::info("Auto-start request handled: {}", handled);
+        return handled ? 0 : 1;
+    }
+
+    // Drop the logon entry that older versions wrote to the per-user Run key. The Task
+    // Scheduler task is the only mechanism now, so the stale value would start a second
+    // runner at every logon.
+    remove_legacy_run_key_auto_start();
+
     // Check if another instance is already running.
     wil::unique_mutex_nothrow msi_mutex = create_msi_mutex();
     if (!msi_mutex)
     {
-        open_menu_from_another_instance(settings_window);
+        // A silent start comes from the logon entry. When another instance already runs,
+        // asking it to open the dashboard would put the settings window on screen at every
+        // login, which is exactly what the silent start has to prevent.
+        if (!silent)
+        {
+            open_menu_from_another_instance(settings_window);
+        }
         return 0;
     }
 
@@ -570,8 +606,11 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
     {
         std::wstring last_version_run = PTSettingsHelper::get_last_version_run();
         const auto product_version = get_product_version();
-        openScoobe = product_version != last_version_run;
-        showRestartNotificationAfterUpdate = openScoobe;
+        // Peek2 has no "what's new" page: a version change used to open the settings window
+        // (and ask for a reboot) on the first launch after every update, which the user reads
+        // as a spurious settings popup. Only the version record is updated now.
+        openScoobe = false;
+        showRestartNotificationAfterUpdate = false;
         Logger::info(L"Scoobe: product_version={} last_version_run={}", product_version, last_version_run);
     }
     catch (const std::exception& e)
