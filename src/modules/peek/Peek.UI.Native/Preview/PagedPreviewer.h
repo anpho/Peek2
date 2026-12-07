@@ -101,6 +101,7 @@ private:
     void ReleaseThumbnails();
     void ReleasePage();
     void ResetAttemptState();
+    bool SelectPage(size_t index);
     void EnsurePageBitmap();
     void EnsureThumbnail(size_t index);
     void StartWorker();

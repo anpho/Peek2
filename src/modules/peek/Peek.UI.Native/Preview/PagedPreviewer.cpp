@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "PagedPreviewer.h"
+#include "PreviewHost.h"
 #include "Trace.h"
 
 #include <algorithm>
@@ -249,6 +250,39 @@ void PagedPreviewer::ReleasePage()
     m_page_render_height = 0;
     m_page_token = 0;
     ResetAttemptState();
+}
+
+bool PagedPreviewer::SelectPage(size_t index)
+{
+    if (index >= m_page_count || index == m_current_page)
+    {
+        return false;
+    }
+
+    const SIZE before = PageNaturalSize(m_current_page);
+    const SIZE after = PageNaturalSize(index);
+
+    // The old page bitmap must not be stretched into the new page's rectangle while the
+    // worker renders. Drop it and its generation token; Paint shows the page-sized canvas
+    // until the new bitmap arrives.
+    ReleasePage();
+
+    m_current_page = index;
+    m_pan_x = 0;
+    m_pan_y = 0;
+    m_zoom = 1.0;
+    EnsureThumbnailVisible(index);
+
+    if (before.cx != after.cx || before.cy != after.cy)
+    {
+        const HWND host = m_notify_hwnd.load();
+        if (host && ::IsWindow(host))
+        {
+            ::PostMessageW(host, PreviewHost::SizeChangedMessage(), 0, 0);
+        }
+    }
+
+    return true;
 }
 
 void PagedPreviewer::ResetAttemptState()
@@ -873,12 +907,7 @@ bool PagedPreviewer::Scroll(int steps, POINT cursor)
         wanted = m_current_page - 1;
     }
 
-    m_current_page = wanted;
-    m_pan_x = 0;
-    m_pan_y = 0;
-    m_zoom = 1.0;
-    EnsureThumbnailVisible(m_current_page);
-    return true;
+    return SelectPage(wanted);
 }
 
 void PagedPreviewer::EnsureThumbnailVisible(size_t index)
@@ -1052,14 +1081,7 @@ bool PagedPreviewer::OnPointerDown(POINT point)
             const RECT slot{ strip.left, y, strip.right, y + height };
             if (point.y >= slot.top && point.y < slot.bottom)
             {
-                if (index != m_current_page)
-                {
-                    m_current_page = index;
-                    m_pan_x = 0;
-                    m_pan_y = 0;
-                    m_zoom = 1.0;
-                }
-
+                SelectPage(index);
                 return true;
             }
 
