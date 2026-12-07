@@ -1,5 +1,9 @@
 #pragma once
 
+#include <atlctrls.h>
+
+#include <string>
+
 // Floating playback controls for the media preview.
 //
 // The bar is a separate top level window that floats above the preview: a play/pause button,
@@ -44,7 +48,7 @@ public:
     void Layout();
 
     // Extra actions shown to the right of the playback controls.
-    void SetActions(bool open_with, bool pinned);
+    void SetActions(bool open_with, bool pinned, const std::wstring& open_with_text);
 
     void Show();
     void Hide();
@@ -99,6 +103,9 @@ private:
     void UpdateState();
     void ShowSpeedMenu();
     void SeekToPoint(POINT point);
+    void RebuildTooltips();
+    void UpdateTooltips();
+    std::wstring TooltipText(Part part) const;
 
     int OnCreate(LPCREATESTRUCT);
     BOOL OnEraseBackground(HDC);
@@ -126,6 +133,8 @@ private:
     bool m_playing = false;
     bool m_open_with = false;
     bool m_pinned = false;
+    std::wstring m_open_with_text;
+    CToolTipCtrl m_tooltip;
     UINT m_dpi = 96;
 
     // Off screen surface the bar is drawn into. It is handed to UpdateLayeredWindow, which
@@ -136,6 +145,8 @@ private:
     void* m_surface_bits = nullptr;
     int m_surface_width = 0;
     int m_surface_height = 0;
+    int m_tooltip_width = 0;
+    int m_tooltip_height = 0;
 
     RECT m_play_rect{};
     RECT m_time_rect{};

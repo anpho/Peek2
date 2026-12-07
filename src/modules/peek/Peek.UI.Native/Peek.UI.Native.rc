@@ -94,6 +94,11 @@ BEGIN
     46 "Encoding: {0}"
     47 "Detected: {0}"
     48 "Showing first {0} of {1}"
+    49 "Play"
+    50 "Pause"
+    51 "Seek"
+    52 "Playback speed: {0}x"
+    53 "File header information"
 END
 
 STRINGTABLE
@@ -147,6 +152,11 @@ BEGIN
     46 "编码：{0}"
     47 "检测结果：{0}"
     48 "仅显示前 {0}（共 {1}）"
+    49 "播放"
+    50 "暂停"
+    51 "跳转"
+    52 "播放速度：{0}x"
+    53 "文件头部信息"
 END
 
 1 VERSIONINFO

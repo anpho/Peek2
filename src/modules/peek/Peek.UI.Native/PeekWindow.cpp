@@ -180,6 +180,9 @@ bool PeekWindow::Create(const PeekSettings& settings)
     if (!CWindowImpl::Create(nullptr,
                              initial,
                              L"Peek",
+                             // The size mode is applied after the previewer is known:
+                             // the plain information preview is fixed, rich previews
+                             // keep the normal sizing border.
                              WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                              WS_EX_APPWINDOW))
     {
@@ -472,10 +475,15 @@ LRESULT PeekWindow::OnSysCommand(UINT, WPARAM wparam, LPARAM, BOOL& handled)
         Rotate(1);
         handled = TRUE;
         return 0;
-    case SC_MAXIMIZE:
     case SC_SIZE:
-        // Maximizing or sizing from the system menu is an explicit size choice.
+    case SC_MAXIMIZE:
+        // Sizing or maximizing is an explicit size choice.
         m_user_sized = true;
+        handled = FALSE;
+        return 0;
+    case SC_RESTORE:
+        // Restoring a maximized preview returns to the content-sized window.
+        m_user_sized = false;
         handled = FALSE;
         return 0;
     default:
@@ -621,6 +629,34 @@ void PeekWindow::Hide()
     UpdateSystemMenu();
 }
 
+void PeekWindow::ApplyWindowSizeMode()
+{
+    if (!IsWindow())
+    {
+        return;
+    }
+
+    const LONG_PTR style = GetWindowLongPtrW(GWL_STYLE);
+    const bool fixed = m_preview.WantsFixedSizeWindow();
+    const LONG_PTR wanted = fixed
+                                ? (style & ~static_cast<LONG_PTR>(WS_THICKFRAME))
+                                : (style | static_cast<LONG_PTR>(WS_THICKFRAME));
+
+    if (fixed && (style & static_cast<LONG_PTR>(WS_THICKFRAME)))
+    {
+        // A size chosen for a rich preview must not leak into the fixed default preview.
+        m_user_sized = false;
+    }
+
+    if (wanted == style)
+    {
+        return;
+    }
+
+    SetWindowLongPtrW(GWL_STYLE, wanted);
+    SetWindowPos(nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+}
+
 void PeekWindow::RefreshPreview()
 {
     // The resolution of the monitor the preview appears on decides the size of a
@@ -636,6 +672,7 @@ void PeekWindow::RefreshPreview()
         m_preview.SetItem(m_items[m_index]);
     }
 
+    ApplyWindowSizeMode();
     UpdateSystemMenu();
 }
 
@@ -697,13 +734,16 @@ void PeekWindow::UpdateToolbarState()
 {
     const bool open_with = !m_open_with_app.empty();
     const bool can_rotate = m_preview.CanRotate();
+    const std::wstring open_with_text = open_with
+                                           ? i18n::Format(StringId::TooltipOpenWith, m_open_with_app)
+                                           : i18n::Get(StringId::MenuOpenWith);
 
     // Media already has a bottom control bar. Its extra actions are merged into that bar,
     // so the top-right floating toolbar must not appear at all.
     const bool media = m_preview.HasMediaPreviewer();
     if (media)
     {
-        m_preview.SetPreviewActions(open_with, m_pinned);
+        m_preview.SetPreviewActions(open_with, m_pinned, open_with_text);
         m_toolbar.Show(false);
         return;
     }
@@ -713,6 +753,7 @@ void PeekWindow::UpdateToolbarState()
     state.can_rotate = can_rotate;
     state.pinned = m_pinned;
     state.dark = m_dark_mode;
+    state.open_with_text = open_with_text;
     m_toolbar.SetState(state);
 }
 

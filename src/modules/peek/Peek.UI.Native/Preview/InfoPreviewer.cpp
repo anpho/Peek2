@@ -2,6 +2,8 @@
 #include "InfoPreviewer.h"
 #include "FileTypeDetector.h"
 
+#include <array>
+#include <fstream>
 #include <functional>
 #include <sstream>
 
@@ -10,6 +12,49 @@ namespace
     // Report progress every N files. Batching keeps the message queue from
     // filling up on a folder with hundreds of thousands of entries.
     constexpr unsigned long long kProgressBatchSize = 64;
+
+    std::wstring HexHeaderLine(const std::vector<uint8_t>& bytes, size_t row)
+    {
+        wchar_t offset[32]{};
+        swprintf_s(offset, L"%08zX  ", row * 16);
+
+        std::wstring line = offset;
+        for (size_t i = 0; i < 16; ++i)
+        {
+            const size_t index = row * 16 + i;
+            if (index < bytes.size())
+            {
+                wchar_t value[8]{};
+                swprintf_s(value, L"%02X ", bytes[index]);
+                line += value;
+            }
+            else
+            {
+                line += L"   ";
+            }
+
+            if (i == 7)
+            {
+                line += L' ';
+            }
+        }
+
+        line += L" |";
+        for (size_t i = 0; i < 16; ++i)
+        {
+            const size_t index = row * 16 + i;
+            if (index >= bytes.size())
+            {
+                line += L' ';
+                continue;
+            }
+
+            const uint8_t value = bytes[index];
+            line += (value >= 0x20 && value <= 0x7E) ? static_cast<wchar_t>(value) : L'.';
+        }
+        line += L'|';
+        return line;
+    }
 
     std::wstring FormatBytes(unsigned long long bytes)
     {
@@ -208,6 +253,8 @@ bool InfoPreviewer::Load(const FileItem& item)
     m_mime_text.clear();
     m_encoding_text.clear();
     m_detection_text.clear();
+    m_show_binary_header = false;
+    m_binary_header.clear();
 
     if (item.is_folder)
     {
@@ -241,9 +288,23 @@ bool InfoPreviewer::Load(const FileItem& item)
         {
             m_encoding_text = i18n::Format(StringId::EncodingFormat, detected.encoding);
         }
-        if (!detected.detection.empty())
+        if (!detected.detection.empty() && detected.detection != L"Binary data")
         {
             m_detection_text = i18n::Format(StringId::DetectedFormat, detected.detection);
+        }
+
+        if (detected.detection == L"Binary data")
+        {
+            m_show_binary_header = true;
+            std::ifstream input(item.path, std::ios::binary);
+            if (input)
+            {
+                std::array<char, 64> buffer{};
+                input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+                const auto read = static_cast<size_t>(input.gcount());
+                m_binary_header.assign(reinterpret_cast<const uint8_t*>(buffer.data()),
+                                       reinterpret_cast<const uint8_t*>(buffer.data()) + read);
+            }
         }
     }
 
@@ -260,6 +321,83 @@ bool InfoPreviewer::Load(const FileItem& item)
 SIZE InfoPreviewer::PreferredSize() const
 {
     return { 960, 600 };
+}
+
+void InfoPreviewer::DrawBinaryHeader(HDC dc, const RECT& client, UINT dpi, int top) const
+{
+    if (!m_show_binary_header || m_binary_header.empty())
+    {
+        return;
+    }
+
+    const auto scale = [dpi](int value) { return MulDiv(value, static_cast<int>(dpi), 96); };
+    const int padding = scale(32);
+    const int inner = scale(14);
+    const int title_height = scale(20);
+    const int line_height = scale(21);
+    const int gap = scale(8);
+    const size_t rows = std::min<size_t>(4, (m_binary_header.size() + 15) / 16);
+
+    const int left = client.left + padding;
+    const int right = client.right - padding;
+    const int panel_top = top + scale(10);
+    const int panel_bottom = panel_top + inner * 2 + title_height + gap +
+                             static_cast<int>(rows) * line_height + gap + title_height;
+
+    HBRUSH panel = CreateSolidBrush(RGB(248, 248, 250));
+    if (panel)
+    {
+        RECT panel_rect{ left, panel_top, right, panel_bottom };
+        FillRect(dc, &panel_rect, panel);
+        DeleteObject(panel);
+    }
+
+    HPEN border = CreatePen(PS_SOLID, 1, RGB(220, 220, 226));
+    const HGDIOBJ old_pen = SelectObject(dc, border);
+    const HGDIOBJ old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+    RoundRect(dc, left, panel_top, right, panel_bottom, scale(6), scale(6));
+    SelectObject(dc, old_brush);
+    SelectObject(dc, old_pen);
+    if (border)
+    {
+        DeleteObject(border);
+    }
+
+    HFONT title_font = CreateUiFont(dpi, 12, FW_SEMIBOLD, L"Segoe UI");
+    const HGDIOBJ previous = SelectObject(dc, title_font);
+    SetTextColor(dc, RGB(70, 70, 78));
+    RECT title{ left + inner, panel_top + inner, right - inner, panel_top + inner + title_height };
+    const std::wstring& heading = i18n::Get(StringId::FileHeaderInfo);
+    DrawTextW(dc, heading.c_str(), -1, &title, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+
+    HFONT mono = CreateUiFont(dpi, 11, FW_NORMAL, L"Consolas");
+    SelectObject(dc, mono);
+    SetTextColor(dc, RGB(45, 45, 52));
+
+    int y = title.bottom + gap;
+    for (size_t row = 0; row < rows; ++row)
+    {
+        const std::wstring line = HexHeaderLine(m_binary_header, row);
+        RECT rect{ left + inner, y, right - inner, y + line_height };
+        DrawTextW(dc, line.c_str(), -1, &rect, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+        y += line_height;
+    }
+
+    SelectObject(dc, title_font);
+    SetTextColor(dc, RGB(120, 120, 128));
+    y += gap;
+    RECT ellipsis{ left + inner, y, right - inner, y + title_height };
+    DrawTextW(dc, L"…", -1, &ellipsis, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+
+    SelectObject(dc, previous);
+    if (mono)
+    {
+        DeleteObject(mono);
+    }
+    if (title_font)
+    {
+        DeleteObject(title_font);
+    }
 }
 
 void InfoPreviewer::Paint(HDC dc, const RECT& client)
@@ -380,6 +518,8 @@ void InfoPreviewer::Paint(HDC dc, const RECT& client)
     {
         draw_line(i18n::Format(StringId::ModifiedFormat, m_modified_text));
     }
+
+    DrawBinaryHeader(dc, client, dpi, line);
 
     if (!m_item.path.empty())
     {

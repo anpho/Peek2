@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "ActionToolbar.h"
+#include "Localization.h"
 
 namespace
 {
@@ -66,14 +67,38 @@ namespace
     }
 }
 
+ActionToolbar::~ActionToolbar()
+{
+    if (m_tooltip.IsWindow())
+    {
+        m_tooltip.DestroyWindow();
+    }
+    if (m_glyph_font)
+    {
+        DeleteObject(m_glyph_font);
+    }
+}
+
 bool ActionToolbar::Create(HWND parent)
 {
     RECT initial{ 0, 0, 0, 0 };
-    return CWindowImpl<ActionToolbar>::Create(parent,
-                                              initial,
-                                              nullptr,
-                                              WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
-                                              0) != nullptr;
+    if (!CWindowImpl<ActionToolbar>::Create(parent,
+                                            initial,
+                                            nullptr,
+                                            WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
+                                            0))
+    {
+        return false;
+    }
+
+    m_tooltip.Create(m_hWnd,
+                     nullptr,
+                     nullptr,
+                     TTS_NOPREFIX | TTS_ALWAYSTIP,
+                     WS_EX_TOPMOST);
+    m_tooltip.SetDelayTime(TTDT_INITIAL, 350);
+    m_tooltip.SetMaxTipWidth(Scale(220));
+    return true;
 }
 
 void ActionToolbar::SetCallback(std::function<void(Part)> callback)
@@ -129,7 +154,8 @@ void ActionToolbar::SetState(const State& state)
     const bool changed = state.open_with != m_state.open_with ||
                          state.can_rotate != m_state.can_rotate ||
                          state.pinned != m_state.pinned ||
-                         state.dark != m_state.dark;
+                         state.dark != m_state.dark ||
+                         state.open_with_text != m_state.open_with_text;
     m_state = state;
     if (!IsWindow() || !changed)
     {
@@ -210,6 +236,52 @@ void ActionToolbar::Layout()
     }
 
     InvalidateRect(nullptr, FALSE);
+    RebuildTooltips();
+}
+
+void ActionToolbar::RebuildTooltips()
+{
+    if (!m_tooltip.IsWindow())
+    {
+        return;
+    }
+
+    for (const auto& slot : m_slots)
+    {
+        const UINT_PTR id = static_cast<UINT_PTR>(slot.part) + 1;
+        m_tooltip.DelTool(m_hWnd, id);
+
+        TOOLINFOW info{};
+        info.cbSize = sizeof(info);
+        info.uFlags = TTF_SUBCLASS;
+        info.hwnd = m_hWnd;
+        info.uId = id;
+        info.rect = slot.rect;
+        std::vector<wchar_t> text;
+        const std::wstring value = TooltipText(slot.part);
+        text.assign(value.begin(), value.end());
+        text.push_back(L'\0');
+        info.lpszText = text.data();
+        m_tooltip.AddTool(&info);
+    }
+}
+
+std::wstring ActionToolbar::TooltipText(Part part) const
+{
+    switch (part)
+    {
+    case Part::OpenWith:
+        return m_state.open_with_text.empty() ? i18n::Get(StringId::MenuOpenWith)
+                                              : m_state.open_with_text;
+    case Part::Pin:
+        return i18n::Get(m_state.pinned ? StringId::TooltipUnpin : StringId::TooltipPin);
+    case Part::RotateLeft:
+        return i18n::Get(StringId::TooltipRotateLeft);
+    case Part::RotateRight:
+        return i18n::Get(StringId::TooltipRotateRight);
+    default:
+        return {};
+    }
 }
 
 ActionToolbar::Part ActionToolbar::HitTest(POINT point) const

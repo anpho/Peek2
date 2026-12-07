@@ -6,6 +6,7 @@
 #include <atomic>
 #include <functional>
 #include <mutex>
+#include <string>
 #include <thread>
 
 class VideoFrameSurface;
@@ -36,7 +37,7 @@ public:
     void SetAutoPlay(bool auto_play) { m_auto_play = auto_play; }
 
     // Called by the host when the available window actions change.
-    void SetActions(bool open_with, bool pinned);
+    void SetActions(bool open_with, bool pinned, const std::wstring& open_with_text);
 
     // Set by the host so the media bar can invoke window actions.
     void SetActionCallback(std::function<void(int)> callback) { m_action_callback = std::move(callback); }

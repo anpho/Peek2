@@ -1097,11 +1097,13 @@ void MediaPreviewer::OnSetPlaybackRate(double rate)
     }
 }
 
-void MediaPreviewer::SetActions(bool open_with, bool pinned)
+void MediaPreviewer::SetActions(bool open_with,
+                                bool pinned,
+                                const std::wstring& open_with_text)
 {
     if (m_control_bar)
     {
-        m_control_bar->SetActions(open_with, pinned);
+        m_control_bar->SetActions(open_with, pinned, open_with_text);
     }
 }
 

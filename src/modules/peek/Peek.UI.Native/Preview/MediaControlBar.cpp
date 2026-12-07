@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "MediaControlBar.h"
+#include "Localization.h"
 
 #include <cmath>
 
@@ -69,6 +70,10 @@ namespace
 
 MediaControlBar::~MediaControlBar()
 {
+    if (m_tooltip.IsWindow())
+    {
+        m_tooltip.DestroyWindow();
+    }
     ReleaseSurface();
 }
 
@@ -103,6 +108,14 @@ int MediaControlBar::OnCreate(LPCREATESTRUCT)
 {
     const UINT dpi = GetDpiForWindow(m_hWnd);
     m_dpi = dpi == 0 ? 96 : dpi;
+
+    m_tooltip.Create(m_hWnd,
+                     nullptr,
+                     nullptr,
+                     TTS_NOPREFIX | TTS_ALWAYSTIP,
+                     WS_EX_TOPMOST);
+    m_tooltip.SetDelayTime(TTDT_INITIAL, 350);
+    m_tooltip.SetMaxTipWidth(Scale(220));
     return 0;
 }
 
@@ -311,19 +324,115 @@ void MediaControlBar::Layout()
     }
 
     Render();
+
+    if (width != m_tooltip_width || height != m_tooltip_height)
+    {
+        m_tooltip_width = width;
+        m_tooltip_height = height;
+        RebuildTooltips();
+    }
 }
 
-void MediaControlBar::SetActions(bool open_with, bool pinned)
+void MediaControlBar::RebuildTooltips()
 {
-    if (m_open_with == open_with && m_pinned == pinned)
+    if (!m_tooltip.IsWindow())
+    {
+        return;
+    }
+
+    struct Tool
+    {
+        Part part;
+        RECT rect;
+    };
+
+    const Tool tools[] = {
+        { Part::PlayPause, m_play_rect },
+        { Part::Progress, m_progress_rect },
+        { Part::Speed, m_speed_rect },
+        { Part::OpenWith, m_open_with_rect },
+        { Part::Pin, m_pin_rect },
+    };
+
+    for (const auto& tool : tools)
+    {
+        if (tool.rect.left >= tool.rect.right)
+        {
+            continue;
+        }
+
+        const UINT_PTR id = static_cast<UINT_PTR>(tool.part) + 1;
+        m_tooltip.DelTool(m_hWnd, id);
+
+        TOOLINFOW info{};
+        info.cbSize = sizeof(info);
+        info.uFlags = TTF_SUBCLASS;
+        info.hwnd = m_hWnd;
+        info.uId = id;
+        info.rect = tool.rect;
+        std::vector<wchar_t> text;
+        const std::wstring value = TooltipText(tool.part);
+        text.assign(value.begin(), value.end());
+        text.push_back(L'\0');
+        info.lpszText = text.data();
+        m_tooltip.AddTool(&info);
+    }
+}
+
+std::wstring MediaControlBar::TooltipText(Part part) const
+{
+    switch (part)
+    {
+    case Part::PlayPause:
+        return i18n::Get(m_playing ? StringId::TooltipPause : StringId::TooltipPlay);
+    case Part::Progress:
+        return i18n::Get(StringId::TooltipSeek);
+    case Part::Speed:
+    {
+        wchar_t rate[32];
+        swprintf_s(rate, L"%g", m_rate);
+        return i18n::Format(StringId::TooltipSpeed, std::wstring(rate));
+    }
+    case Part::OpenWith:
+        return m_open_with_text.empty() ? i18n::Get(StringId::MenuOpenWith) : m_open_with_text;
+    case Part::Pin:
+        return i18n::Get(m_pinned ? StringId::TooltipUnpin : StringId::TooltipPin);
+    default:
+        return {};
+    }
+}
+
+void MediaControlBar::UpdateTooltips()
+{
+    if (!m_tooltip.IsWindow())
+    {
+        return;
+    }
+
+    const Part dynamic_parts[] = { Part::PlayPause, Part::Speed };
+    for (Part part : dynamic_parts)
+    {
+        std::wstring text = TooltipText(part);
+        m_tooltip.UpdateTipText(text.c_str(), m_hWnd, static_cast<UINT_PTR>(part) + 1);
+    }
+}
+
+void MediaControlBar::SetActions(bool open_with,
+                                 bool pinned,
+                                 const std::wstring& open_with_text)
+{
+    if (m_open_with == open_with && m_pinned == pinned &&
+        m_open_with_text == open_with_text)
     {
         return;
     }
 
     m_open_with = open_with;
     m_pinned = pinned;
+    m_open_with_text = open_with_text;
     // Layout only redraws the surface; visibility belongs to Show/Hide.
     Layout();
+    RebuildTooltips();
 }
 
 void MediaControlBar::Render()
@@ -557,6 +666,7 @@ void MediaControlBar::UpdateState()
     m_position = m_delegate->CurrentTime();
 
     Layout();
+    UpdateTooltips();
 }
 
 BOOL MediaControlBar::OnEraseBackground(HDC)
@@ -817,8 +927,20 @@ void MediaControlBar::OnCaptureChanged(HWND)
     m_dragging = false;
 }
 
-void MediaControlBar::OnMouseMove(UINT, CPoint point)
+void MediaControlBar::OnMouseMove(UINT flags, CPoint point)
 {
+    if (m_tooltip.IsWindow())
+    {
+        MSG message{};
+        message.hwnd = m_hWnd;
+        message.message = WM_MOUSEMOVE;
+        message.wParam = flags;
+        message.lParam = MAKELPARAM(point.x, point.y);
+        message.time = GetMessageTime();
+        GetCursorPos(&message.pt);
+        m_tooltip.RelayEvent(&message);
+    }
+
     if (!m_mouse_tracked)
     {
         TRACKMOUSEEVENT track{ sizeof(track), TME_LEAVE, m_hWnd, 0 };

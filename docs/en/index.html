@@ -246,7 +246,7 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                 <a class="button" href="https://github.com/anpho/Peek2">View source</a>
             </div>
             <p style="margin:.8rem 0 0;color:var(--fg-soft);font-size:.9rem">
-                Current version <strong>0.1.3</strong> · See <a href="https://github.com/anpho/Peek2/releases">all releases</a> and the <a href="https://github.com/anpho/Peek2/blob/main/doc/release-notes/v0.1.3.md">release notes</a>.
+                Current version <strong>0.1.5</strong> · See <a href="https://github.com/anpho/Peek2/releases">all releases</a> and the <a href="https://github.com/anpho/Peek2/blob/main/doc/release-notes/v0.1.5.md">release notes</a>.
             </p>
         </div>
         <div class="shot">
@@ -430,13 +430,13 @@ cd Peek2
 .\tools\build\build-essentials.cmd
 
 # Optional: set the version; otherwise the current value in src\Version.props is used
-.\tools\build\versionSetting.ps1 -versionNumber 0.1.3 -DevEnvironment 'Local'
+.\tools\build\versionSetting.ps1 -versionNumber 0.1.5 -DevEnvironment 'Local'
 
 # Build the whole solution (including the Shell extension)
 .\tools\build\build.ps1 -Platform x64 -Configuration Release
 
 # Build the installer (pass the same version if set above; otherwise omit -Version)
-.\tools\build\build-installer.ps1 -Platform x64 -Configuration Release -Version 0.1.3 -Force -SkipBuild
+.\tools\build\build-installer.ps1 -Platform x64 -Configuration Release -Version 0.1.5 -Force -SkipBuild
 
 # Package the release files (peek2.zip and peek2_setup.exe)
 .\tools\build\package-release.ps1 -Platform x64 -Configuration Release</code></pre>

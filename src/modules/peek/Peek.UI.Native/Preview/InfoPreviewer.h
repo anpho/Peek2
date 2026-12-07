@@ -4,7 +4,9 @@
 #include "Localization.h"
 
 #include <atomic>
+#include <cstdint>
 #include <thread>
+#include <vector>
 
 class InfoPreviewer final : public IPreviewer
 {
@@ -13,6 +15,7 @@ public:
     ~InfoPreviewer() override;
 
     bool Load(const FileItem& item) override;
+    bool WantsFixedSizeWindow() const override { return true; }
     SIZE PreferredSize() const override;
     void Paint(HDC dc, const RECT& client) override;
 
@@ -32,6 +35,8 @@ private:
     std::wstring m_mime_text;
     std::wstring m_encoding_text;
     std::wstring m_detection_text;
+    bool m_show_binary_header = false;
+    std::vector<uint8_t> m_binary_header;
 
     // Folder statistics are computed on a worker thread and published through
     // atomics. The worker posts a refresh message as it goes, so a large folder
@@ -45,6 +50,7 @@ private:
     std::atomic_bool m_stats_done{ false };
 
     void ReleaseIcon();
+    void DrawBinaryHeader(HDC dc, const RECT& client, UINT dpi, int top) const;
     void StopStats();
     void StartFolderStats();
 };
