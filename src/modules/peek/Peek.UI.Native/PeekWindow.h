@@ -27,6 +27,7 @@ public:
         MSG_WM_CREATE(OnCreate)
         MSG_WM_DESTROY(OnDestroy)
         MSG_WM_SIZE(OnSize)
+        MESSAGE_HANDLER(WM_EXITSIZEMOVE, OnExitSizeMove)
         MSG_WM_PAINT(OnPaint)
         MSG_WM_ERASEBKGND(OnEraseBackground)
         MSG_WM_CLOSE(OnClose)
@@ -63,6 +64,8 @@ private:
     bool m_delete_dialog_open = false;
     bool m_dark_mode = false;
     bool m_pinned = false;
+    bool m_user_sized = false;
+    bool m_programmatic_resize = false;
     bool m_pointer_inside = false;
     POINT m_last_cursor{};
     ULONGLONG m_last_toolbar_activity = 0;
@@ -77,6 +80,7 @@ private:
     int OnCreate(LPCREATESTRUCT);
     void OnDestroy();
     void OnSize(UINT, CSize);
+    LRESULT OnExitSizeMove(UINT, WPARAM, LPARAM, BOOL&);
     void OnPaint(HDC);
     BOOL OnEraseBackground(HDC);
     void OnClose();

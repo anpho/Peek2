@@ -266,6 +266,23 @@ void PeekWindow::OnSize(UINT, CSize)
     InvalidateRect(nullptr, FALSE);
 }
 
+LRESULT PeekWindow::OnExitSizeMove(UINT, WPARAM, LPARAM, BOOL& handled)
+{
+    handled = FALSE;
+
+    // A move without a resize is not a size preference. Compare the outer size with the
+    // last size chosen by ResizeToPreview, so dragging the window alone keeps auto sizing.
+    RECT rect{};
+    if (!m_programmatic_resize && GetWindowRect(&rect))
+    {
+        const int width = rect.right - rect.left;
+        const int height = rect.bottom - rect.top;
+        m_user_sized = width != m_content_window_size.cx || height != m_content_window_size.cy;
+    }
+
+    return 0;
+}
+
 void PeekWindow::LayoutChildren()
 {
     if (!m_preview.IsWindow())
@@ -455,6 +472,12 @@ LRESULT PeekWindow::OnSysCommand(UINT, WPARAM wparam, LPARAM, BOOL& handled)
         Rotate(1);
         handled = TRUE;
         return 0;
+    case SC_MAXIMIZE:
+    case SC_SIZE:
+        // Maximizing or sizing from the system menu is an explicit size choice.
+        m_user_sized = true;
+        handled = FALSE;
+        return 0;
     default:
         handled = FALSE;
         return 0;
@@ -539,6 +562,9 @@ LRESULT PeekWindow::OnSettingChange(UINT, WPARAM, LPARAM lparam, BOOL& handled)
 void PeekWindow::ShowItems(std::vector<FileItem> items, size_t index, bool exit_on_close)
 {
     m_exit_on_close = exit_on_close;
+    // A new preview gets the default size again. Manual sizing only survives within the
+    // current preview, for example while stepping through pages or files.
+    m_user_sized = false;
     m_items = std::move(items);
     m_index = m_items.empty() ? 0 : std::min(index, m_items.size() - 1);
 
@@ -931,6 +957,12 @@ void PeekWindow::ApplySettings()
 
 void PeekWindow::ResizeToPreview()
 {
+    // A size chosen by the user is not overwritten by content changes.
+    if (IsWindow() && m_user_sized)
+    {
+        return;
+    }
+
     if (IsZoomed())
     {
         ShowWindow(SW_RESTORE);
@@ -959,9 +991,13 @@ void PeekWindow::ResizeToPreview()
     const int border_width = frame.right - frame.left;
     const int border_height = frame.bottom - frame.top;
 
+    // A freshly opened preview uses at most 80 % of the monitor's work area. The window
+    // frame is part of that limit, so subtract it after applying the fraction.
+    const SIZE default_max{ MulDiv(work_area.cx, 80, 100), MulDiv(work_area.cy, 80, 100) };
+
     SIZE available{};
-    available.cx = std::max<LONG>(1, work_area.cx - border_width);
-    available.cy = std::max<LONG>(1, work_area.cy - border_height);
+    available.cx = std::max<LONG>(1, default_max.cx - border_width);
+    available.cy = std::max<LONG>(1, default_max.cy - border_height);
 
     const SIZE client = m_preview.FitToArea(available);
 
