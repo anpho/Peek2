@@ -10,6 +10,10 @@ struct PeekSettings
     bool auto_play_media = true;
     bool log_enabled = false;
 
+    // Hidden setting in settings.json. Controls the preview window's maximum share
+    // of the monitor work area before its content is measured.
+    int default_window_size_percent = 90;
+
     static PeekSettings Load();
 
     // Full path of the Peek settings file (created on demand by Save).

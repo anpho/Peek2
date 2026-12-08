@@ -1,15 +1,12 @@
 ﻿#include "pch.h"
 #include "resource.h"
 #include "RcResource.h"
-#include <ProjectTelemetry.h>
 #include <spdlog/sinks/base_sink.h>
 #include <filesystem>
 #include <string_view>
 
 #include "../../src/common/logger/logger.h"
 #include "../../src/common/utils/MsiUtils.h"
-#include "../../src/common/version/version.h"
-#include "../../src/common/Telemetry/EtwTrace/EtwTrace.h"
 
 #include <wtsapi32.h>
 #include <processthreadsapi.h>
@@ -20,61 +17,8 @@ using namespace std;
 
 HINSTANCE DLL_HANDLE = nullptr;
 
-TRACELOGGING_DEFINE_PROVIDER(
-    g_hProvider,
-    "anpho.Peek2",
-    // {EAE10ED3-5349-40D0-A76F-A87440E4F2D1}
-    (0xeae10ed3, 0x5349, 0x40d0, 0xa7, 0x6f, 0xa8, 0x74, 0x40, 0xe4, 0xf2, 0xd1),
-    TraceLoggingOptionProjectTelemetry());
-
 const DWORD USERNAME_DOMAIN_LEN = DNLEN + UNLEN + 2; // Domain Name + '\' + User Name + '\0'
 const DWORD USERNAME_LEN = UNLEN + 1;                // User Name + '\0'
-
-constexpr inline const wchar_t *DataDiagnosticsRegKey = L"Software\\anpho\\Peek2";
-constexpr inline const wchar_t *DataDiagnosticsRegValueName = L"AllowDataDiagnostics";
-
-#define TraceLoggingWriteWrapper(provider, eventName, ...)   \
-    if (isDataDiagnosticEnabled())                           \
-    {                                                        \
-        trace.UpdateState(true);                             \
-        TraceLoggingWrite(provider, eventName, __VA_ARGS__); \
-        trace.Flush();                                       \
-        trace.UpdateState(false);                            \
-    }
-
-static Shared::Trace::ETWTrace trace{L"Peek2_Installer"};
-
-inline bool isDataDiagnosticEnabled()
-{
-    HKEY key{};
-    if (RegOpenKeyExW(HKEY_CURRENT_USER,
-                      DataDiagnosticsRegKey,
-                      0,
-                      KEY_READ,
-                      &key) != ERROR_SUCCESS)
-    {
-        return false;
-    }
-
-    DWORD isDataDiagnosticsEnabled = 0;
-    DWORD size = sizeof(isDataDiagnosticsEnabled);
-
-    if (RegGetValueW(
-            HKEY_CURRENT_USER,
-            DataDiagnosticsRegKey,
-            DataDiagnosticsRegValueName,
-            RRF_RT_REG_DWORD,
-            nullptr,
-            &isDataDiagnosticsEnabled,
-            &size) != ERROR_SUCCESS)
-    {
-        RegCloseKey(key);
-        return false;
-    }
-    RegCloseKey(key);
-
-    return isDataDiagnosticsEnabled == 1;
-}
 
 HRESULT getInstallFolder(MSIHANDLE hInstall, std::wstring &installationDir)
 {
@@ -275,174 +219,6 @@ UINT __stdcall LaunchPowerToysCA(MSIHANDLE hInstall)
             ExitOnFailure(hr, "Failed to close thread handle");
         }
     }
-
-LExit:
-    er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
-    return WcaFinalize(er);
-}
-
-UINT __stdcall TelemetryLogInstallSuccessCA(MSIHANDLE hInstall)
-{
-    HRESULT hr = S_OK;
-    UINT er = ERROR_SUCCESS;
-
-    hr = WcaInitialize(hInstall, "TelemetryLogInstallSuccessCA");
-    ExitOnFailure(hr, "Failed to initialize");
-
-    TraceLoggingWriteWrapper(
-        g_hProvider,
-        "Install_Success",
-        TraceLoggingWideString(get_product_version().c_str(), "Version"),
-        ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
-        TraceLoggingBoolean(TRUE, "UTCReplace_AppSessionGuid"),
-        TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
-
-LExit:
-    er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
-    return WcaFinalize(er);
-}
-
-UINT __stdcall TelemetryLogInstallCancelCA(MSIHANDLE hInstall)
-{
-    HRESULT hr = S_OK;
-    UINT er = ERROR_SUCCESS;
-
-    hr = WcaInitialize(hInstall, "TelemetryLogInstallCancelCA");
-    ExitOnFailure(hr, "Failed to initialize");
-
-    TraceLoggingWriteWrapper(
-        g_hProvider,
-        "Install_Cancel",
-        TraceLoggingWideString(get_product_version().c_str(), "Version"),
-        ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
-        TraceLoggingBoolean(TRUE, "UTCReplace_AppSessionGuid"),
-        TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
-
-LExit:
-    er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
-    return WcaFinalize(er);
-}
-
-UINT __stdcall TelemetryLogInstallFailCA(MSIHANDLE hInstall)
-{
-    HRESULT hr = S_OK;
-    UINT er = ERROR_SUCCESS;
-
-    hr = WcaInitialize(hInstall, "TelemetryLogInstallFailCA");
-    ExitOnFailure(hr, "Failed to initialize");
-
-    TraceLoggingWriteWrapper(
-        g_hProvider,
-        "Install_Fail",
-        TraceLoggingWideString(get_product_version().c_str(), "Version"),
-        ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
-        TraceLoggingBoolean(TRUE, "UTCReplace_AppSessionGuid"),
-        TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
-
-LExit:
-    er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
-    return WcaFinalize(er);
-}
-
-UINT __stdcall TelemetryLogUninstallSuccessCA(MSIHANDLE hInstall)
-{
-    HRESULT hr = S_OK;
-    UINT er = ERROR_SUCCESS;
-
-    hr = WcaInitialize(hInstall, "TelemetryLogUninstallSuccessCA");
-    ExitOnFailure(hr, "Failed to initialize");
-
-    TraceLoggingWriteWrapper(
-        g_hProvider,
-        "UnInstall_Success",
-        TraceLoggingWideString(get_product_version().c_str(), "Version"),
-        ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
-        TraceLoggingBoolean(TRUE, "UTCReplace_AppSessionGuid"),
-        TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
-
-LExit:
-    er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
-    return WcaFinalize(er);
-}
-
-UINT __stdcall TelemetryLogUninstallCancelCA(MSIHANDLE hInstall)
-{
-    HRESULT hr = S_OK;
-    UINT er = ERROR_SUCCESS;
-
-    hr = WcaInitialize(hInstall, "TelemetryLogUninstallCancelCA");
-    ExitOnFailure(hr, "Failed to initialize");
-
-    TraceLoggingWriteWrapper(
-        g_hProvider,
-        "UnInstall_Cancel",
-        TraceLoggingWideString(get_product_version().c_str(), "Version"),
-        ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
-        TraceLoggingBoolean(TRUE, "UTCReplace_AppSessionGuid"),
-        TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
-
-LExit:
-    er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
-    return WcaFinalize(er);
-}
-
-UINT __stdcall TelemetryLogUninstallFailCA(MSIHANDLE hInstall)
-{
-    HRESULT hr = S_OK;
-    UINT er = ERROR_SUCCESS;
-
-    hr = WcaInitialize(hInstall, "TelemetryLogUninstallFailCA");
-    ExitOnFailure(hr, "Failed to initialize");
-
-    TraceLoggingWriteWrapper(
-        g_hProvider,
-        "UnInstall_Fail",
-        TraceLoggingWideString(get_product_version().c_str(), "Version"),
-        ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
-        TraceLoggingBoolean(TRUE, "UTCReplace_AppSessionGuid"),
-        TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
-
-LExit:
-    er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
-    return WcaFinalize(er);
-}
-
-UINT __stdcall TelemetryLogRepairCancelCA(MSIHANDLE hInstall)
-{
-    HRESULT hr = S_OK;
-    UINT er = ERROR_SUCCESS;
-
-    hr = WcaInitialize(hInstall, "TelemetryLogRepairCancelCA");
-    ExitOnFailure(hr, "Failed to initialize");
-
-    TraceLoggingWriteWrapper(
-        g_hProvider,
-        "Repair_Cancel",
-        TraceLoggingWideString(get_product_version().c_str(), "Version"),
-        ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
-        TraceLoggingBoolean(TRUE, "UTCReplace_AppSessionGuid"),
-        TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
-
-LExit:
-    er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
-    return WcaFinalize(er);
-}
-
-UINT __stdcall TelemetryLogRepairFailCA(MSIHANDLE hInstall)
-{
-    HRESULT hr = S_OK;
-    UINT er = ERROR_SUCCESS;
-
-    hr = WcaInitialize(hInstall, "TelemetryLogRepairFailCA");
-    ExitOnFailure(hr, "Failed to initialize");
-
-    TraceLoggingWriteWrapper(
-        g_hProvider,
-        "Repair_Fail",
-        TraceLoggingWideString(get_product_version().c_str(), "Version"),
-        ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
-        TraceLoggingBoolean(TRUE, "UTCReplace_AppSessionGuid"),
-        TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
 
 LExit:
     er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
@@ -685,12 +461,10 @@ extern "C" BOOL WINAPI DllMain(__in HINSTANCE hInst, __in ULONG ulReason, __in L
     case DLL_PROCESS_ATTACH:
         WcaGlobalInitialize(hInst);
         initSystemLogger();
-        TraceLoggingRegister(g_hProvider);
         DLL_HANDLE = hInst;
         break;
 
     case DLL_PROCESS_DETACH:
-        TraceLoggingUnregister(g_hProvider);
         WcaGlobalFinalize();
         break;
     }

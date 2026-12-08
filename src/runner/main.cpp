@@ -5,17 +5,14 @@
 #include <sstream>
 #include "tray_icon.h"
 #include "powertoy_module.h"
-#include "trace.h"
 #include "general_settings.h"
 #include "restart_elevated.h"
 #include "RestartManagement.h"
 #include "Generated files/resource.h"
-#include "settings_telemetry.h"
 #include "auto_start_helper.h"
 
 #include <common/comUtils/comUtils.h>
 #include <common/display/dpi_aware.h>
-#include <common/Telemetry/EtwTrace/EtwTrace.h>
 #include <common/notifications/notifications.h>
 #include <common/notifications/dont_show_again.h>
 #include <common/updating/updating.h>
@@ -50,7 +47,6 @@
 #include <common/utils/process_path.h>
 #include <common/utils/winapi_error.h>
 #include <common/utils/window.h>
-#include <common/version/version.h>
 #include <common/utils/string_utils.h>
 
 // disabling warning 4458 - declaration of 'identifier' hides class member
@@ -224,9 +220,9 @@ void open_menu_from_another_instance(std::optional<std::string> settings_window)
     SetForegroundWindow(hwnd_main); // Bring the settings window to the front
 }
 
-int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow, bool openOobe, bool openScoobe, bool showRestartNotificationAfterUpdate)
+int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow)
 {
-    Logger::info("Runner is starting. Elevated={} openOobe={} openScoobe={} showRestartNotificationAfterUpdate={}", isProcessElevated, openOobe, openScoobe, showRestartNotificationAfterUpdate);
+    Logger::info("Runner is starting. Elevated={} openSettings={}", isProcessElevated, openSettings);
     DPIAware::EnableDPIAwarenessForThisProcess();
 
 #if _DEBUG && _WIN64
@@ -234,8 +230,6 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
 //We prefer this not to show any longer until there's a bug to diagnose.
 //init_global_error_handlers();
 #endif
-    Trace::RegisterProvider();
-
     // Load settings from file before reading them
     load_general_settings();
     auto const settings = get_general_settings();
@@ -259,18 +253,6 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
     int result = -1;
     try
     {
-        if (!openOobe && showRestartNotificationAfterUpdate)
-        {
-            std::thread{
-                [] {
-                    // Wait a bit, because Windows has a delay until it picks up toast notification registration in the registry
-                    Sleep(10000);
-                    Logger::info("Showing toast notification asking to restart PC");
-                    notifications::show_toast(GET_RESOURCE_STRING(IDS_PT_VERSION_CHANGE_ASK_FOR_COMPUTER_RESTART).c_str(), L"PowerToys");
-                }
-            }.detach();
-        }
-
         std::thread{ [] {
             PeriodicUpdateWorker();
         } }.detach();
@@ -342,10 +324,6 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
         }
         // Start initial powertoys
         start_enabled_powertoys();
-        std::wstring product_version = get_product_version();
-        Trace::EventLaunch(product_version, isProcessElevated);
-        PTSettingsHelper::save_last_version_run(product_version);
-
         std::optional<std::wstring> window;
         if (!settingsWindow.empty())
         {
@@ -353,8 +331,7 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
         }
 
         // Settings saves runtime module state when it starts, so defer early opens
-        // until initialization finishes. Explicit requests take precedence over
-        // automatic onboarding, avoiding two Settings processes at startup.
+        // until initialization finishes.
         const auto settings_startup = complete_settings_window_startup(openSettings, std::move(window));
         if (!settings_startup.canceled)
         {
@@ -362,20 +339,8 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
             {
                 open_settings_window(settings_startup.request->page);
             }
-            else if (openOobe)
-            {
-                if (open_oobe_window())
-                {
-                    PTSettingsHelper::save_oobe_opened_state();
-                }
-            }
-            else if (openScoobe)
-            {
-                open_scoobe_window();
-            }
         }
 
-        settings_telemetry::init();
         result = run_message_loop();
     }
     catch (std::runtime_error& err)
@@ -384,7 +349,6 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
         MessageBoxW(nullptr, std::wstring(err_what.begin(), err_what.end()).c_str(), GET_RESOURCE_STRING(IDS_ERROR).c_str(), MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
         result = -1;
     }
-    Trace::UnregisterProvider();
     return result;
 }
 
@@ -470,9 +434,6 @@ toast_notification_handler_result toast_notification_handler(const std::wstring_
 
 int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR lpCmdLine, int /*nCmdShow*/)
 {
-    Shared::Trace::ETWTrace trace{};
-    trace.UpdateState(true);
-
     Gdiplus::GdiplusStartupInput gpStartupInput;
     ULONG_PTR gpToken;
     GdiplusStartup(&gpToken, &gpStartupInput, NULL);
@@ -532,8 +493,7 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
     auto open_settings_it = cmdLine.find("--open-settings");
     const bool open_settings = open_settings_it != std::string::npos;
 
-    // Silent startup (used by the auto-start task) must not pop any settings
-    // window, including OOBE / Scoobe which are derived from saved state.
+    // Silent startup (used by the auto-start task) must not pop any settings window.
     const bool silent = cmdLine.find("-silent") != std::string::npos;
     Logger::info("Silent startup requested: {}", silent);
     // Check if opening specific settings window
@@ -590,45 +550,6 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
         return 0;
     }
 
-    bool openOobe = false;
-    try
-    {
-        openOobe = !PTSettingsHelper::get_oobe_opened_state();
-    }
-    catch (const std::exception& e)
-    {
-        Logger::error("Failed to get or save OOBE state with an exception: {}", e.what());
-    }
-
-    bool openScoobe = false;
-    bool showRestartNotificationAfterUpdate = false;
-    try
-    {
-        std::wstring last_version_run = PTSettingsHelper::get_last_version_run();
-        const auto product_version = get_product_version();
-        // Peek2 has no "what's new" page: a version change used to open the settings window
-        // (and ask for a reboot) on the first launch after every update, which the user reads
-        // as a spurious settings popup. Only the version record is updated now.
-        openScoobe = false;
-        showRestartNotificationAfterUpdate = false;
-        Logger::info(L"Scoobe: product_version={} last_version_run={}", product_version, last_version_run);
-    }
-    catch (const std::exception& e)
-    {
-        Logger::error("Failed to get last version with an exception: {}", e.what());
-    }
-
-    // A silent start must never show a settings window. Mark OOBE as seen so
-    // it does not reappear on the next interactive launch, and let the runner
-    // still persist the current version (its save is unconditional).
-    if (silent)
-    {
-        openOobe = false;
-        openScoobe = false;
-        showRestartNotificationAfterUpdate = false;
-        PTSettingsHelper::save_oobe_opened_state();
-    }
-
     int result = 0;
     try
     {
@@ -672,14 +593,6 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
         const bool run_elevated_setting = general_settings.GetNamedBoolean(L"run_elevated", false);
         const bool with_restartedElevated_arg = cmdLine.find("--restartedElevated") != std::string::npos;
 
-        // Scoobe shows what is new after an update, unless the user turned it off.
-        const bool scoobeDisabled = general_settings.GetNamedBoolean(L"show_whats_new_after_updates", true) == false;
-        if (openScoobe && scoobeDisabled)
-        {
-            Logger::info(L"Scoobe: Showing scoobe after updates is disabled by the setting.");
-            openScoobe = false;
-        }
-
         if (elevated && with_dont_elevate_arg && !run_elevated_setting)
         {
             Logger::info("Scheduling restart as non elevated");
@@ -694,7 +607,7 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
                 Logger::info("Restart as elevated failed. Running non-elevated.");
             }
 
-            result = runner(elevated, silent ? false : open_settings, settings_window, openOobe, openScoobe, showRestartNotificationAfterUpdate);
+            result = runner(elevated, silent ? false : open_settings, settings_window);
         }
         else
         {
@@ -709,9 +622,6 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
         MessageBoxW(nullptr, std::wstring(err_what.begin(), err_what.end()).c_str(), GET_RESOURCE_STRING(IDS_ERROR).c_str(), MB_OK | MB_ICONERROR);
         result = -1;
     }
-
-    trace.Flush();
-    trace.UpdateState(false);
 
     // We need to release the mutexes to be able to restart the application
     if (msi_mutex)

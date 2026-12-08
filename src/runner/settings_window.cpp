@@ -438,228 +438,6 @@ BOOL run_settings_non_elevated(LPCWSTR executable_path, LPWSTR executable_args, 
     return process_created;
 }
 
-[[maybe_unused]] void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::optional<std::wstring> settings_window)
-{
-    wil::unique_process_information process_info;
-    wil::unique_handle hToken;
-
-    // Arguments for calling the settings executable:
-    // "C:\powertoys_path\PowerToysSettings.exe" powertoys_pipe settings_pipe powertoys_pid settings_theme
-    // powertoys_pipe: PowerToys pipe server.
-    // settings_pipe : Settings pipe server.
-    // powertoys_pid : PowerToys process pid.
-    // settings_theme: pass "dark" to start the settings window in dark mode
-
-    // Arg 1: executable path.
-    std::wstring executable_path = get_module_folderpath();
-
-    executable_path.append(L"\\bin\\PowerToys.Settings.exe");
-
-    // Args 2,3: pipe server. Generate unique names for the pipes, if getting a UUID is possible.
-    std::wstring powertoys_pipe_name(L"\\\\.\\pipe\\powertoys_runner_");
-    std::wstring settings_pipe_name(L"\\\\.\\pipe\\powertoys_settings_");
-    UUID temp_uuid;
-    wchar_t* uuid_chars = nullptr;
-    if (UuidCreate(&temp_uuid) == RPC_S_UUID_NO_ADDRESS)
-    {
-        auto val = get_last_error_message(GetLastError());
-        Logger::warn(L"UuidCreate cannot create guid. {}", val.has_value() ? val.value() : L"");
-    }
-    else if (UuidToString(&temp_uuid, reinterpret_cast<RPC_WSTR*>(&uuid_chars)) != RPC_S_OK)
-    {
-        auto val = get_last_error_message(GetLastError());
-        Logger::warn(L"UuidToString cannot convert to string. {}", val.has_value() ? val.value() : L"");
-    }
-
-    if (uuid_chars != nullptr)
-    {
-        powertoys_pipe_name += std::wstring(uuid_chars);
-        settings_pipe_name += std::wstring(uuid_chars);
-        RpcStringFree(reinterpret_cast<RPC_WSTR*>(&uuid_chars));
-        uuid_chars = nullptr;
-    }
-
-    // Arg 4: process pid.
-    DWORD powertoys_pid = GetCurrentProcessId();
-
-    GeneralSettings save_settings = get_general_settings();
-
-    // Arg 5: settings theme.
-    const std::wstring settings_theme_setting{ save_settings.theme };
-    std::wstring settings_theme = L"system";
-    if (settings_theme_setting == L"dark" || (settings_theme_setting == L"system" && WindowsColors::is_dark_mode()))
-    {
-        settings_theme = L"dark";
-    }
-
-    // Arg 6: elevated status
-    bool isElevated{ save_settings.isElevated };
-    std::wstring settings_elevatedStatus = isElevated ? L"true" : L"false";
-
-    // Arg 7: is user an admin
-    bool isAdmin{ save_settings.isAdmin };
-    std::wstring settings_isUserAnAdmin = isAdmin ? L"true" : L"false";
-
-    // Arg 8: should oobe window be shown
-    std::wstring settings_showOobe = show_oobe_window ? L"true" : L"false";
-
-    // Arg 9: should scoobe window be shown
-    std::wstring settings_showScoobe = show_scoobe_window ? L"true" : L"false";
-
-    // Arg 10: contains if there's a settings window argument. If true, will add one extra argument with the value to the call.
-    std::wstring settings_containsSettingsWindow = settings_window.has_value() ? L"true" : L"false";
-
-    // Args 11, .... : Optional arguments depending on the options presented before. All by the same value.
-
-    // create general settings file to initialize the settings file with installation configurations like :
-    // 1. Run on start up.
-    if (save_settings.isDataLoadedSuccessfully)
-    {
-        PTSettingsHelper::save_general_settings(save_settings.to_json());
-    }
-    else
-    {
-        Logger::warn(L"run_settings_window: Skipping save due to transient read error on settings.json.");
-    }
-
-    std::wstring executable_args = fmt::format(L"\"{}\" {} {} {} {} {} {} {} {} {}",
-                                               executable_path,
-                                               powertoys_pipe_name,
-                                               settings_pipe_name,
-                                               std::to_wstring(powertoys_pid),
-                                               settings_theme,
-                                               settings_elevatedStatus,
-                                               settings_isUserAnAdmin,
-                                               settings_showOobe,
-                                               settings_showScoobe,
-                                               settings_containsSettingsWindow);
-
-    if (settings_window.has_value())
-    {
-        executable_args.append(L" ");
-        executable_args.append(settings_window.value());
-    }
-
-    BOOL process_created = false;
-
-    // Commented out to fix #22659
-    // Running settings non-elevated and modules elevated when PowerToys is running elevated results
-    // in settings making changes in one file (non-elevated user dir) and modules are reading settings
-    // from different (elevated user) dir
-    //if (is_process_elevated())
-    //{
-
-    //    auto res = RunNonElevatedFailsafe(executable_path, executable_args, get_module_folderpath());
-    //    process_created = res.has_value();
-    //    if (process_created)
-    //    {
-    //        process_info.dwProcessId = res->processID;
-    //        process_info.hProcess = res->processHandle.release();
-    //    }
-    //}
-
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, hToken.put()))
-    {
-        Logger::error(L"Failed to open Runner token before launching Settings: {}", GetLastError());
-        goto LExit;
-    }
-
-    if (FALSE == process_created)
-    {
-        // The runner is not elevated or we failed to create the process using the
-        // attribute list from Windows Explorer (this happens when PowerToys is executed
-        // as Administrator from a non-Administrator user or an error occur trying).
-        // In the second case the Settings process will run elevated.
-        if (!settings_window_startup.TryLaunch([&]() {
-                STARTUPINFO startup_info = { sizeof(startup_info) };
-                if (!CreateProcessW(executable_path.c_str(),
-                                    executable_args.data(),
-                                    nullptr,
-                                    nullptr,
-                                    FALSE,
-                                    0,
-                                    nullptr,
-                                    nullptr,
-                                    &startup_info,
-                                    &process_info))
-                {
-                    Logger::error(L"Failed to launch Settings: {}", GetLastError());
-                    return false;
-                }
-
-                g_settings_process_id = process_info.dwProcessId;
-                return true;
-            }))
-        {
-            goto LExit;
-        }
-    }
-
-    {
-        std::unique_lock lock{ ipc_mutex };
-        current_settings_ipc = new TwoWayPipeMessageIPC(powertoys_pipe_name, settings_pipe_name, receive_json_send_to_main_thread);
-
-        // Authenticate the connecting client (Settings) before dispatching any privileged command.
-        // The expected image directory is derived from the Runner's own module folder so it adapts to
-        // both installed and dev-build layouts; only Microsoft-signed PowerToys.Settings.exe at the
-        // Runner's own version is accepted (signature check is compiled out in Debug).
-        interop_auth::CallerPolicy settings_caller_policy;
-        settings_caller_policy.enabled = true;
-        settings_caller_policy.expectedDirectory = get_module_folderpath() + L"\\bin";
-        settings_caller_policy.allowedBasenames = { L"PowerToys.Settings.exe" };
-        settings_caller_policy.expectedVersion = interop_auth::GetOwnModuleVersion();
-        settings_caller_policy.requireMicrosoftSignature = true;
-        settings_caller_policy.logReject = [](const interop_auth::AuthResult& r) {
-            Logger::warn(L"Rejected unauthenticated Settings pipe client: pid={} image='{}' reason={}",
-                         r.pid,
-                         r.imagePath,
-                         r.reasonCode);
-        };
-        current_settings_ipc->start(hToken.get(), settings_caller_policy);
-
-        // Register callback for bug report status changes
-        BugReportManager::instance().register_callback([](bool isRunning) {
-            json::JsonObject result;
-            result.SetNamedValue(L"bug_report_running", winrt::Windows::Data::Json::JsonValue::CreateBooleanValue(isRunning));
-
-            std::unique_lock lock{ ipc_mutex };
-            if (current_settings_ipc)
-                current_settings_ipc->send(result.Stringify().c_str());
-        });
-
-        g_isLaunchInProgress = false;
-    }
-
-    if (process_info.hProcess)
-    {
-        WaitForSingleObject(process_info.hProcess, INFINITE);
-        if (WaitForSingleObject(process_info.hProcess, INFINITE) != WAIT_OBJECT_0)
-        {
-            show_last_error_message(L"Couldn't wait on the Settings Window to close.", GetLastError(), L"PowerToys - runner");
-        }
-    }
-    else
-    {
-        auto val = get_last_error_message(GetLastError());
-        Logger::error(L"Process handle is empty. {}", val.has_value() ? val.value() : L"");
-    }
-
-LExit:
-
-    process_info.reset();
-    {
-        std::unique_lock lock{ ipc_mutex };
-        if (current_settings_ipc)
-        {
-            current_settings_ipc->end();
-            delete current_settings_ipc;
-            current_settings_ipc = nullptr;
-        }
-        g_settings_process_id = 0;
-        g_isLaunchInProgress = false;
-    }
-}
-
 #define MAX_TITLE_LENGTH 100
 void bring_settings_to_front()
 {
@@ -701,12 +479,8 @@ void bring_settings_to_front()
 
 namespace
 {
-    bool launch_settings_window(bool show_oobe_window, bool show_scoobe_window, std::optional<std::wstring> page)
+    bool launch_settings_window()
     {
-        UNREFERENCED_PARAMETER(show_oobe_window);
-        UNREFERENCED_PARAMETER(show_scoobe_window);
-        UNREFERENCED_PARAMETER(page);
-
         // The Peek-only build ships a native WTL settings dialog instead of PowerToys.Settings.exe.
         if (HWND existing = FindWindowW(nullptr, L"Peek settings"))
         {
@@ -757,7 +531,7 @@ void open_settings_window(std::optional<std::wstring> settings_window)
             return;
         }
     }
-    launch_settings_window(false, false, std::move(settings_window));
+    launch_settings_window();
 }
 
 SettingsWindowStartup::Completion complete_settings_window_startup(bool openSettings, std::optional<std::wstring> settings_window)
@@ -782,16 +556,6 @@ void close_settings_window()
             TerminateProcess(proc.get(), 0);
         }
     }
-}
-
-bool open_oobe_window()
-{
-    return launch_settings_window(true, false, std::nullopt);
-}
-
-void open_scoobe_window()
-{
-    launch_settings_window(false, true, std::nullopt);
 }
 
 std::string ESettingsWindowNames_to_string(ESettingsWindowNames value)

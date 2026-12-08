@@ -10,7 +10,6 @@
 #include "powertoy_module.h"
 #include <common/themes/windows_colors.h>
 
-#include "trace.h"
 #include "ai_detection.h"
 #include <common/utils/elevation.h>
 #include <common/version/version.h>
@@ -77,7 +76,6 @@ static bool run_as_elevated = false;
 static bool show_new_updates_toast_notification = true;
 static bool download_updates_automatically = true;
 static bool include_prerelease_updates = false;
-static bool show_whats_new_after_updates = true;
 static bool enable_experimentation = true;
 static bool enable_warnings_elevated_apps = true;
 static DashboardSortOrder dashboard_sort_order = DashboardSortOrder::Alphabetical;
@@ -110,7 +108,6 @@ json::JsonObject GeneralSettings::to_json()
     result.SetNamedValue(L"show_new_updates_toast_notification", json::value(showNewUpdatesToastNotification));
     result.SetNamedValue(L"download_updates_automatically", json::value(downloadUpdatesAutomatically));
     result.SetNamedValue(L"include_prerelease_updates", json::value(includePrereleaseUpdates));
-    result.SetNamedValue(L"show_whats_new_after_updates", json::value(showWhatsNewAfterUpdates));
     result.SetNamedValue(L"enable_experimentation", json::value(enableExperimentation));
     result.SetNamedValue(L"dashboard_sort_order", json::value(static_cast<int>(dashboardSortOrder)));
     result.SetNamedValue(L"is_admin", json::value(isAdmin));
@@ -143,7 +140,6 @@ json::JsonObject load_general_settings()
     show_new_updates_toast_notification = loaded.GetNamedBoolean(L"show_new_updates_toast_notification", true);
     download_updates_automatically = loaded.GetNamedBoolean(L"download_updates_automatically", true) && check_user_is_admin();
     include_prerelease_updates = loaded.GetNamedBoolean(L"include_prerelease_updates", false);
-    show_whats_new_after_updates = loaded.GetNamedBoolean(L"show_whats_new_after_updates", true);
     enable_experimentation = loaded.GetNamedBoolean(L"enable_experimentation", true);
     enable_warnings_elevated_apps = loaded.GetNamedBoolean(L"enable_warnings_elevated_apps", true);
     dashboard_sort_order = parse_dashboard_sort_order(loaded, dashboard_sort_order);
@@ -176,7 +172,6 @@ GeneralSettings get_general_settings()
         .showNewUpdatesToastNotification = show_new_updates_toast_notification,
         .downloadUpdatesAutomatically = download_updates_automatically && is_user_admin,
         .includePrereleaseUpdates = include_prerelease_updates,
-        .showWhatsNewAfterUpdates = show_whats_new_after_updates,
         .enableExperimentation = enable_experimentation,
     .dashboardSortOrder = dashboard_sort_order,
         .theme = settings_theme,
@@ -321,9 +316,7 @@ void apply_module_status_update(const json::JsonObject& module_config, bool save
 
             PTSettingsHelper::save_general_settings(current_settings);
 
-            GeneralSettings settings_for_trace = get_general_settings();
-            Trace::SettingsChanged(settings_for_trace);
-        }
+            }
     }
 }
 
@@ -350,7 +343,6 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
 
     download_updates_automatically = general_configs.GetNamedBoolean(L"download_updates_automatically", true);
     include_prerelease_updates = general_configs.GetNamedBoolean(L"include_prerelease_updates", false);
-    show_whats_new_after_updates = general_configs.GetNamedBoolean(L"show_whats_new_after_updates", true);
 
     enable_experimentation = general_configs.GetNamedBoolean(L"enable_experimentation", true);
     dashboard_sort_order = parse_dashboard_sort_order(general_configs, dashboard_sort_order);
@@ -519,7 +511,6 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
         if (old_settings_json_string != new_settings_json_string)
         {
             PTSettingsHelper::save_general_settings(save_settings.to_json());
-            Trace::SettingsChanged(save_settings);
         }
     }
 }

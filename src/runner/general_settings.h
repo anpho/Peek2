@@ -23,7 +23,6 @@ struct GeneralSettings
     bool showNewUpdatesToastNotification;
     bool downloadUpdatesAutomatically;
     bool includePrereleaseUpdates;
-    bool showWhatsNewAfterUpdates;
     bool enableExperimentation;
     DashboardSortOrder dashboardSortOrder;
     std::wstring theme;

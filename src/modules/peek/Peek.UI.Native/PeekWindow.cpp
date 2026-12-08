@@ -1032,9 +1032,11 @@ void PeekWindow::ResizeToPreview()
     const int border_width = frame.right - frame.left;
     const int border_height = frame.bottom - frame.top;
 
-    // A freshly opened preview uses at most 80 % of the monitor's work area. The window
-    // frame is part of that limit, so subtract it after applying the fraction.
-    const SIZE default_max{ MulDiv(work_area.cx, 80, 100), MulDiv(work_area.cy, 80, 100) };
+    // A freshly opened preview uses the configured share of the monitor's work area.
+    // The window frame is part of that limit, so subtract it after applying the fraction.
+    const int percent = std::clamp(m_settings.default_window_size_percent, 10, 100);
+    const SIZE default_max{ MulDiv(work_area.cx, percent, 100),
+                            MulDiv(work_area.cy, percent, 100) };
 
     SIZE available{};
     available.cx = std::max<LONG>(1, default_max.cx - border_width);
