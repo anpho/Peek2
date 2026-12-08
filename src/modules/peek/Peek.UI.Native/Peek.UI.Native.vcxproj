@@ -29,7 +29,7 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <PreprocessorDefinitions>_WINDOWS;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(RepoRoot)src;$(RepoRoot)src\common\inc;$(RepoRoot)src\common\Telemetry;$(RepoRoot)3rd-party\wtl\Include;$(WindowsSDK_IncludePath)cppwinrt;$(PkgMicrosoft_Web_WebView2)\build\native\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(RepoRoot)src;$(RepoRoot)src\common\inc;$(RepoRoot)3rd-party\wtl\Include;$(WindowsSDK_IncludePath)cppwinrt;$(PkgMicrosoft_Web_WebView2)\build\native\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
     </ClCompile>
     <Link>

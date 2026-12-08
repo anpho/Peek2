@@ -2,14 +2,6 @@ LIBRARY "Peek2SetupCustomActionsVNext"
 
 EXPORTS
 	LaunchPowerToysCA
-	TelemetryLogInstallSuccessCA
-	TelemetryLogInstallCancelCA
-	TelemetryLogInstallFailCA
-	TelemetryLogUninstallSuccessCA
-	TelemetryLogUninstallCancelCA
-	TelemetryLogUninstallFailCA
-	TelemetryLogRepairCancelCA
-	TelemetryLogRepairFailCA
 	TerminateProcessesCA
 	DetectPrevInstallPathCA
 	SetBundleInstallLocationCA

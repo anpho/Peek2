@@ -17,12 +17,6 @@
   <Folder Name="/common/notifications/">
     <Project Path="src/common/notifications/notifications.vcxproj" Id="1d5be09d-78c0-4fd7-af00-ae7c1af7c525" />
   </Folder>
-  <Folder Name="/common/Telemetry/">
-    <File Path="src/common/Telemetry/ProjectTelemetry.h" />
-    <File Path="src/common/Telemetry/TraceBase.h" />
-    <File Path="src/common/Telemetry/TraceLoggingDefines.h" />
-    <Project Path="src/common/Telemetry/EtwTrace/EtwTrace.vcxproj" Id="8f021b46-362b-485c-bfba-ccf83e820cbd" />
-  </Folder>
   <Folder Name="/common/utils/">
     <File Path="src/common/utils/appMutex.h" />
     <File Path="src/common/utils/color.h" />

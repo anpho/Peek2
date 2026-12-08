@@ -4,7 +4,6 @@
 
 #include "ActionRunnerUtils.h"
 #include "general_settings.h"
-#include "trace.h"
 #include "tray_icon.h"
 #include "UpdateUtils.h"
 
@@ -244,7 +243,6 @@ void ProcessNewVersionInfo(const github_version_info& version_info,
         {
             state.state = UpdateState::readyToInstall;
             state.downloadedInstallerFilename = new_version_info.installer_filename;
-            Trace::UpdateDownloadCompleted(true, new_version_info.version.toWstring());
             dispatch_run_on_main_ui_thread([](PVOID) { set_tray_icon_update_available(true); }, nullptr);
             if (show_notifications)
             {
@@ -255,7 +253,6 @@ void ProcessNewVersionInfo(const github_version_info& version_info,
         {
             state.state = UpdateState::errorDownloading;
             state.downloadedInstallerFilename = {};
-            Trace::UpdateDownloadCompleted(false, new_version_info.version.toWstring());
             Logger::error("Couldn't download new installer");
         }
     }
@@ -303,12 +300,10 @@ void PeriodicUpdateWorker()
                 bool updateAvailable = std::holds_alternative<new_version_download_info>(*new_version_info);
                 std::wstring fromVersion = get_product_version();
                 std::wstring toVersion = updateAvailable ? std::get<new_version_download_info>(*new_version_info).version.toWstring() : L"";
-                Trace::UpdateCheckCompleted(true, updateAvailable, fromVersion, toVersion);
                 ProcessNewVersionInfo(*new_version_info, state, download_update, true);
             }
             else
             {
-                Trace::UpdateCheckCompleted(false, false, get_product_version(), L"");
                 Logger::error(L"Couldn't obtain version info from github: {}", new_version_info.error());
             }
         }
@@ -341,7 +336,6 @@ void CheckForUpdatesCallback()
         {
             // We couldn't get a new version from github for some reason, log error
             state.state = UpdateState::networkError;
-            Trace::UpdateCheckCompleted(false, false, get_product_version(), L"");
             Logger::error(L"Couldn't obtain version info from github: {}", new_version_info.error());
         }
         else
@@ -352,7 +346,6 @@ void CheckForUpdatesCallback()
             bool updateAvailable = std::holds_alternative<new_version_download_info>(*new_version_info);
             std::wstring fromVersion = get_product_version();
             std::wstring toVersion = updateAvailable ? std::get<new_version_download_info>(*new_version_info).version.toWstring() : L"";
-            Trace::UpdateCheckCompleted(true, updateAvailable, fromVersion, toVersion);
             ProcessNewVersionInfo(*new_version_info, state, download_update, false);
         }
 

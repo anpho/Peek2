@@ -2,6 +2,7 @@
 #include "PeekSettings.h"
 #include "JsonValue.h"
 
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 
@@ -105,6 +106,28 @@ namespace
         return value->boolean;
     }
 
+    int ReadIntProperty(const JsonValue& root,
+                        const wchar_t* name,
+                        int fallback,
+                        int minimum,
+                        int maximum)
+    {
+        const JsonValue* value = PropertyValue(root, name);
+        if (!value || value->type != JsonValue::Type::Number || value->number.empty())
+        {
+            return fallback;
+        }
+
+        wchar_t* end = nullptr;
+        const long parsed = std::wcstol(value->number.c_str(), &end, 10);
+        if (end == value->number.c_str() || (end && *end != L'\0'))
+        {
+            return fallback;
+        }
+
+        return std::clamp(static_cast<int>(parsed), minimum, maximum);
+    }
+
     JsonValue& EnsureObjectMember(JsonValue& parent, const wchar_t* name, JsonValue::Type type)
     {
         JsonValue& member = parent.EnsureMember(name);
@@ -121,6 +144,15 @@ namespace
     {
         JsonValue& property = EnsureObjectMember(properties, name, JsonValue::Type::Object);
         property.EnsureMember(L"value") = JsonValue::MakeBoolean(value);
+    }
+
+    void SetNumberProperty(JsonValue& properties, const wchar_t* name, int value)
+    {
+        JsonValue& property = EnsureObjectMember(properties, name, JsonValue::Type::Object);
+        JsonValue& member = property.EnsureMember(L"value");
+        member = JsonValue{};
+        member.type = JsonValue::Type::Number;
+        member.number = std::to_wstring(value);
     }
 
     void SetStringProperty(JsonValue& properties, const wchar_t* name, const wchar_t* value)
@@ -182,6 +214,8 @@ PeekSettings PeekSettings::Load()
     result.show_file_preview_tooltip = ReadBoolProperty(root, L"ShowFilePreviewTooltip", result.show_file_preview_tooltip);
     result.auto_play_media = ReadBoolProperty(root, L"AutoPlayMedia", result.auto_play_media);
     result.log_enabled = ReadBoolProperty(root, L"LogEnabled", result.log_enabled);
+    result.default_window_size_percent = ReadIntProperty(
+        root, L"DefaultWindowSizePercent", result.default_window_size_percent, 10, 100);
     return result;
 }
 
@@ -212,6 +246,9 @@ void PeekSettings::Save() const
     SetBoolProperty(properties, L"ShowFilePreviewTooltip", show_file_preview_tooltip);
     SetBoolProperty(properties, L"AutoPlayMedia", auto_play_media);
     SetBoolProperty(properties, L"LogEnabled", log_enabled);
+    SetNumberProperty(properties,
+                      L"DefaultWindowSizePercent",
+                      std::clamp(default_window_size_percent, 10, 100));
 
     if (!root.Find(L"name"))
     {

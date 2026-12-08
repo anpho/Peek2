@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <compare>
 
@@ -145,10 +145,6 @@ public:
     virtual bool keep_track_of_pressed_win_key() { return false; }
     virtual UINT milliseconds_win_key_must_be_pressed() { return 0; }
 
-    virtual void send_settings_telemetry()
-    {
-    }
-
     virtual bool is_enabled_by_default() const { return true; }
 
     // Some actions like AdvancedPaste generate new inputs, which we don't want to catch again.
@@ -172,7 +168,7 @@ protected:
   Must be exported by the DLL as powertoy_create(), e.g.:
 
   extern "C" __declspec(dllexport) PowertoyModuleIface* __cdecl powertoy_create()
-  
+
   Called by the PowerToys runner to initialize each PowerToy.
   It will be called only once before a call to destroy() method is made.
 

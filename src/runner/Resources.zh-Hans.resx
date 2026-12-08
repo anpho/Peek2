@@ -213,10 +213,6 @@
   <data name="BUGREPORT_CLOSE" xml:space="preserve">
     <value>关闭</value>
   </data>
-  <data name="PT_VERSION_CHANGE_ASK_FOR_COMPUTER_RESTART" xml:space="preserve">
-    <value>已安装新版本的 Peek2。请在方便时重启计算机，以完整重新加载文件资源管理器扩展。</value>
-    <comment>File Explorer refers to the Windows File Explorer application.</comment>
-  </data>
   <data name="TRAY_ICON_ADMIN_TOOLTIP" xml:space="preserve">
     <value>管理员</value>
   </data>

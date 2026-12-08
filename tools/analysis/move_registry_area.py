@@ -11,25 +11,8 @@ made, so that a file that was moved does not slip through.
 
 import os
 import sys
-import uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# The identifier of the trace provider is written into the registry of the
-# event tracing, so it needs its own one to not overwrite the one of the
-# upstream.
-PROVIDER_GUID = str(uuid.uuid4()).upper()
-# The macro of the tracing takes the parts of the identifier the way they are
-# written in the text of the identifier.
-PROVIDER_BYTES = ("(0x{}".format(PROVIDER_GUID[0:8].lower())
-                  + ", 0x{}".format(PROVIDER_GUID[9:13].lower())
-                  + ", 0x{}".format(PROVIDER_GUID[14:18].lower())
-                  + ", " + ", ".join("0x{}".format(PROVIDER_GUID[19:23].lower()[i:i + 2])
-                                     for i in range(0, 8, 2))
-                  + ", " + ", ".join("0x{}".format(PROVIDER_GUID[24:36].lower()[i:i + 2])
-                                     for i in range(0, 12, 2))
-                  + ")")
-PROVIDER_GUID_BRACED = "{" + PROVIDER_GUID + "}"
 
 
 def read(path):
@@ -62,41 +45,6 @@ def main():
         (r'const wchar_t APPDATA_PATH[] = L"Microsoft\\PowerToys";',
          r'const wchar_t APPDATA_PATH[] = L"anpho\\Peek2";'),
     ])
-
-    sub("src/common/SettingsAPI/settings_helpers.cpp", [
-        (r'DataDiagnosticsRegKey = L"Software\\Classes\\PowerToys"',
-         r'DataDiagnosticsRegKey = L"Software\\anpho\\Peek2"'),
-        (r'result += L"\\Microsoft\\PowerToys";', r'result += L"\\anpho\\Peek2";'),
-    ])
-
-    sub("src/common/Telemetry/TraceBase.h", [
-        (r'DataDiagnosticsRegKey = L"Software\\Classes\\PowerToys"',
-         r'DataDiagnosticsRegKey = L"Software\\anpho\\Peek2"'),
-    ])
-
-    sub("src/common/Telemetry/EtwTrace/EtwTrace.cpp", [
-        (r'DataDiagnosticsRegKey = L"Software\\Classes\\PowerToys"',
-         r'DataDiagnosticsRegKey = L"Software\\anpho\\Peek2"'),
-        (r'result += L"\\Microsoft\\PowerToys";', r'result += L"\\anpho\\Peek2";'),
-    ])
-
-    # The identifier of the trace provider.
-    sub("src/common/Telemetry/EtwTrace/EtwTrace.h", [
-        (r'PowerToysProviderGUID = L"{38e8889b-9731-53f5-e901-e8a7c1753074}"',
-         f'Peek2ProviderGUID = L"{PROVIDER_GUID_BRACED}"'),
-    ])
-    sub("src/common/Telemetry/EtwTrace/EtwTrace.cpp", [
-        ("PowerToysProviderGUID", "Peek2ProviderGUID"),
-    ])
-
-    for path in ("src/modules/peek/peek/trace.cpp", "src/runner/trace.cpp",
-                 "installer/Peek2SetupCustomActionsVNext/CustomAction.cpp"):
-        old_bytes = ("(0x38e8889b, 0x9731, 0x53f5, 0xe9, 0x01, 0xe8, 0xa7, 0xc1, 0x75, 0x30, 0x74)")
-        sub(path, [
-            ('"Microsoft.PowerToys"', '"anpho.Peek2"'),
-            (f"// {{38e8889b-9731-53f5-e901-e8a7c1753074}}", f"// {PROVIDER_GUID_BRACED}"),
-            (old_bytes, PROVIDER_BYTES),
-        ])
 
     # The scheme of the links that the notifications use.
     sub("src/runner/main.cpp", [
@@ -179,12 +127,6 @@ def main():
     sub("installer/Peek2SetupVNext/generateAllFileComponents.ps1", [
         (r'Key="Software\Classes\powertoys\components"', r'Key="Software\Classes\peek2\components"'),
     ])
-    sub("installer/Peek2SetupCustomActionsVNext/CustomAction.cpp", [
-        (r'DataDiagnosticsRegKey = L"Software\\Classes\\PowerToys"',
-         r'DataDiagnosticsRegKey = L"Software\\anpho\\Peek2"'),
-    ])
-
-    print(f"\nthe trace provider of the program is {PROVIDER_GUID_BRACED}")
     return 0
 
 

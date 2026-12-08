@@ -6,12 +6,6 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />
-    <ClInclude Include="Telemetry\ProjectTelemetry.h">
-      <Filter>Telemetry</Filter>
-    </ClInclude>
-    <ClInclude Include="Telemetry\TraceLoggingDefines.h">
-      <Filter>Telemetry</Filter>
-    </ClInclude>
     <ClInclude Include="resource.h" />
     <ClInclude Include="RcResource.h" />
     <ClInclude Include="DepsFilesLists.h" />
@@ -21,9 +15,6 @@
     <None Include="packages.config" />
   </ItemGroup>
   <ItemGroup>
-    <Filter Include="Telemetry">
-      <UniqueIdentifier>{6e73ce5d-e715-4e7e-b796-c5d180b07ff2}</UniqueIdentifier>
-    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="Resource.rc" />

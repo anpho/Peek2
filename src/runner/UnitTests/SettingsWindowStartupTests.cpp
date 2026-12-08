@@ -58,7 +58,7 @@ namespace RunnerUnitTests
 
             const auto completion = startup.CompleteStartup(true, L"Run");
             Assert::IsFalse(completion.canceled);
-            // A requested normal page is selected instead of automatic OOBE/SCOOBE.
+            // A requested normal page is selected instead of the default page.
             Assert::IsTrue(completion.request.has_value());
             Assert::AreEqual(std::wstring(L"FancyZones"), completion.request->page.value());
         }

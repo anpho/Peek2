@@ -1,5 +1,4 @@
 #include "pch.h"
-#include "trace.h"
 #include <atlbase.h>
 #include <atomic>
 #include <comdef.h>
@@ -15,25 +14,6 @@
 #include <threadpoolapiset.h>
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
-
-BOOL APIENTRY DllMain(HMODULE /*hModule*/,
-                      DWORD ul_reason_for_call,
-                      LPVOID /*lpReserved*/)
-{
-    switch (ul_reason_for_call)
-    {
-    case DLL_PROCESS_ATTACH:
-        Trace::RegisterProvider();
-        break;
-    case DLL_THREAD_ATTACH:
-    case DLL_THREAD_DETACH:
-        break;
-    case DLL_PROCESS_DETACH:
-        Trace::UnregisterProvider();
-        break;
-    }
-    return TRUE;
-}
 
 // Forward declare global Peek so anonymous namespace uses same type
 class Peek;
@@ -131,7 +111,6 @@ private:
         m_hotkey.shift = false;
         m_hotkey.ctrl = false;
         m_hotkey.key = ' ';
-        Trace::SpaceModeEnabled(true);
     }
 
     void parse_settings(PowerToysSettings::PowerToyValues& settings)
@@ -197,7 +176,6 @@ private:
             }
 
             manage_space_mode_hook();
-            Trace::SpaceModeEnabled(m_enableSpaceToActivate);
         }
         else
         {
@@ -667,7 +645,6 @@ public:
         ResetEvent(m_hInvokeEvent);
         launch_process();
         m_enabled = true;
-        Trace::EnablePeek(true);
         manage_space_mode_hook();
     }
 
@@ -698,7 +675,6 @@ public:
         }
 
         m_enabled = false;
-        Trace::EnablePeek(false);
         uninstall_foreground_hook();
     }
 
@@ -769,9 +745,6 @@ public:
 
                 SetEvent(m_hInvokeEvent);
 
-                Trace::PeekInvoked();
-
-
                 if (spaceMode)
                 {
                     return false;
@@ -786,11 +759,6 @@ public:
         return false;
     }
 
-    virtual void send_settings_telemetry() override
-    {
-        Logger::info("Send settings telemetry");
-        Trace::SettingsTelemetry(m_hotkey);
-    }
 };
 
 extern "C" __declspec(dllexport) PowertoyModuleIface* __cdecl powertoy_create()

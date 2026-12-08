@@ -236,7 +236,7 @@ bool create_auto_start_task_for_this_user(bool runElevated)
         hr = pExecAction->put_Path(_bstr_t(wszExecutablePath));
         ExitOnFailure(hr, "Cannot set path of executable: {:x}", hr);
 
-        // Silent start at login: suppress the settings/OOBE window on boot.
+        // Silent start at login: suppress the settings window on boot.
         hr = pExecAction->put_Arguments(_bstr_t(L"-silent"));
         ExitOnFailure(hr, "Cannot set arguments of executable: {:x}", hr);
         pExecAction->Release();

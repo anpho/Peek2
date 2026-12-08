@@ -154,7 +154,7 @@
     <MSBuildCacheCacheUniverse Condition="'$(MSBuildCacheCacheUniverse)' == ''">202408150737</MSBuildCacheCacheUniverse>
 
     <!--
-      Visual Studio telemetry reads various ApplicationInsights.config files and other files after the project is finished, likely in a detached process.
+      Visual Studio reads various ApplicationInsights.config files and other files after the project is finished, likely in a detached process.
       This is acceptable and should not impact cache correctness.
     -->
     <MSBuildCacheAllowFileAccessAfterProjectFinishFilePatterns>

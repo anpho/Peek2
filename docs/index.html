@@ -246,7 +246,7 @@ footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; color: var(-
                 <a class="button" href="https://github.com/anpho/Peek2">查看源码</a>
             </div>
             <p style="margin:.8rem 0 0;color:var(--fg-soft);font-size:.9rem">
-                当前版本 <strong>0.1.5</strong> · 查看 <a href="https://github.com/anpho/Peek2/releases">全部发布</a> 与 <a href="https://github.com/anpho/Peek2/blob/main/doc/release-notes/v0.1.5.md">更新说明</a>。
+                当前版本 <strong>0.1.6</strong> · 查看 <a href="https://github.com/anpho/Peek2/releases">全部发布</a> 与 <a href="https://github.com/anpho/Peek2/blob/main/doc/release-notes/v0.1.6.md">更新说明</a>。
             </p>
         </div>
         <div class="shot">
@@ -430,13 +430,13 @@ cd Peek2
 .\tools\build\build-essentials.cmd
 
 #（可选）指定版本；不执行则用 src\Version.props 中的当前值
-.\tools\build\versionSetting.ps1 -versionNumber 0.1.5 -DevEnvironment 'Local'
+.\tools\build\versionSetting.ps1 -versionNumber 0.1.6 -DevEnvironment 'Local'
 
 # 构建整个解决方案（含 Shell 扩展）
 .\tools\build\build.ps1 -Platform x64 -Configuration Release
 
 # 构建安装器（若上面设了版本，这里传同一个值；否则去掉 -Version）
-.\tools\build\build-installer.ps1 -Platform x64 -Configuration Release -Version 0.1.5 -Force -SkipBuild
+.\tools\build\build-installer.ps1 -Platform x64 -Configuration Release -Version 0.1.6 -Force -SkipBuild
 
 # 打包发布文件（peek2.zip 与 peek2_setup.exe）
 .\tools\build\package-release.ps1 -Platform x64 -Configuration Release</code></pre>
