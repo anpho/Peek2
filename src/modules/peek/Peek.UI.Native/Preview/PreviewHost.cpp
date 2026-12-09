@@ -2,6 +2,8 @@
 #include "PreviewHost.h"
 #include "Trace.h"
 
+#include "EmlPreviewer.h"
+#include "FileTypeDetector.h"
 #include "ImagePreviewer.h"
 #include "InfoPreviewer.h"
 #include "MediaPreviewer.h"
@@ -259,6 +261,41 @@ void PreviewHost::CreatePreviewer()
         }
     }
 
+    // Mail is rendered by its own previewer so headers and attachments are
+    // visible even when no mail client is installed.
+    if (EmlPreviewer::IsSupported(*m_item))
+    {
+        auto previewer = std::make_unique<EmlPreviewer>();
+        if (previewer->Load(*m_item))
+        {
+            SetPreviewer(std::move(previewer));
+            return;
+        }
+
+        PEEK_TRACE("CreatePreviewer: eml preview failed");
+    }
+
+    // A registered preview handler renders the actual document (.rtf, ...),
+    // so it must get the first chance for formats that are not plain text. Raw
+    // text stays with the in-process previewer, which is faster and more useful.
+    if (!preview::IsTextByPath(m_item->path) && ShellPreviewHandlerPreviewer::IsSupported(*m_item))
+    {
+        auto previewer = std::make_unique<ShellPreviewHandlerPreviewer>();
+        if (previewer->Load(*m_item))
+        {
+            RECT client{};
+            GetClientRect(&client);
+            if (HWND host = previewer->CreateHost(m_hWnd, client))
+            {
+                m_host = host;
+                SetPreviewer(std::move(previewer));
+                return;
+            }
+        }
+
+        PEEK_TRACE("CreatePreviewer: shell preview handler failed");
+    }
+
     if (TextPreviewer::IsSupported(*m_item))
     {
         auto previewer = std::make_unique<TextPreviewer>();
@@ -269,8 +306,9 @@ void PreviewHost::CreatePreviewer()
         }
     }
 
-    // Fall back to the same shell preview handler Explorer would use for this type.
-    if (ShellPreviewHandlerPreviewer::IsSupported(*m_item))
+    // Text extensions can still have a shell handler (for example .txt). Use it
+    // only when the built-in text preview could not show the file.
+    if (preview::IsTextByPath(m_item->path) && ShellPreviewHandlerPreviewer::IsSupported(*m_item))
     {
         auto previewer = std::make_unique<ShellPreviewHandlerPreviewer>();
         if (previewer->Load(*m_item))
@@ -472,6 +510,15 @@ void PreviewHost::OnKeyDown(UINT key, UINT repeat, UINT flags)
         }
     }
 
+    if (control && key == 'C')
+    {
+        if (m_previewer && m_previewer->CopySelection())
+        {
+            Invalidate(FALSE);
+            return;
+        }
+    }
+
     if (key == VK_PRIOR || key == VK_NEXT)
     {
         // PageUp/PageDown scroll text previews; the arrow keys keep navigating files.
@@ -597,6 +644,21 @@ BOOL PreviewHost::OnMouseWheel(UINT flags, short delta, CPoint point)
 
     Invalidate(FALSE);
     return finish(TRUE);
+}
+
+void PreviewHost::OnContextMenu(HWND, CPoint point)
+{
+    if (!m_previewer)
+    {
+        return;
+    }
+
+    POINT client{ point.x, point.y };
+    ::ScreenToClient(m_hWnd, &client);
+    if (m_previewer->OnContextMenu(client))
+    {
+        Invalidate(FALSE);
+    }
 }
 
 void PreviewHost::OnMouseMove(UINT, CPoint point)

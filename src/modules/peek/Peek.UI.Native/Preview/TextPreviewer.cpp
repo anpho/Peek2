@@ -35,6 +35,7 @@ namespace
 bool TextPreviewer::IsSupported(const FileItem& item)
 {
     if (item.is_folder) return false;
+    if (preview::IsNonTextByPath(item.path)) return false;
     if (preview::IsTextByPath(item.path)) return true;
     return preview::Detect(item.path).looks_like_text;
 }

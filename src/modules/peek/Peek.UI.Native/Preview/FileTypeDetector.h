@@ -25,6 +25,12 @@ namespace preview
     // so a caller can answer "is this a source file" without opening the file.
     bool IsTextByPath(const std::filesystem::path& path);
 
+    // Formats whose bytes are a document or an image even when their prefix passes
+    // the text heuristics (message headers, PSD header, PostScript artwork). Used to
+    // keep the raw text previewer from claiming them before a content previewer is
+    // given a chance.
+    bool IsNonTextByPath(const std::filesystem::path& path);
+
     // Reads at most 1 KiB and classifies the content. Never throws.
     TypeInfo Detect(const std::filesystem::path& path);
 

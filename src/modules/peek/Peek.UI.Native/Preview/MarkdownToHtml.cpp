@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cwctype>
 #include <sstream>
+#include <unordered_set>
 #include <vector>
 
 namespace
@@ -372,11 +373,60 @@ namespace
         return Trim(item_line.substr(marker));
     }
 
+    // Turns heading text into a fragment identifier that can be reached with
+    // [text](#id). Keeps underscores and non-ASCII letters (Chinese headings),
+    // folds ASCII case, and collapses separators into a single hyphen. Used ids
+    // are tracked so repeated headings get a numeric suffix instead of sharing
+    // one anchor.
+    std::wstring HeadingId(const std::wstring& heading)
+    {
+        std::wstring result;
+        result.reserve(heading.size());
+        for (const wchar_t c : heading)
+        {
+            if (std::iswalnum(c) != 0 || c == L'_' || c == L'-' || c >= 0x80)
+            {
+                result += std::towlower(c);
+            }
+            else if (!result.empty() && result.back() != L'-')
+            {
+                result += L'-';
+            }
+        }
+
+        while (!result.empty() && result.back() == L'-')
+        {
+            result.pop_back();
+        }
+        return result;
+    }
+
+    // Returns a unique id for a heading. The caller owns the set so nested
+    // block quotes share the same namespace as the outer document.
+    std::wstring UniqueHeadingId(const std::wstring& heading,
+                                 std::unordered_set<std::wstring>& used)
+    {
+        const std::wstring base = HeadingId(heading);
+        if (base.empty())
+        {
+            return L"";
+        }
+
+        std::wstring id = base;
+        for (int suffix = 2; used.find(id) != used.end(); ++suffix)
+        {
+            id = base + L"-" + std::to_wstring(suffix);
+        }
+        used.insert(id);
+        return id;
+    }
+
     // Renders the body markup of a document. Block quotes recurse into this
     // function directly; they must not go through ToHtml, because that would add
     // a complete <html><head><style> page on every nesting level. Deeply nested
     // quotes then grow the output (and the memory used) without bound.
-    std::wstring RenderBlocks(const std::wstring& text, int depth = 0)
+    std::wstring RenderBlocks(const std::wstring& text, int depth = 0,
+                              std::unordered_set<std::wstring>* used_ids = nullptr)
     {
         std::wstring result;
 
@@ -452,8 +502,14 @@ namespace
                 if (level <= 6 && level < trimmed.size() && IsSpace(trimmed[level]))
                 {
                     const std::wstring heading = Trim(trimmed.substr(level));
-                    result += L"<h" + std::to_wstring(level) + L">" + Inline(heading) + L"</h" +
-                              std::to_wstring(level) + L">\n";
+                    std::wstring id;
+                    if (used_ids)
+                    {
+                        id = UniqueHeadingId(heading, *used_ids);
+                    }
+                    const std::wstring tag = L"h" + std::to_wstring(level);
+                    result += L"<" + tag + (id.empty() ? L"" : L" id=\"" + id + L"\"") + L">" +
+                              Inline(heading) + L"</" + tag + L">\n";
                     ++index;
                     continue;
                 }
@@ -502,7 +558,7 @@ namespace
                     ++index;
                 }
 
-                result += L"<blockquote>" + RenderBlocks(quote, depth + 1) + L"</blockquote>\n";
+                result += L"<blockquote>" + RenderBlocks(quote, depth + 1, used_ids) + L"</blockquote>\n";
                 continue;
             }
 
@@ -592,7 +648,8 @@ namespace markdown
         result += L"</title>";
         result += kStyle;
         result += L"<h1>" + Escape(title) + L"</h1>\n";
-        result += RenderBlocks(text);
+        std::unordered_set<std::wstring> used_ids;
+        result += RenderBlocks(text, 0, &used_ids);
         result += L"</body></html>";
         return result;
     }

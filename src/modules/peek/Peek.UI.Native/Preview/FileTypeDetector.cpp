@@ -25,6 +25,13 @@ namespace
         L".gitattributes", L".npmignore", L".editorconfig"
     };
 
+    // Formats with a structured decoder. Their prefixes contain mostly printable
+    // bytes, so the text heuristics below would otherwise claim them and hide the
+    // content preview (or the "cannot preview" window) behind raw text.
+    constexpr const wchar_t* kNonTextExtensions[] = {
+        L".eml", L".psd", L".psb", L".ai"
+    };
+
     // Files conventionally named without an extension.
     constexpr const wchar_t* kTextFileNames[] = {
         L"dockerfile", L"makefile", L"cmakelists.txt", L"justfile", L"vagrantfile",
@@ -75,7 +82,9 @@ namespace
         { std::string_view("GIF87a", 6), L"GIF image", L"image/gif" },
         { std::string_view("GIF89a", 6), L"GIF image", L"image/gif" },
         { std::string_view("BM", 2), L"Bitmap image", L"image/bmp" },
+        { std::string_view("8BPS", 4), L"Photoshop document", L"image/vnd.adobe.photoshop" },
         { std::string_view("%PDF", 4), L"PDF document", L"application/pdf" },
+        { std::string_view("%!PS-Adobe", 10), L"PostScript document", L"application/postscript" },
         { std::string_view("PK\x03\x04", 4), L"ZIP archive", L"application/zip" },
         { std::string_view("PK\x05\x06", 4), L"ZIP archive", L"application/zip" },
         { std::string_view("PK\x07\x08", 4), L"ZIP archive", L"application/zip" },
@@ -244,6 +253,20 @@ namespace preview
 
         const std::wstring extension = Lower(path.extension().wstring());
         for (const auto* candidate : kTextExtensions)
+        {
+            if (extension == candidate)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    bool IsNonTextByPath(const std::filesystem::path& path)
+    {
+        const std::wstring extension = Lower(path.extension().wstring());
+        for (const auto* candidate : kNonTextExtensions)
         {
             if (extension == candidate)
             {
