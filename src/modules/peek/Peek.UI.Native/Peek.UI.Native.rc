@@ -99,6 +99,21 @@ BEGIN
     51 "Seek"
     52 "Playback speed: {0}x"
     53 "File header information"
+    54 "From"
+    55 "To"
+    56 "Cc"
+    57 "Bcc"
+    58 "Subject"
+    59 "Date"
+    60 "Size"
+    61 "Body"
+    62 "Attachments"
+    63 "Save all"
+    64 "Save"
+    65 "No body"
+    66 "No attachments"
+    67 "Open"
+    68 "Save as..."
 END
 
 STRINGTABLE
@@ -157,6 +172,21 @@ BEGIN
     51 "跳转"
     52 "播放速度：{0}x"
     53 "文件头部信息"
+    54 "发件人"
+    55 "收件人"
+    56 "抄送"
+    57 "密送"
+    58 "主题"
+    59 "时间"
+    60 "大小"
+    61 "正文"
+    62 "附件"
+    63 "保存全部"
+    64 "保存"
+    65 "无正文"
+    66 "无附件"
+    67 "打开"
+    68 "另存为..."
 END
 
 1 VERSIONINFO

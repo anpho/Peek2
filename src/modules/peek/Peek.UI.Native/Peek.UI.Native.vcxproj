@@ -49,6 +49,8 @@
     <ClInclude Include="Model\FileItem.h" />
     <ClInclude Include="PeekWindow.h" />
     <ClInclude Include="Preview\HtmlPreviewer.h" />
+    <ClInclude Include="Preview\EmlParser.h" />
+    <ClInclude Include="Preview\EmlPreviewer.h" />
     <ClInclude Include="Preview\WebViewMarkdownPreviewer.h" />
     <ClInclude Include="Preview\HtmlRenderer.h" />
     <ClInclude Include="Preview\IPreviewer.h" />
@@ -85,6 +87,8 @@
     <ClCompile Include="Localization.cpp" />
     <ClCompile Include="PeekWindow.cpp" />
     <ClCompile Include="Preview\HtmlPreviewer.cpp" />
+    <ClCompile Include="Preview\EmlParser.cpp" />
+    <ClCompile Include="Preview\EmlPreviewer.cpp" />
     <ClCompile Include="Preview\WebViewMarkdownPreviewer.cpp" />
     <ClCompile Include="Preview\HtmlRenderer.cpp" />
     <ClCompile Include="Preview\ImagePreviewer.cpp" />

@@ -63,6 +63,21 @@ enum class StringId : int
     TooltipSeek = 51,
     TooltipSpeed = 52,
     FileHeaderInfo = 53,
+    EmlFrom = 54,
+    EmlTo = 55,
+    EmlCc = 56,
+    EmlBcc = 57,
+    EmlSubject = 58,
+    EmlDate = 59,
+    EmlSize = 60,
+    EmlBody = 61,
+    EmlAttachments = 62,
+    EmlSaveAll = 63,
+    EmlSave = 64,
+    EmlNoBody = 65,
+    EmlNoAttachments = 66,
+    EmlOpen = 67,
+    EmlSaveAs = 68,
 };
 
 namespace i18n

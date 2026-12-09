@@ -11,6 +11,95 @@ namespace
 {
     constexpr const wchar_t* kVirtualHost = L"peek2.local";
 
+    // A NavigateToString document lives at about:blank, so following a relative
+    // "#id" link would navigate the web view to about:blank#id and drop the
+    // rendered page. Resolve those links in place instead; the original href is
+    // read as written, which also avoids percent-decoding the fragment here.
+    constexpr const wchar_t* kAnchorScript = LR"(
+(function () {
+    // Heading ids use hyphens for spaces; hand-written links often use
+    // underscores. Try both spellings before giving up.
+    window.__peekScrollTo = function (id) {
+        if (!id) { return; }
+        var variants = [id, id.replace(/_/g, '-'), id.replace(/-/g, '_')];
+        for (var i = 0; i < variants.length; i++) {
+            var target = document.getElementById(variants[i]) ||
+                         document.getElementsByName(variants[i])[0];
+            if (target) {
+                target.scrollIntoView({ block: 'start' });
+                return true;
+            }
+        }
+        return false;
+    };
+    document.addEventListener('click', function (e) {
+        var node = e.target;
+        while (node && node.tagName !== 'A') { node = node.parentElement; }
+        if (!node) { return; }
+        var href = node.getAttribute('href') || '';
+        if (href.charAt(0) !== '#') { return; }
+        if (window.__peekScrollTo(href.slice(1))) {
+            e.preventDefault();
+        }
+    });
+})();
+)";
+
+    // Navigation URIs percent-encode non-ASCII fragment characters. Convert
+    // them back before looking up the element id in the document.
+    std::wstring DecodeUriFragment(const std::wstring& value)
+    {
+        std::string bytes;
+        bytes.reserve(value.size());
+        for (size_t i = 0; i < value.size(); ++i)
+        {
+            if (value[i] == L'%' && i + 2 < value.size())
+            {
+                const auto hex = [](wchar_t c) -> int {
+                    if (c >= L'0' && c <= L'9') return c - L'0';
+                    if (c >= L'a' && c <= L'f') return c - L'a' + 10;
+                    if (c >= L'A' && c <= L'F') return c - L'A' + 10;
+                    return -1;
+                };
+                const int high = hex(value[i + 1]);
+                const int low = hex(value[i + 2]);
+                if (high >= 0 && low >= 0)
+                {
+                    bytes.push_back(static_cast<char>(high * 16 + low));
+                    i += 2;
+                    continue;
+                }
+            }
+            bytes.push_back(value[i] < 0x80 ? static_cast<char>(value[i]) : '?');
+        }
+
+        const int length = MultiByteToWideChar(CP_UTF8, 0, bytes.data(),
+                                               static_cast<int>(bytes.size()), nullptr, 0);
+        if (length <= 0)
+        {
+            return L"";
+        }
+        std::wstring result(static_cast<size_t>(length), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, bytes.data(), static_cast<int>(bytes.size()),
+                            result.data(), length);
+        return result;
+    }
+
+    std::wstring JsString(const std::wstring& value)
+    {
+        std::wstring result = L"\"";
+        for (const wchar_t c : value)
+        {
+            if (c == L'\\' || c == L'"')
+            {
+                result += L"\\";
+            }
+            result += c;
+        }
+        result += L"\"";
+        return result;
+    }
+
     bool IsMarkdown(const std::wstring& extension)
     {
         static constexpr const wchar_t* extensions[] =
@@ -96,8 +185,9 @@ namespace
 
         std::shared_ptr<bool> alive;
         HWND owner = nullptr;
+        ICoreWebView2* webview = nullptr;
 
-        STDMETHOD(Invoke)(ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) override
+        STDMETHOD(Invoke)(ICoreWebView2* sender, ICoreWebView2NavigationStartingEventArgs* args) override
         {
             if (!args || (alive && !*alive))
             {
@@ -111,7 +201,27 @@ namespace
             }
             std::wstring target(uri_raw);
             CoTaskMemFree(uri_raw);
-            // Anchors and the initial about:blank navigation stay in the view.
+
+            // A relative anchor on a NavigateToString page resolves against
+            // about:blank. Following it would replace the rendered document.
+            // Cancel it and perform the scroll with script instead.
+            if (target.starts_with(L"about:blank#"))
+            {
+                args->put_Cancel(TRUE);
+                const std::wstring id = DecodeUriFragment(
+                    target.substr(std::wstring(L"about:blank#").size()));
+                ICoreWebView2* view = webview ? webview : sender;
+                if (view && !id.empty())
+                {
+                    const std::wstring script =
+                        L"if(window.__peekScrollTo){window.__peekScrollTo(" + JsString(id) + L");}";
+                    view->ExecuteScript(script.c_str(), nullptr);
+                }
+                return S_OK;
+            }
+
+            // The initial about:blank navigation and the virtual host used for
+            // local images stay in the view.
             if (target.empty() || target[0] == L'#' ||
                 target.starts_with(L"about:") || target.starts_with(L"https://peek2.local/"))
             {
@@ -244,8 +354,11 @@ void WebViewSessionState::OnController(HRESULT result, ICoreWebView2Controller* 
         auto* nav = static_cast<NavigationStartingHandler*>(nav_raw);
         nav->alive = alive;
         nav->owner = ::GetAncestor(host, GA_ROOT);
+        nav->webview = webview;
         webview->add_NavigationStarting(nav_handler, &nav_token);
     }
+
+    webview->AddScriptToExecuteOnDocumentCreated(kAnchorScript, nullptr);
 
     // Rewrite relative image URLs to the virtual host mapped to the document's
     // folder. A <base> tag does not work reliably for a NavigateToString page

@@ -123,6 +123,10 @@ public:
     // Sent by a native scroll bar hosted in the preview surface.
     virtual bool OnVScroll(UINT /*code*/, int /*position*/) { return false; }
 
+    // Right click on the preview. The point is in client coordinates. Return
+    // true when the previewer showed its own menu.
+    virtual bool OnContextMenu(POINT /*point*/) { return false; }
+
     // Fired when the preview surface is clicked (used to toggle media playback).
     virtual void OnSurfaceClick() {}
 
@@ -137,6 +141,9 @@ public:
 
     // Restores the default zoom level.
     virtual bool ResetZoom() { return false; }
+
+    // Copies the current text selection, or all text when nothing is selected.
+    virtual bool CopySelection() { return false; }
 
     // Documents made of pages can be rotated in 90 degree steps.
     virtual bool CanRotate() const { return false; }

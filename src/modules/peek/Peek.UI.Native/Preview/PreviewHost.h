@@ -79,6 +79,7 @@ public:
         MSG_WM_MOUSELEAVE(OnMouseLeave)
         MSG_WM_CAPTURECHANGED(OnCaptureChanged)
         MSG_WM_MOUSEWHEEL(OnMouseWheel)
+        MSG_WM_CONTEXTMENU(OnContextMenu)
         MSG_WM_TIMER(OnTimer)
         MESSAGE_HANDLER(WM_VSCROLL, OnVScroll)
         MESSAGE_HANDLER(SizeChangedMessage(), OnSizeChanged)
@@ -121,6 +122,7 @@ private:
     void OnMouseLeave();
     void OnCaptureChanged(HWND);
     BOOL OnMouseWheel(UINT, short, CPoint);
+    void OnContextMenu(HWND, CPoint);
     void OnTimer(UINT_PTR);
     LRESULT OnSizeChanged(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnVScroll(UINT, WPARAM, LPARAM, BOOL&);
