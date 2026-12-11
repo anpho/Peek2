@@ -234,6 +234,27 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 
     if (command_line.settings_mode)
     {
+        // Only one settings window may exist. A named mutex outlives the modal
+        // loop (the handle is deliberately left open; Windows releases it when
+        // the process exits), so a second launch sees ERROR_ALREADY_EXISTS and
+        // quits instead of opening another window.
+        HANDLE singleton = CreateMutexW(nullptr, TRUE, L"Local\\Peek2.Settings.SingleInstance");
+        if (!singleton || GetLastError() == ERROR_ALREADY_EXISTS)
+        {
+            if (singleton)
+            {
+                CloseHandle(singleton);
+            }
+            _Module.Term();
+            if (winrt_initialized)
+            {
+                RoUninitialize();
+            }
+
+            CoUninitialize();
+            return 0;
+        }
+
         SettingsWindow settings_window;
         settings_window.ShowModal(nullptr);
         _Module.Term();
