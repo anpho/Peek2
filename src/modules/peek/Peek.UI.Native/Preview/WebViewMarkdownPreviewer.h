@@ -23,6 +23,7 @@ public:
     ~WebViewMarkdownPreviewer() override;
 
     bool Load(const FileItem& item) override;
+    void SetFont(const std::wstring& family, int size) override;
     SIZE PreferredSize() const override { return { 1000, 700 }; }
 
     bool RequiresHost() const override { return true; }
@@ -41,6 +42,8 @@ private:
     HWND m_parent = nullptr;
     HWND m_host = nullptr;
     std::wstring m_page;
+    std::wstring m_font_family;
+    int m_font_size = 15;
     std::filesystem::path m_base;
     int m_zoom_percent = 100;
     float m_zoom_factor = 1.0f;

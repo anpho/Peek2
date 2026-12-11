@@ -50,6 +50,12 @@ bool HtmlPreviewer::IsSupported(const FileItem& item)
     return IsMarkdown(extension) || IsHtml(extension);
 }
 
+void HtmlPreviewer::SetFont(const std::wstring& family, int size)
+{
+    m_font_family = family;
+    m_font_size = size;
+}
+
 bool HtmlPreviewer::Load(const FileItem& item)
 {
     const std::wstring content = preview::ReadTextFile(item.path);
@@ -66,7 +72,7 @@ bool HtmlPreviewer::Load(const FileItem& item)
 
     if (IsMarkdown(item.path.extension().wstring()))
     {
-        m_page = markdown::ToHtml(content, item.name);
+        m_page = markdown::ToHtml(content, item.name, m_font_family, m_font_size);
     }
     else
     {

@@ -14,27 +14,32 @@ IDI_PEEK_ICON ICON "Assets/Peek/Icon.ico"
 // Settings dialog with the standard Windows title bar and its close button.
 ///////////////////////////////////////////////////////////////////////////
 
-IDD_PEEK_SETTINGS DIALOGEX 0, 0, 340, 366
+IDD_PEEK_SETTINGS DIALOGEX 0, 0, 340, 356
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 EXSTYLE WS_EX_APPWINDOW
 CAPTION "Peek2 settings"
 FONT 9, "Segoe UI", 400, 0, 0x1
 BEGIN
-    GROUPBOX "Peek2 preview settings", IDC_PEEK_HEADING, 12, 12, 316, 168
-    CONTROL "Always on top", IDC_PEEK_ALWAYS_ON_TOP, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 32, 292, 12
-    CONTROL "Show taskbar icon", IDC_PEEK_TASKBAR_ICON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 52, 292, 12
-    CONTROL "Close when the preview loses focus", IDC_PEEK_CLOSE_ON_FOCUS_LOSS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 72, 292, 12
-    CONTROL "Ask before deleting a file", IDC_PEEK_CONFIRM_DELETE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 92, 292, 12
-    CONTROL "Play media files automatically", IDC_PEEK_AUTOPLAY, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 112, 292, 12
-    CONTROL "Start at login", IDC_PEEK_START_AT_LOGIN, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 132, 292, 12
-    CONTROL "Record program logs", IDC_PEEK_LOG_ENABLED, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 152, 292, 12
-    GROUPBOX "About", IDC_PEEK_VERSION_LABEL, 12, 186, 316, 116
-    LTEXT "", IDC_PEEK_VERSION, 24, 206, 292, 10
-    LTEXT "Based on PowerToys Peek", IDC_PEEK_BASED_ON, 24, 222, 292, 10
-    LTEXT "Press Space in File Explorer to preview the selected item; Space or Esc closes it. Left/Right or Alt+Left/Right moves between items, Delete sends the file to the Recycle Bin.", IDC_PEEK_HOTKEY, 24, 238, 292, 30
-    LTEXT "Settings file", IDC_PEEK_SETTINGS_FILE_LABEL, 24, 270, 292, 10
-    LTEXT "", IDC_PEEK_SETTINGS_PATH, 24, 282, 292, 12, SS_NOTIFY
-    DEFPUSHBUTTON "Close", IDOK, 252, 332, 72, 18
+    GROUPBOX "Peek2 preview settings", IDC_PEEK_HEADING, 12, 12, 316, 196
+    CONTROL "Always on top", IDC_PEEK_ALWAYS_ON_TOP, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 28, 292, 12
+    CONTROL "Show taskbar icon", IDC_PEEK_TASKBAR_ICON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 46, 292, 12
+    CONTROL "Close when the preview loses focus", IDC_PEEK_CLOSE_ON_FOCUS_LOSS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 64, 292, 12
+    CONTROL "Ask before deleting a file", IDC_PEEK_CONFIRM_DELETE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 82, 292, 12
+    CONTROL "Play media files automatically", IDC_PEEK_AUTOPLAY, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 100, 292, 12
+    CONTROL "Start at login", IDC_PEEK_START_AT_LOGIN, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 118, 292, 12
+    CONTROL "Record program logs", IDC_PEEK_LOG_ENABLED, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 136, 292, 12
+    LTEXT "Text font", IDC_PEEK_FONT_FAMILY_LABEL, 24, 156, 140, 10
+    COMBOBOX IDC_PEEK_FONT_FAMILY, 24, 168, 140, 90, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Size", IDC_PEEK_FONT_SIZE_LABEL, 176, 156, 140, 10
+    COMBOBOX IDC_PEEK_FONT_SIZE, 176, 168, 140, 90, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Preview: Chinese ABC 123", IDC_PEEK_FONT_PREVIEW, 24, 186, 292, 20, SS_NOTIFY
+    GROUPBOX "About", IDC_PEEK_VERSION_LABEL, 12, 212, 316, 110
+    LTEXT "", IDC_PEEK_VERSION, 24, 230, 292, 10
+    LTEXT "Based on PowerToys Peek", IDC_PEEK_BASED_ON, 24, 246, 292, 10
+    LTEXT "Press Space in File Explorer to preview the selected item; Space or Esc closes it. Left/Right or Alt+Left/Right moves between items, Delete sends the file to the Recycle Bin.", IDC_PEEK_HOTKEY, 24, 262, 292, 26
+    LTEXT "Settings file", IDC_PEEK_SETTINGS_FILE_LABEL, 24, 290, 292, 10
+    LTEXT "", IDC_PEEK_SETTINGS_PATH, 24, 302, 292, 12, SS_NOTIFY
+    DEFPUSHBUTTON "Close", IDOK, 252, 330, 72, 18
 END
 
 ///////////////////////////////////////////////////////////////////////////
@@ -114,6 +119,10 @@ BEGIN
     66 "No attachments"
     67 "Open"
     68 "Save as..."
+    69 "Text font"
+    70 "Size"
+    71 "Preview: 中文 ABC 123 (System default)"
+    72 "(System default)"
 END
 
 STRINGTABLE
@@ -187,6 +196,10 @@ BEGIN
     66 "无附件"
     67 "打开"
     68 "另存为..."
+    69 "文本字体"
+    70 "字号"
+    71 "预览：中文 ABC 123（系统默认）"
+    72 "（系统默认）"
 END
 
 1 VERSIONINFO

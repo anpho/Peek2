@@ -46,6 +46,82 @@ namespace
         return text;
     }
 
+    int CALLBACK EnumFontCallback(const LOGFONTW* font,
+                                  const TEXTMETRICW*,
+                                  DWORD type,
+                                  LPARAM lparam)
+    {
+        // Skip symbol fonts (Wingdings, Webdings, ...) and vertical variants:
+        // their glyphs do not map to normal text.
+        if (font->lfCharSet == SYMBOL_CHARSET || font->lfFaceName[0] == L'@')
+        {
+            return 1;
+        }
+        (void)type;
+
+        HWND combo = reinterpret_cast<HWND>(lparam);
+        const std::wstring name = font->lfFaceName;
+        if (name.empty() || name.front() == L'@')
+        {
+            return 1;
+        }
+        if (SendMessageW(combo, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
+                         reinterpret_cast<LPARAM>(name.c_str())) == CB_ERR)
+        {
+            SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
+        }
+        return 1;
+    }
+
+    void FillFontList(HWND combo)
+    {
+        SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+        SendMessageW(combo, CB_ADDSTRING, 0,
+                     reinterpret_cast<LPARAM>(i18n::Get(StringId::SettingSystemFont).c_str()));
+
+        LOGFONTW log_font{};
+        log_font.lfCharSet = DEFAULT_CHARSET;
+        HDC dc = GetDC(nullptr);
+        if (dc)
+        {
+            EnumFontFamiliesExW(dc, &log_font, EnumFontCallback,
+                                reinterpret_cast<LPARAM>(combo), 0);
+            ReleaseDC(nullptr, dc);
+        }
+    }
+
+    void FillFontSizeList(HWND combo)
+    {
+        SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+        // Font height in pixels at 96 dpi, matching the previewer's unit.
+        constexpr int sizes[] = { 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 56, 72 };
+        for (const int size : sizes)
+        {
+            SendMessageW(combo, CB_ADDSTRING, 0,
+                         reinterpret_cast<LPARAM>(std::to_wstring(size).c_str()));
+        }
+    }
+
+    // Text of a drop-down (non-editable) combo's selected item, or empty.
+    std::wstring SelectedComboText(HWND combo)
+    {
+        const LRESULT index = SendMessageW(combo, CB_GETCURSEL, 0, 0);
+        if (index == CB_ERR)
+        {
+            return {};
+        }
+
+        const LRESULT length = SendMessageW(combo, CB_GETLBTEXTLEN, index, 0);
+        if (length == CB_ERR || length <= 0)
+        {
+            return {};
+        }
+
+        std::wstring text(static_cast<size_t>(length), L'\0');
+        SendMessageW(combo, CB_GETLBTEXT, index, reinterpret_cast<LPARAM>(text.data()));
+        return text;
+    }
+
     void Check(HWND dialog, int id, bool value)
     {
         CheckDlgButton(dialog, id, value ? BST_CHECKED : BST_UNCHECKED);
@@ -73,6 +149,8 @@ void SettingsWindow::ApplyTexts()
     SetDlgItemTextW(IDC_PEEK_AUTOPLAY, i18n::Get(StringId::SettingAutoPlay).c_str());
     SetDlgItemTextW(IDC_PEEK_START_AT_LOGIN, i18n::Get(StringId::SettingStartAtLogin).c_str());
     SetDlgItemTextW(IDC_PEEK_LOG_ENABLED, i18n::Get(StringId::SettingLogEnabled).c_str());
+    SetDlgItemTextW(IDC_PEEK_FONT_FAMILY_LABEL, i18n::Get(StringId::SettingTextFontLabel).c_str());
+    SetDlgItemTextW(IDC_PEEK_FONT_SIZE_LABEL, i18n::Get(StringId::SettingTextSizeLabel).c_str());
     SetDlgItemTextW(IDC_PEEK_VERSION_LABEL, i18n::Get(StringId::VersionLabel).c_str());
     SetDlgItemTextW(IDC_PEEK_SETTINGS_FILE_LABEL, i18n::Get(StringId::SettingsFileLabel).c_str());
     SetDlgItemTextW(IDC_PEEK_BASED_ON, i18n::Get(StringId::BasedOnLabel).c_str());
@@ -91,6 +169,29 @@ LRESULT SettingsWindow::OnInitDialog(UINT, WPARAM, LPARAM, BOOL&)
     Check(m_hWnd, IDC_PEEK_CONFIRM_DELETE, m_settings.confirm_file_delete);
     Check(m_hWnd, IDC_PEEK_AUTOPLAY, m_settings.auto_play_media);
     Check(m_hWnd, IDC_PEEK_LOG_ENABLED, m_settings.log_enabled);
+
+    HWND font_combo = GetDlgItem(IDC_PEEK_FONT_FAMILY);
+    FillFontList(font_combo);
+    if (m_settings.text_font_family.empty())
+    {
+        SendMessageW(font_combo, CB_SETCURSEL, 0, 0);
+    }
+    else
+    {
+        const LRESULT found = SendMessageW(font_combo, CB_FINDSTRINGEXACT,
+                                           static_cast<WPARAM>(-1),
+                                           reinterpret_cast<LPARAM>(m_settings.text_font_family.c_str()));
+        SendMessageW(font_combo, CB_SETCURSEL,
+                     found == CB_ERR ? 0 : found, 0);
+    }
+    HWND size_combo = GetDlgItem(IDC_PEEK_FONT_SIZE);
+    FillFontSizeList(size_combo);
+    const std::wstring size_text = std::to_wstring(m_settings.text_font_size);
+    const LRESULT size_found = SendMessageW(size_combo, CB_FINDSTRINGEXACT,
+                                            static_cast<WPARAM>(-1),
+                                            reinterpret_cast<LPARAM>(size_text.c_str()));
+    SendMessageW(size_combo, CB_SETCURSEL, size_found == CB_ERR ? 0 : size_found, 0);
+    UpdateFontPreview();
 
     m_start_at_login = autostart::IsEnabled();
     Check(m_hWnd, IDC_PEEK_START_AT_LOGIN, m_start_at_login);
@@ -127,6 +228,48 @@ LRESULT SettingsWindow::OnInitDialog(UINT, WPARAM, LPARAM, BOOL&)
     return TRUE;
 }
 
+LRESULT SettingsWindow::OnFontChanged(WORD, WORD, HWND, BOOL&)
+{
+    UpdateFontPreview();
+    return 0;
+}
+
+void SettingsWindow::UpdateFontPreview()
+{
+    HWND preview = GetDlgItem(IDC_PEEK_FONT_PREVIEW);
+    if (!preview)
+    {
+        return;
+    }
+
+    const std::wstring family = SelectedComboText(GetDlgItem(IDC_PEEK_FONT_FAMILY));
+    const std::wstring size_text = SelectedComboText(GetDlgItem(IDC_PEEK_FONT_SIZE));
+    wchar_t* end = nullptr;
+    const long parsed = std::wcstol(size_text.c_str(), &end, 10);
+    const int height_px = end != size_text.c_str() && (!end || *end == L'\0')
+                              ? static_cast<int>(std::clamp(parsed, 8L, 72L))
+                              : 16;
+    const bool use_default = family.empty();
+    HFONT font = CreateFontW(-std::max(8, height_px),
+                             0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                             CLEARTYPE_QUALITY,
+                             use_default ? FF_DONTCARE : (FIXED_PITCH | FF_MODERN),
+                             use_default ? L"" : family.c_str());
+    if (font)
+    {
+        SendMessageW(preview, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        // The preview control does not own the font; replace and destroy the
+        // previous one to avoid a GDI leak on every keystroke.
+        if (m_preview_font && m_preview_font != font)
+        {
+            DeleteObject(m_preview_font);
+        }
+        m_preview_font = font;
+    }
+    ::InvalidateRect(preview, nullptr, TRUE);
+}
+
 LRESULT SettingsWindow::OnCloseCommand(WORD, WORD, HWND, BOOL&)
 {
     Persist();
@@ -142,12 +285,29 @@ void SettingsWindow::OnClose()
 
 void SettingsWindow::Persist()
 {
+    if (m_preview_font)
+    {
+        DeleteObject(m_preview_font);
+        m_preview_font = nullptr;
+    }
+
     m_settings.always_on_top = IsChecked(m_hWnd, IDC_PEEK_ALWAYS_ON_TOP);
     m_settings.show_taskbar_icon = IsChecked(m_hWnd, IDC_PEEK_TASKBAR_ICON);
     m_settings.close_after_losing_focus = IsChecked(m_hWnd, IDC_PEEK_CLOSE_ON_FOCUS_LOSS);
     m_settings.confirm_file_delete = IsChecked(m_hWnd, IDC_PEEK_CONFIRM_DELETE);
     m_settings.auto_play_media = IsChecked(m_hWnd, IDC_PEEK_AUTOPLAY);
     m_settings.log_enabled = IsChecked(m_hWnd, IDC_PEEK_LOG_ENABLED);
+
+    m_settings.text_font_family = SelectedComboText(GetDlgItem(IDC_PEEK_FONT_FAMILY));
+
+    const std::wstring size_text = SelectedComboText(GetDlgItem(IDC_PEEK_FONT_SIZE));
+    wchar_t* end = nullptr;
+    const long parsed = std::wcstol(size_text.c_str(), &end, 10);
+    if (end != size_text.c_str() && (!end || *end == L'\0'))
+    {
+        m_settings.text_font_size = static_cast<int>(std::clamp(parsed, 8L, 72L));
+    }
+
     m_settings.Save();
 
     // The entry is written to the registry of the current user, so it takes effect for this

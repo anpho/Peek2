@@ -521,6 +521,35 @@ EmlPreviewer::~EmlPreviewer()
     ReleaseImages();
 }
 
+void EmlPreviewer::SetHostWindow(HWND window)
+{
+    m_owner = window;
+}
+
+bool EmlPreviewer::ScrollMetrics(int& position, int& page, int& maximum) const
+{
+    if (!m_has_scrollbar)
+    {
+        return false;
+    }
+    position = m_scroll;
+    page = std::max(1, m_view_height);
+    maximum = std::max(page, m_content_height);
+    return true;
+}
+
+void EmlPreviewer::SetFont(const std::wstring& family, int size)
+{
+    m_font_family = family;
+    m_font_size = size;
+}
+
+HFONT EmlPreviewer::MakeFont(UINT dpi, int weight) const
+{
+    return CreateFontPx(dpi, m_font_size, weight,
+                        m_font_family.empty() ? L"" : m_font_family.c_str());
+}
+
 void EmlPreviewer::ReleaseImages()
 {
     for (const auto& path : m_temp_images)
@@ -728,7 +757,9 @@ void EmlPreviewer::Layout(const RECT& client, UINT dpi, HDC dc)
                     client.right - padding, panel_top - (has_attachments ? scale(10) : 0) };
     m_view_height = std::max(0, static_cast<int>(m_body_rect.bottom - m_body_rect.top));
 
-    const int line_height = scale(22);
+    // Scale the line height with the configured font size, otherwise a larger
+    // font is crammed into the old fixed line box and looks like it did not apply.
+    const int line_height = scale(MulDiv(m_font_size, 22, 14));
     const int gap = scale(4);
     const int image_max_height = scale(160);
     const int available = std::max(1, static_cast<int>(m_body_rect.right - m_body_rect.left));
@@ -800,11 +831,15 @@ void EmlPreviewer::Paint(HDC dc, const RECT& client)
     SetBkMode(dc, TRANSPARENT);
 
     const UINT dpi = m_dpi == 0 ? 96 : m_dpi;
-    HFONT font = CreateFontPx(dpi, 14, FW_NORMAL, L"Segoe UI");
+    HFONT font = MakeFont(dpi, FW_NORMAL);
     const HGDIOBJ old_font = SelectObject(dc, font);
 
     BuildLines(client, dc, dpi);
     Layout(client, dpi, dc);
+
+    // The host draws the standard scroll bar at the right edge of the window.
+    // The body's right padding already leaves room for it.
+    m_has_scrollbar = m_content_height > m_view_height;
 
     const size_t from = std::min(m_anchor, m_focus);
     const size_t to = std::max(m_anchor, m_focus);
@@ -890,7 +925,7 @@ void EmlPreviewer::Paint(HDC dc, const RECT& client)
         // Draw the attachments as hyperlinks, matching how a mail client shows
         // them. A left click opens the file; the context menu offers the other
         // actions. No buttons: the links only take the space their text needs.
-        HFONT link_font = CreateFontPx(dpi, 14, FW_NORMAL, L"Segoe UI");
+        HFONT link_font = MakeFont(dpi, FW_NORMAL);
         const HGDIOBJ old_link_font = SelectObject(dc, link_font);
         SetTextColor(dc, RGB(9, 105, 218));
         for (size_t i = 0; i < m_attachment_indices.size() && i < m_link_rects.size(); ++i)
@@ -959,6 +994,37 @@ bool EmlPreviewer::Scroll(int steps, POINT)
     return m_scroll != previous;
 }
 
+bool EmlPreviewer::OnVScroll(UINT code, int position)
+{
+    if (!m_has_scrollbar)
+    {
+        return false;
+    }
+
+    const int previous = m_scroll;
+    const int page = std::max(1, m_view_height - 1);
+    switch (code)
+    {
+    case SB_LINEUP: m_scroll -= 24; break;
+    case SB_LINEDOWN: m_scroll += 24; break;
+    case SB_PAGEUP: m_scroll -= page; break;
+    case SB_PAGEDOWN: m_scroll += page; break;
+    case SB_THUMBPOSITION:
+    case SB_THUMBTRACK: m_scroll = position; break;
+    case SB_TOP: m_scroll = 0; break;
+    case SB_BOTTOM: m_scroll = m_content_height - m_view_height; break;
+    default: return false;
+    }
+
+    ClampScroll();
+    if (m_scroll == previous)
+    {
+        return false;
+    }
+    // The host invalidates on success; Paint reflows lines at the new offset.
+    return true;
+}
+
 bool EmlPreviewer::HitAttachmentLink(POINT point, size_t& index) const
 {
     for (size_t i = 0; i < m_link_rects.size(); ++i)
@@ -1014,7 +1080,7 @@ bool EmlPreviewer::OnPointerDown(POINT point)
 
     HWND owner = m_owner ? m_owner : GetActiveWindow();
     HDC dc = GetDC(owner);
-    HFONT font = CreateFontPx(m_dpi == 0 ? 96 : m_dpi, 14, FW_NORMAL, L"Segoe UI");
+    HFONT font = MakeFont(m_dpi == 0 ? 96 : m_dpi, FW_NORMAL);
     const HGDIOBJ old_font = SelectObject(dc, font);
     m_anchor = m_focus = HitTest(dc, point);
     SelectObject(dc, old_font);
@@ -1032,7 +1098,7 @@ void EmlPreviewer::OnPointerMove(POINT point)
     }
     HWND owner = m_owner ? m_owner : GetActiveWindow();
     HDC dc = GetDC(owner);
-    HFONT font = CreateFontPx(m_dpi == 0 ? 96 : m_dpi, 14, FW_NORMAL, L"Segoe UI");
+    HFONT font = MakeFont(m_dpi == 0 ? 96 : m_dpi, FW_NORMAL);
     const HGDIOBJ old_font = SelectObject(dc, font);
     m_focus = HitTest(dc, point);
     SelectObject(dc, old_font);
