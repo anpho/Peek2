@@ -39,9 +39,12 @@ public:
     SIZE PreferredSize() const override { return { 1000, 700 }; }
 
     void Paint(HDC dc, const RECT& client) override;
-    void SetHostWindow(HWND window) override { m_owner = window; }
+    void SetHostWindow(HWND window) override;
+    void SetFont(const std::wstring& family, int size) override;
 
     bool Scroll(int steps, POINT cursor) override;
+    bool OnVScroll(UINT code, int position) override;
+    bool ScrollMetrics(int& position, int& page, int& maximum) const override;
     bool OnPointerDown(POINT point) override;
     void OnPointerMove(POINT point) override;
     void OnPointerUp() override;
@@ -56,6 +59,7 @@ private:
     // Clicking an inline image opens the original file in the system viewer,
     // where it can be zoomed to its real size.
     bool OpenImageAt(POINT point);
+    HFONT MakeFont(UINT dpi, int weight) const;
     void ReleaseImages();
     void BuildLines(const RECT& client, HDC dc, UINT dpi);
     void Layout(const RECT& client, UINT dpi, HDC dc);
@@ -66,6 +70,8 @@ private:
     std::wstring m_size_text;
     std::wstring m_path;
     std::wstring m_body;
+    std::wstring m_font_family;
+    int m_font_size = 14;
     HWND m_owner = nullptr;
 
     std::vector<LogicalLine> m_lines;
@@ -80,6 +86,7 @@ private:
     int m_content_height = 0;
     int m_view_height = 0;
     RECT m_body_rect{};
+    bool m_has_scrollbar = false;
     // One rectangle per visible attachment, laid out left to right as links.
     std::vector<RECT> m_link_rects;
     std::vector<size_t> m_attachment_indices;

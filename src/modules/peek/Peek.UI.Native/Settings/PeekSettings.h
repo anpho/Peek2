@@ -10,6 +10,12 @@ struct PeekSettings
     bool auto_play_media = true;
     bool log_enabled = false;
 
+    // Font used by the plain text preview. Empty means the system UI font,
+    // which renders CJK text properly; a non-empty name selects a specific
+    // typeface. text_font_size is the font height in pixels at 96 dpi.
+    std::wstring text_font_family;
+    int text_font_size = 16;
+
     // Hidden setting in settings.json. Controls the preview window's maximum share
     // of the monitor work area before its content is measured.
     int default_window_size_percent = 90;

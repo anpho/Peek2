@@ -78,6 +78,10 @@ enum class StringId : int
     EmlNoAttachments = 66,
     EmlOpen = 67,
     EmlSaveAs = 68,
+    SettingTextFontLabel = 69,
+    SettingTextSizeLabel = 70,
+    SettingTextFontPreview = 71,
+    SettingSystemFont = 72,
 };
 
 namespace i18n

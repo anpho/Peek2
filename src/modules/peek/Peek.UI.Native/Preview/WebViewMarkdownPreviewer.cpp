@@ -417,6 +417,12 @@ WebViewMarkdownPreviewer::~WebViewMarkdownPreviewer()
     DestroyHost();
 }
 
+void WebViewMarkdownPreviewer::SetFont(const std::wstring& family, int size)
+{
+    m_font_family = family;
+    m_font_size = size;
+}
+
 bool WebViewMarkdownPreviewer::Load(const FileItem& item)
 {
     if (item.is_folder || !webview2::IsRuntimeAvailable())
@@ -433,7 +439,7 @@ bool WebViewMarkdownPreviewer::Load(const FileItem& item)
     m_item = item;
     m_base = item.path.parent_path();
     m_page = IsMarkdown(item.path.extension().wstring())
-                 ? markdown::ToHtml(content, item.name)
+                 ? markdown::ToHtml(content, item.name, m_font_family, m_font_size)
                  : content;
     m_zoom_percent = 100;
     m_zoom_factor = 1.0f;

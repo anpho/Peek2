@@ -10,5 +10,10 @@
 // line the emphasis, the code, the links and the pictures are marked up.
 namespace markdown
 {
-    std::wstring ToHtml(const std::wstring& text, const std::wstring& title);
+    // font_family empty selects the system UI font stack; font_size is the
+    // body size in CSS pixels.
+    std::wstring ToHtml(const std::wstring& text,
+                        const std::wstring& title,
+                        const std::wstring& font_family = {},
+                        int font_size = 15);
 }

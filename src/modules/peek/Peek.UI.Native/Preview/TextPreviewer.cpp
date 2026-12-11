@@ -10,7 +10,6 @@ namespace
     constexpr int kMargin = 24;
     constexpr int kScrollbarGap = 6;
     constexpr int kLinesPerScrollStep = 3;
-    constexpr int kBaseFontHeight = 16;
     constexpr int kNoticeHeight = 28;
 
     constexpr double kZoomLevels[] = { 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0 };
@@ -40,10 +39,7 @@ bool TextPreviewer::IsSupported(const FileItem& item)
     return preview::Detect(item.path).looks_like_text;
 }
 
-TextPreviewer::~TextPreviewer()
-{
-    DestroyScrollbar();
-}
+TextPreviewer::~TextPreviewer() = default;
 
 bool TextPreviewer::Load(const FileItem& item)
 {
@@ -55,8 +51,6 @@ bool TextPreviewer::Load(const FileItem& item)
     m_visible_lines = 0;
     m_zoom = 1.0;
     m_has_scrollbar = false;
-    m_scroll_rect = {};
-    if (m_scrollbar) ShowWindow(m_scrollbar, SW_HIDE);
 
     bool truncated = false;
     m_text = preview::ReadTextFile(item.path, &m_status, kPreviewBytes, &truncated);
@@ -99,9 +93,25 @@ SIZE TextPreviewer::PreferredSize() const
     return { 1040, 680 };
 }
 
+void TextPreviewer::SetFont(const std::wstring& family, int size_points)
+{
+    if (m_font_family == family && m_font_size == size_points)
+    {
+        return;
+    }
+
+    m_font_family = family;
+    m_font_size = size_points;
+    // Line wrapping depends on the font metrics, so rebuild the cached lines.
+    if (!m_text.empty())
+    {
+        RebuildLines();
+    }
+}
+
 int TextPreviewer::FontHeight() const
 {
-    return std::clamp(static_cast<int>(std::lround(kBaseFontHeight * m_zoom)), 8, 160);
+    return std::clamp(static_cast<int>(std::lround(m_font_size * m_zoom)), 8, 160);
 }
 
 int TextPreviewer::LineHeight() const
@@ -121,56 +131,19 @@ void TextPreviewer::SetFirstLine(int line)
 
 void TextPreviewer::SetHostWindow(HWND window)
 {
-    if (m_host == window) return;
-    DestroyScrollbar();
     m_host = window;
 }
 
-void TextPreviewer::EnsureScrollbar()
+bool TextPreviewer::ScrollMetrics(int& position, int& page, int& maximum) const
 {
-    if (!m_host || !::IsWindow(m_host) || m_scrollbar) return;
-
-    m_scrollbar = ::CreateWindowExW(0,
-                                    L"ScrollBar",
-                                    nullptr,
-                                    WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | SBS_VERT,
-                                    0, 0, 0, 0,
-                                    m_host, nullptr, nullptr, nullptr);
-}
-
-void TextPreviewer::DestroyScrollbar()
-{
-    if (m_scrollbar && ::IsWindow(m_scrollbar)) DestroyWindow(m_scrollbar);
-    m_scrollbar = nullptr;
-}
-
-void TextPreviewer::SyncScrollbar(const RECT& rect)
-{
-    EnsureScrollbar();
-    if (!m_scrollbar || !::IsWindow(m_scrollbar)) return;
-
-    if (!m_has_scrollbar || rect.right <= rect.left || rect.bottom <= rect.top)
+    if (!m_has_scrollbar)
     {
-        ShowWindow(m_scrollbar, SW_HIDE);
-        return;
+        return false;
     }
-
-    SetWindowPos(m_scrollbar,
-                 HWND_TOP,
-                 rect.left,
-                 rect.top,
-                 rect.right - rect.left,
-                 rect.bottom - rect.top,
-                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
-
-    SCROLLINFO info{};
-    info.cbSize = sizeof(info);
-    info.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
-    info.nMin = 0;
-    info.nMax = MaxFirstLine();
-    info.nPage = static_cast<UINT>(std::max(1, m_visible_lines));
-    info.nPos = m_first_line;
-    SendMessageW(m_scrollbar, SBM_SETSCROLLINFO, TRUE, reinterpret_cast<LPARAM>(&info));
+    position = m_first_line;
+    page = std::max(1, m_visible_lines);
+    maximum = std::max(page, static_cast<int>(m_lines.size()));
+    return true;
 }
 
 void TextPreviewer::DrawNotice(HDC dc, RECT area) const
@@ -188,10 +161,16 @@ void TextPreviewer::Paint(HDC dc, const RECT& client)
     FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
     SetBkMode(dc, TRANSPARENT);
 
+    // An empty family asks GDI for the GUI font, which has complete CJK glyphs.
+    // Naming Consolas explicitly used to fall back to a bitmap CJK font for
+    // Chinese text. Pitch is only fixed when the user names a mono font.
+    const bool use_default = m_font_family.empty();
     HFONT font = CreateFontW(-FontHeight(),
                              0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                              DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                             CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
+                             CLEARTYPE_QUALITY,
+                             use_default ? FF_DONTCARE : (FIXED_PITCH | FF_MODERN),
+                             use_default ? L"" : m_font_family.c_str());
     HGDIOBJ old_font = SelectObject(dc, font);
 
     const int notice_height = m_notice.empty() ? 0 : kNoticeHeight;
@@ -207,18 +186,13 @@ void TextPreviewer::Paint(HDC dc, const RECT& client)
 
     if (m_has_scrollbar)
     {
+        // The host's standard vertical scroll bar is drawn on top of the right
+        // edge of the client area; keep the text clear of it.
         const int bar_width = std::max(8, GetSystemMetrics(SM_CXVSCROLL));
-        m_scroll_rect = { text_area.right - bar_width, text_area.top,
-                          text_area.right, text_area.bottom };
-        text_area.right = m_scroll_rect.left - kScrollbarGap;
-    }
-    else
-    {
-        m_scroll_rect = {};
+        text_area.right -= bar_width + kScrollbarGap;
     }
 
     m_first_line = std::clamp(m_first_line, 0, MaxFirstLine());
-    SyncScrollbar(m_scroll_rect);
 
     if (notice_height > 0)
     {
@@ -271,7 +245,6 @@ bool TextPreviewer::Scroll(int steps, POINT)
 
     const int previous = m_first_line;
     SetFirstLine(m_first_line + steps * kLinesPerScrollStep);
-    if (m_first_line != previous) SyncScrollbar(m_scroll_rect);
     return m_first_line != previous;
 }
 
@@ -279,7 +252,6 @@ bool TextPreviewer::OnVScroll(UINT code, int position)
 {
     if (!m_has_scrollbar) return false;
 
-    const int previous = m_first_line;
     const int page = std::max(1, m_visible_lines - 1);
 
     switch (code)
@@ -295,7 +267,6 @@ bool TextPreviewer::OnVScroll(UINT code, int position)
     default: return false;
     }
 
-    if (m_first_line != previous) SyncScrollbar(m_scroll_rect);
     return true;
 }
 

@@ -21,6 +21,8 @@ public:
         MESSAGE_HANDLER(WM_INITDIALOG, OnInitDialog)
         COMMAND_ID_HANDLER(IDOK, OnCloseCommand)
         COMMAND_ID_HANDLER(IDCANCEL, OnCloseCommand)
+        COMMAND_HANDLER(IDC_PEEK_FONT_FAMILY, CBN_SELCHANGE, OnFontChanged)
+        COMMAND_HANDLER(IDC_PEEK_FONT_SIZE, CBN_SELCHANGE, OnFontChanged)
         MSG_WM_CLOSE(OnClose)
     END_MSG_MAP()
 
@@ -30,10 +32,13 @@ private:
     PeekSettings m_settings;
     bool m_start_at_login = false;
     WTL::CHyperLink m_settingsLink;
+    HFONT m_preview_font = nullptr;
 
     LRESULT OnInitDialog(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnCloseCommand(WORD, WORD, HWND, BOOL&);
+    LRESULT OnFontChanged(WORD, WORD, HWND, BOOL&);
     void OnClose();
+    void UpdateFontPreview();
     void Persist();
 
     // Writes the texts of the dialog in the language of the user.

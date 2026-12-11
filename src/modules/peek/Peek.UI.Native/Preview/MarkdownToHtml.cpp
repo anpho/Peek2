@@ -14,10 +14,12 @@ namespace
         L"<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
         L"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         L"<title>";
-    constexpr wchar_t kStyle[] =
-        L"<style>"
-        L"body{font-family:'Segoe UI','Microsoft YaHei UI',sans-serif;font-size:15px;"
-        L"line-height:1.65;color:#24292f;margin:0;padding:28px 34px;background:#fff;"
+    constexpr wchar_t kStyleBodyStart[] =
+        L"<style>body{font-family:";
+    constexpr wchar_t kStyleBodyRest[] =
+        L";font-size:";
+    constexpr wchar_t kStyleBodyEnd[] =
+        L"px;line-height:1.65;color:#24292f;margin:0;padding:28px 34px;background:#fff;"
         L"word-wrap:break-word;}"
         L"h1,h2,h3,h4,h5,h6{font-weight:600;line-height:1.25;margin:24px 0 16px;}"
         L"h1{font-size:2em;border-bottom:1px solid #d0d7de;padding-bottom:8px;}"
@@ -641,12 +643,46 @@ namespace
 
 namespace markdown
 {
-    std::wstring ToHtml(const std::wstring& text, const std::wstring& title)
+    // Returns a safe CSS font-family value. An empty family keeps the default
+    // stack, which includes a CJK face so Chinese text is not rendered as a
+    // bitmap fallback.
+    std::wstring CssFontFamily(const std::wstring& family)
+    {
+        if (family.empty())
+        {
+            return L"'Segoe UI','Microsoft YaHei UI',sans-serif";
+        }
+
+        std::wstring escaped;
+        escaped.reserve(family.size() + 2);
+        escaped.push_back(L'\'');
+        for (const wchar_t c : family)
+        {
+            if (c == L'\'' || c == L'\\')
+            {
+                escaped.push_back(L'\\');
+            }
+            escaped.push_back(c);
+        }
+        escaped.push_back(L'\'');
+        // Keep a sans-serif fallback after the user's choice.
+        escaped += L",'Microsoft YaHei UI',sans-serif";
+        return escaped;
+    }
+
+    std::wstring ToHtml(const std::wstring& text,
+                        const std::wstring& title,
+                        const std::wstring& font_family,
+                        int font_size)
     {
         std::wstring result = kPageStart;
         result += Escape(title);
         result += L"</title>";
-        result += kStyle;
+        result += kStyleBodyStart;
+        result += CssFontFamily(font_family);
+        result += kStyleBodyRest;
+        result += std::to_wstring(std::clamp(font_size, 8, 72));
+        result += kStyleBodyEnd;
         result += L"<h1>" + Escape(title) + L"</h1>\n";
         std::unordered_set<std::wstring> used_ids;
         result += RenderBlocks(text, 0, &used_ids);

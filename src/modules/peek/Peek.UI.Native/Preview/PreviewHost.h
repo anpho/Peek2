@@ -43,6 +43,10 @@ public:
     // The resolution the preview is rendered at.
     void SetDpi(UINT dpi);
 
+    // Font used by the plain text previewer. An empty family selects the
+    // system UI font.
+    void SetTextFont(const std::wstring& family, int size);
+
     const FileItem* CurrentItem() const { return m_item ? &*m_item : nullptr; }
 
     // The size of the client area the preview would like to have. The preview fits its
@@ -92,14 +96,33 @@ private:
     static constexpr UINT_PTR kAnimationTimerId = 2;
     static constexpr UINT kAnimationIntervalMs = 16;
 
+    // Fades the overlay scroll bar out after the pointer leaves it.
+    static constexpr UINT_PTR kScrollbarTimerId = 3;
+    static constexpr UINT kScrollbarHideDelayMs = 900;
+
     Delegate* m_delegate = nullptr;
     std::optional<FileItem> m_item;
     std::unique_ptr<IPreviewer> m_previewer;
     HWND m_host = nullptr;
     bool m_auto_play_media = true;
+    std::wstring m_text_font_family;
+    int m_text_font_size = 16;
     bool m_mouse_tracked = false;
     bool m_dragging = false;
     UINT m_dpi = 96;
+
+    // Overlay scroll bar state (drawn by the host, styled like Windows 11).
+    bool m_has_scrollbar = false;
+    bool m_scrollbar_visible = false;
+    bool m_scrollbar_hot = false;
+    bool m_scrollbar_dragging = false;
+    int m_scroll_pos = 0;
+    int m_scroll_page = 0;
+    int m_scroll_max = 0;
+    RECT m_scrollbar_rect{};
+    RECT m_scroll_thumb{};
+    POINT m_scroll_drag_origin{};
+    int m_scroll_drag_start = 0;
 
     // Offscreen surface the preview is drawn on. The finished frame is copied over the
     // window in one step, so that the window keeps showing the previous frame while a
@@ -130,6 +153,13 @@ private:
 
     void CreatePreviewer();
     void DestroyPreviewer();
+    void SyncHostScrollbar();
+    void DrawScrollbar(HDC dc, const RECT& client);
+    bool HitScrollbarThumb(POINT point) const;
+    bool InScrollbarTrack(POINT point) const;
+    void ScrollbarTrackTo(POINT point);
+    void ShowScrollbarOverlay();
+    void ScheduleScrollbarHide();
     void SetPreviewer(std::unique_ptr<IPreviewer> previewer);
     void UpdateAnimationTimer();
     bool EnsureBuffer(int width, int height);

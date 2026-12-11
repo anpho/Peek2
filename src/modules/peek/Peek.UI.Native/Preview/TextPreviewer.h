@@ -2,6 +2,7 @@
 
 #include "IPreviewer.h"
 
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -17,9 +18,13 @@ public:
     void Paint(HDC dc, const RECT& client) override;
     bool Scroll(int steps, POINT cursor) override;
     bool OnVScroll(UINT code, int position) override;
+    bool ScrollMetrics(int& position, int& page, int& maximum) const override;
     bool Zoom(int steps, POINT cursor) override;
     bool ResetZoom() override;
     void SetHostWindow(HWND window) override;
+
+    // Empty family selects the system UI font, which renders CJK correctly.
+    void SetFont(const std::wstring& family, int size_points) override;
 
 private:
     int FontHeight() const;
@@ -28,9 +33,6 @@ private:
     void SetFirstLine(int line);
     void RebuildLines();
     void DrawNotice(HDC dc, RECT area) const;
-    void EnsureScrollbar();
-    void DestroyScrollbar();
-    void SyncScrollbar(const RECT& rect);
 
     std::wstring m_name;
     // Stable storage: the line views below point into this string and are never
@@ -39,13 +41,13 @@ private:
     std::vector<std::wstring_view> m_lines;
     std::wstring m_status;
     std::wstring m_notice;
+    std::wstring m_font_family;
+    int m_font_size = 10;
     int m_first_line = 0;
     int m_view_height = 0;
     int m_visible_lines = 0;
     double m_zoom = 1.0;
 
     HWND m_host = nullptr;
-    HWND m_scrollbar = nullptr;
-    RECT m_scroll_rect{};
     bool m_has_scrollbar = false;
 };

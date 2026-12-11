@@ -2,6 +2,8 @@
 
 #include "Model/FileItem.h"
 
+#include <string>
+
 // The smallest client area a preview may have. Content that is smaller is enlarged to
 // it, so that the preview window stays usable.
 constexpr int kMinPreviewWidth = 720;
@@ -16,6 +18,11 @@ public:
     virtual ~IPreviewer() = default;
 
     virtual bool Load(const FileItem& item) = 0;
+
+    // Applies the user's text font (empty family = system default UI font) and
+    // size in device-independent pixels. Previewers that render text override
+    // this; others ignore it.
+    virtual void SetFont(const std::wstring& /*family*/, int /*size*/) {}
 
     // The size the preview would like to have. It is used for previews that show no
     // content of a fixed size, for example text or file information.
@@ -120,8 +127,16 @@ public:
     // coordinates.
     virtual bool Scroll(int /*steps*/, POINT /*cursor*/) { return false; }
 
-    // Sent by a native scroll bar hosted in the preview surface.
+    // Sent by the preview's vertical scroll bar.
     virtual bool OnVScroll(UINT /*code*/, int /*position*/) { return false; }
+
+    // Vertical scroll state of the content. Returns false when it fits. The
+    // host applies these values to its own standard scroll bar so the system
+    // draws it with the current Windows style and visibility setting.
+    virtual bool ScrollMetrics(int& /*position*/, int& /*page*/, int& /*maximum*/) const
+    {
+        return false;
+    }
 
     // Right click on the preview. The point is in client coordinates. Return
     // true when the previewer showed its own menu.

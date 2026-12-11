@@ -15,7 +15,37 @@
 #include "TextPreviewer.h"
 #include "TiffPreviewer.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
+
+namespace
+{
+    // Windows "Always show scroll bars" (Accessibility > Visual effects):
+    // DynamicScrollbars = 0 keeps them visible, 1 (or missing) auto-hides them.
+    bool SystemAlwaysShowsScrollbars()
+    {
+        DWORD value = 1;
+        DWORD size = sizeof(value);
+        if (RegGetValueW(HKEY_CURRENT_USER,
+                         L"Control Panel\\Accessibility",
+                         L"DynamicScrollbars",
+                         RRF_RT_REG_DWORD,
+                         nullptr,
+                         &value,
+                         &size) != ERROR_SUCCESS)
+        {
+            return false;
+        }
+        return value == 0;
+    }
+
+    // Win11 overlay thumb: translucent gray, a little darker on hover/drag.
+    constexpr COLORREF ThumbColor(bool hot)
+    {
+        return hot ? RGB(105, 105, 110) : RGB(166, 166, 172);
+    }
+}
 
 void PreviewHost::SetPreviewActions(bool open_with,
                                     bool pinned,
@@ -100,6 +130,17 @@ void PreviewHost::SetDpi(UINT dpi)
     }
 }
 
+void PreviewHost::SetTextFont(const std::wstring& family, int size)
+{
+    m_text_font_family = family;
+    m_text_font_size = size;
+    if (m_previewer)
+    {
+        m_previewer->SetFont(family, size);
+        Invalidate(FALSE);
+    }
+}
+
 void PreviewHost::DestroyPreviewer()
 {
     KillTimer(kAnimationTimerId);
@@ -127,6 +168,17 @@ void PreviewHost::UpdateAnimationTimer()
 
 void PreviewHost::OnTimer(UINT_PTR timer)
 {
+    if (timer == kScrollbarTimerId)
+    {
+        KillTimer(kScrollbarTimerId);
+        if (!m_scrollbar_dragging && !m_scrollbar_hot && !SystemAlwaysShowsScrollbars())
+        {
+            m_scrollbar_visible = false;
+            Invalidate(FALSE);
+        }
+        return;
+    }
+
     if (timer != kAnimationTimerId)
     {
         return;
@@ -236,6 +288,7 @@ void PreviewHost::CreatePreviewer()
     if (WebViewMarkdownPreviewer::IsSupported(*m_item))
     {
         auto previewer = std::make_unique<WebViewMarkdownPreviewer>();
+        previewer->SetFont(m_text_font_family, m_text_font_size);
         if (previewer->Load(*m_item))
         {
             RECT client{};
@@ -254,6 +307,7 @@ void PreviewHost::CreatePreviewer()
     if (HtmlPreviewer::IsSupported(*m_item))
     {
         auto previewer = std::make_unique<HtmlPreviewer>();
+        previewer->SetFont(m_text_font_family, m_text_font_size);
         if (previewer->Load(*m_item))
         {
             SetPreviewer(std::move(previewer));
@@ -266,6 +320,7 @@ void PreviewHost::CreatePreviewer()
     if (EmlPreviewer::IsSupported(*m_item))
     {
         auto previewer = std::make_unique<EmlPreviewer>();
+        previewer->SetFont(m_text_font_family, m_text_font_size);
         if (previewer->Load(*m_item))
         {
             SetPreviewer(std::move(previewer));
@@ -299,6 +354,7 @@ void PreviewHost::CreatePreviewer()
     if (TextPreviewer::IsSupported(*m_item))
     {
         auto previewer = std::make_unique<TextPreviewer>();
+        previewer->SetFont(m_text_font_family, m_text_font_size);
         if (previewer->Load(*m_item))
         {
             SetPreviewer(std::move(previewer));
@@ -338,6 +394,137 @@ void PreviewHost::CreatePreviewer()
                                                                   : StringId::PreviewUnavailable);
     info->Load(*m_item);
     SetPreviewer(std::move(info));
+}
+
+void PreviewHost::SyncHostScrollbar()
+{
+    int position = 0;
+    int page = 0;
+    int maximum = 0;
+    const bool needed = m_previewer && m_previewer->ScrollMetrics(position, page, maximum);
+    if (!needed)
+    {
+        m_has_scrollbar = false;
+        m_scrollbar_visible = false;
+        m_scrollbar_dragging = false;
+        return;
+    }
+
+    const bool had_scrollbar = m_has_scrollbar;
+    m_has_scrollbar = true;
+    m_scroll_pos = position;
+    m_scroll_page = std::max(1, page);
+    m_scroll_max = std::max(m_scroll_page, maximum);
+
+    RECT client{};
+    GetClientRect(&client);
+    const int width = 8;
+    const int margin = 2;
+    m_scrollbar_rect = { client.right - width - margin,
+                         client.top + margin,
+                         client.right - margin,
+                         client.bottom - margin };
+
+    const int track = std::max<int>(1, static_cast<int>(m_scrollbar_rect.bottom - m_scrollbar_rect.top));
+    const int thumb = std::max(24, track * m_scroll_page / m_scroll_max);
+    const int room = std::max(0, track - thumb);
+    // The reachable position range is [0, max - page]; map that onto the
+    // free track so the thumb reaches the bottom exactly at the last line.
+    const int reachable = std::max(1, m_scroll_max - m_scroll_page);
+    const int offset = static_cast<int>(
+        std::lround(static_cast<double>(m_scroll_pos) / reachable * room));
+    m_scroll_thumb = { m_scrollbar_rect.left,
+                       m_scrollbar_rect.top + offset,
+                       m_scrollbar_rect.right,
+                       m_scrollbar_rect.top + offset + thumb };
+
+    if (m_scrollbar_dragging)
+    {
+        return;
+    }
+    // On content change, briefly reveal the bar; then follow the system
+    // setting: always-on shows it permanently, otherwise fade it out.
+    if (!had_scrollbar)
+    {
+        m_scrollbar_visible = true;
+        ScheduleScrollbarHide();
+    }
+    else if (SystemAlwaysShowsScrollbars())
+    {
+        m_scrollbar_visible = true;
+        KillTimer(kScrollbarTimerId);
+    }
+}
+
+void PreviewHost::ShowScrollbarOverlay()
+{
+    if (!m_has_scrollbar)
+    {
+        return;
+    }
+    m_scrollbar_visible = true;
+    Invalidate(FALSE);
+}
+
+void PreviewHost::ScheduleScrollbarHide()
+{
+    KillTimer(kScrollbarTimerId);
+    SetTimer(kScrollbarTimerId, kScrollbarHideDelayMs, nullptr);
+}
+
+bool PreviewHost::HitScrollbarThumb(POINT point) const
+{
+    return m_scrollbar_visible && point.x >= m_scroll_thumb.left &&
+           point.x <= m_scroll_thumb.right && point.y >= m_scroll_thumb.top &&
+           point.y <= m_scroll_thumb.bottom;
+}
+
+bool PreviewHost::InScrollbarTrack(POINT point) const
+{
+    return m_scrollbar_visible && point.x >= m_scrollbar_rect.left - 4 &&
+           point.x <= m_scrollbar_rect.right && point.y >= m_scrollbar_rect.top &&
+           point.y <= m_scrollbar_rect.bottom;
+}
+
+void PreviewHost::ScrollbarTrackTo(POINT point)
+{
+    if (!m_previewer)
+    {
+        return;
+    }
+    const int track = std::max<int>(1, static_cast<int>(m_scrollbar_rect.bottom - m_scrollbar_rect.top));
+    const int thumb_h = std::max<int>(1, static_cast<int>(m_scroll_thumb.bottom - m_scroll_thumb.top));
+    const int room = std::max(1, track - thumb_h);
+    const int y = std::clamp<int>(static_cast<int>(point.y) - static_cast<int>(m_scrollbar_rect.top) - thumb_h / 2,
+                             0,
+                             room);
+    const int reachable = std::max(1, m_scroll_max - m_scroll_page);
+    const int wanted = static_cast<int>(
+        std::lround(static_cast<double>(y) / room * reachable));
+    m_previewer->OnVScroll(SB_THUMBTRACK, wanted);
+    Invalidate(FALSE);
+}
+
+void PreviewHost::DrawScrollbar(HDC dc, const RECT&)
+{
+    if (!m_has_scrollbar || !m_scrollbar_visible || !m_previewer)
+    {
+        return;
+    }
+
+    // Rounded thumb on a transparent track, like the Windows 11 overlay bar
+    // used by WebView and the system UI.
+    HBRUSH brush = CreateSolidBrush(ThumbColor(m_scrollbar_hot || m_scrollbar_dragging));
+    if (!brush)
+    {
+        return;
+    }
+    const HGDIOBJ old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
+    SelectObject(dc, brush);
+    const RECT thumb = m_scroll_thumb;
+    ::RoundRect(dc, thumb.left, thumb.top, thumb.right, thumb.bottom, 4, 4);
+    SelectObject(dc, old_pen);
+    DeleteObject(brush);
 }
 
 void PreviewHost::OnPaint(HDC)
@@ -408,6 +595,9 @@ void PreviewHost::OnPaint(HDC)
         }
     }
 
+    // The previewer computed its scroll state during Paint, so sync the bar now.
+    SyncHostScrollbar();
+    DrawScrollbar(dc, client);
     EndPaint(&ps);
 }
 
@@ -535,6 +725,16 @@ void PreviewHost::OnKeyDown(UINT key, UINT repeat, UINT flags)
 
 void PreviewHost::OnLButtonDown(UINT, CPoint point)
 {
+    if (InScrollbarTrack(point))
+    {
+        ShowScrollbarOverlay();
+        SetCapture();
+        m_scrollbar_dragging = true;
+        m_scroll_drag_origin = point;
+        ScrollbarTrackTo(point);
+        return;
+    }
+
     if (m_previewer && m_previewer->OnPointerDown(point))
     {
         // The preview pans a zoomed picture or selects a page, so the pointer stays captured
@@ -560,6 +760,20 @@ void PreviewHost::OnLButtonDown(UINT, CPoint point)
 
 void PreviewHost::OnLButtonUp(UINT, CPoint)
 {
+    if (m_scrollbar_dragging)
+    {
+        m_scrollbar_dragging = false;
+        if (GetCapture() == m_hWnd)
+        {
+            ReleaseCapture();
+        }
+        if (!SystemAlwaysShowsScrollbars())
+        {
+            ScheduleScrollbarHide();
+        }
+        return;
+    }
+
     if (!m_dragging)
     {
         return;
@@ -583,6 +797,14 @@ void PreviewHost::OnLButtonUp(UINT, CPoint)
 void PreviewHost::OnCaptureChanged(HWND)
 {
     m_dragging = false;
+    if (m_scrollbar_dragging)
+    {
+        m_scrollbar_dragging = false;
+        if (!SystemAlwaysShowsScrollbars())
+        {
+            ScheduleScrollbarHide();
+        }
+    }
 
     if (m_previewer)
     {
@@ -642,6 +864,11 @@ BOOL PreviewHost::OnMouseWheel(UINT flags, short delta, CPoint point)
         return finish(FALSE);
     }
 
+    ShowScrollbarOverlay();
+    if (!SystemAlwaysShowsScrollbars())
+    {
+        ScheduleScrollbarHide();
+    }
     Invalidate(FALSE);
     return finish(TRUE);
 }
@@ -663,6 +890,31 @@ void PreviewHost::OnContextMenu(HWND, CPoint point)
 
 void PreviewHost::OnMouseMove(UINT, CPoint point)
 {
+    if (m_scrollbar_dragging)
+    {
+        ScrollbarTrackTo(point);
+        return;
+    }
+
+    if (m_has_scrollbar)
+    {
+        const bool hot = InScrollbarTrack(point);
+        if (hot != m_scrollbar_hot)
+        {
+            m_scrollbar_hot = hot;
+            Invalidate(FALSE);
+        }
+        if (hot)
+        {
+            ShowScrollbarOverlay();
+            KillTimer(kScrollbarTimerId);
+        }
+        else if (m_scrollbar_visible && !SystemAlwaysShowsScrollbars())
+        {
+            ScheduleScrollbarHide();
+        }
+    }
+
     // A drag that started on the preview must be forwarded to the previewer: this is what
     // pans a zoomed page or picture. The previewer checks its own dragging state.
     if (m_dragging && m_previewer)
@@ -692,6 +944,12 @@ void PreviewHost::OnMouseMove(UINT, CPoint point)
 void PreviewHost::OnMouseLeave()
 {
     m_mouse_tracked = false;
+
+    if (m_scrollbar_visible && !m_scrollbar_dragging && !SystemAlwaysShowsScrollbars())
+    {
+        m_scrollbar_hot = false;
+        ScheduleScrollbarHide();
+    }
 
     if (m_previewer)
     {
