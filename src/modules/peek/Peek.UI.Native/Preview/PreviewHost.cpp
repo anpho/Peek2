@@ -3,6 +3,7 @@
 #include "Trace.h"
 
 #include "EmlPreviewer.h"
+#include "EpubPreviewer.h"
 #include "FileTypeDetector.h"
 #include "ImagePreviewer.h"
 #include "InfoPreviewer.h"
@@ -280,6 +281,26 @@ void PreviewHost::CreatePreviewer()
         }
 
         PEEK_TRACE("CreatePreviewer: tiff preview failed");
+    }
+
+    // Epub books use WebView2 with a paged layout and PageUp/PageDown turns.
+    if (EpubPreviewer::IsSupported(*m_item))
+    {
+        auto previewer = std::make_unique<EpubPreviewer>();
+        previewer->SetFont(m_text_font_family, m_text_font_size);
+        if (previewer->Load(*m_item))
+        {
+            RECT client{};
+            GetClientRect(&client);
+            const HWND host = previewer->CreateHost(m_hWnd, client);
+            if (host)
+            {
+                m_host = host;
+                SetPreviewer(std::move(previewer));
+                return;
+            }
+            PEEK_TRACE("CreatePreviewer: Epub host creation failed");
+        }
     }
 
     // Markdown and web pages use WebView2 when the runtime is available. If it
