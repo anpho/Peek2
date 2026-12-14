@@ -3,6 +3,7 @@
 #include <atlctrls.h>
 
 #include <string>
+#include <vector>
 
 // Floating playback controls for the media preview.
 //
@@ -47,8 +48,12 @@ public:
     // Moves the bar to the bottom of the anchor window and redraws it.
     void Layout();
 
-    // Extra actions shown to the right of the playback controls.
-    void SetActions(bool open_with, bool pinned, const std::wstring& open_with_text);
+    // Extra actions shown to the right of the playback controls. info_text is the
+    // multi-line property description used by the rightmost "i" button tooltip.
+    void SetActions(bool open_with,
+                    bool pinned,
+                    const std::wstring& open_with_text,
+                    const std::wstring& info_text);
 
     void Show();
     void Hide();
@@ -81,6 +86,7 @@ private:
         Speed,
         OpenWith,
         Pin,
+        Info,
     };
 
     int Scale(int value) const;
@@ -134,7 +140,10 @@ private:
     bool m_open_with = false;
     bool m_pinned = false;
     std::wstring m_open_with_text;
+    std::wstring m_info_text;
     CToolTipCtrl m_tooltip;
+    // Owns the buffers handed to TTM_ADDTOOL until the tools are rebuilt.
+    std::vector<std::vector<wchar_t>> m_tooltip_texts;
     UINT m_dpi = 96;
 
     // Off screen surface the bar is drawn into. It is handed to UpdateLayeredWindow, which
@@ -154,4 +163,5 @@ private:
     RECT m_speed_rect{};
     RECT m_open_with_rect{};
     RECT m_pin_rect{};
+    RECT m_info_rect{};
 };

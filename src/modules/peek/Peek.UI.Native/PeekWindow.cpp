@@ -2,6 +2,7 @@
 #include "PeekWindow.h"
 #include "Localization.h"
 
+#include "Preview/FileInfoTip.h"
 #include "Preview/ShellPreviewHandlerPreviewer.h"
 #include "Shell/ShellSelection.h"
 #include "resource.h"
@@ -440,7 +441,9 @@ void PeekWindow::UpdateToolbarVisibility()
     }
 
     const ULONGLONG idle = GetTickCount64() - m_last_toolbar_activity;
-    if (!m_pointer_inside || idle > kToolbarIdleMs)
+    // A pointer resting on a button must keep the toolbar (and its tooltip) alive;
+    // otherwise the info tip disappears before it can be read.
+    if (!m_toolbar.IsPointerOver() && (!m_pointer_inside || idle > kToolbarIdleMs))
     {
         m_toolbar.Show(false);
     }
@@ -732,6 +735,22 @@ void PeekWindow::UpdateSystemMenu()
 
 void PeekWindow::UpdateToolbarState()
 {
+    const FileItem* current = m_items.empty() ? nullptr : &m_items[m_index];
+    if (current)
+    {
+        const std::wstring path = current->path.wstring();
+        if (path != m_info_path)
+        {
+            m_info_path = path;
+            m_info_text = file_info_tip::Build(*current);
+        }
+    }
+    else
+    {
+        m_info_path.clear();
+        m_info_text.clear();
+    }
+
     const bool open_with = !m_open_with_app.empty();
     const bool can_rotate = m_preview.CanRotate();
     const std::wstring open_with_text = open_with
@@ -743,7 +762,7 @@ void PeekWindow::UpdateToolbarState()
     const bool media = m_preview.HasMediaPreviewer();
     if (media)
     {
-        m_preview.SetPreviewActions(open_with, m_pinned, open_with_text);
+        m_preview.SetPreviewActions(open_with, m_pinned, open_with_text, m_info_text);
         m_toolbar.Show(false);
         return;
     }
@@ -754,6 +773,7 @@ void PeekWindow::UpdateToolbarState()
     state.pinned = m_pinned;
     state.dark = m_dark_mode;
     state.open_with_text = open_with_text;
+    state.info_text = m_info_text;
     m_toolbar.SetState(state);
 }
 

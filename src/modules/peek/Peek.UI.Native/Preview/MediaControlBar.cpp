@@ -115,7 +115,8 @@ int MediaControlBar::OnCreate(LPCREATESTRUCT)
                      TTS_NOPREFIX | TTS_ALWAYSTIP,
                      WS_EX_TOPMOST);
     m_tooltip.SetDelayTime(TTDT_INITIAL, 350);
-    m_tooltip.SetMaxTipWidth(Scale(220));
+    // The info tip contains a path and several property lines.
+    m_tooltip.SetMaxTipWidth(Scale(460));
     return 0;
 }
 
@@ -284,7 +285,18 @@ void MediaControlBar::Layout()
     const int button_gap = Scale(4);
     m_open_with_rect = {};
     m_pin_rect = {};
+    m_info_rect = {};
     int action_right = width - pad;
+
+    // The info button occupies the rightmost slot of the bar.
+    if (!m_info_text.empty())
+    {
+        m_info_rect = { action_right - button_size,
+                        (height - button_size) / 2,
+                        action_right,
+                        (height + button_size) / 2 };
+        action_right = m_info_rect.left - button_gap;
+    }
 
     if (m_open_with)
     {
@@ -352,8 +364,11 @@ void MediaControlBar::RebuildTooltips()
         { Part::Speed, m_speed_rect },
         { Part::OpenWith, m_open_with_rect },
         { Part::Pin, m_pin_rect },
+        { Part::Info, m_info_rect },
     };
 
+    // Keep the old buffers alive until every tool has been replaced.
+    std::vector<std::vector<wchar_t>> new_texts;
     for (const auto& tool : tools)
     {
         if (tool.rect.left >= tool.rect.right)
@@ -370,13 +385,14 @@ void MediaControlBar::RebuildTooltips()
         info.hwnd = m_hWnd;
         info.uId = id;
         info.rect = tool.rect;
-        std::vector<wchar_t> text;
         const std::wstring value = TooltipText(tool.part);
-        text.assign(value.begin(), value.end());
+        std::vector<wchar_t> text(value.begin(), value.end());
         text.push_back(L'\0');
-        info.lpszText = text.data();
+        new_texts.push_back(std::move(text));
+        info.lpszText = new_texts.back().data();
         m_tooltip.AddTool(&info);
     }
+    m_tooltip_texts = std::move(new_texts);
 }
 
 std::wstring MediaControlBar::TooltipText(Part part) const
@@ -397,6 +413,8 @@ std::wstring MediaControlBar::TooltipText(Part part) const
         return m_open_with_text.empty() ? i18n::Get(StringId::MenuOpenWith) : m_open_with_text;
     case Part::Pin:
         return i18n::Get(m_pinned ? StringId::TooltipUnpin : StringId::TooltipPin);
+    case Part::Info:
+        return m_info_text;
     default:
         return {};
     }
@@ -419,10 +437,11 @@ void MediaControlBar::UpdateTooltips()
 
 void MediaControlBar::SetActions(bool open_with,
                                  bool pinned,
-                                 const std::wstring& open_with_text)
+                                 const std::wstring& open_with_text,
+                                 const std::wstring& info_text)
 {
     if (m_open_with == open_with && m_pinned == pinned &&
-        m_open_with_text == open_with_text)
+        m_open_with_text == open_with_text && m_info_text == info_text)
     {
         return;
     }
@@ -430,6 +449,7 @@ void MediaControlBar::SetActions(bool open_with,
     m_open_with = open_with;
     m_pinned = pinned;
     m_open_with_text = open_with_text;
+    m_info_text = info_text;
     // Layout only redraws the surface; visibility belongs to Show/Hide.
     Layout();
     RebuildTooltips();
@@ -592,6 +612,53 @@ void MediaControlBar::PaintActions(HDC dc)
     }
     paint_button(m_pin_rect, m_pinned ? L'\xE77A' : L'\xE718', Part::Pin);
 
+    if (!m_info_text.empty())
+    {
+        const bool hot = m_hot == Part::Info;
+        HBRUSH brush = CreateSolidBrush(hot ? kHoverColor : RGB(48, 48, 56));
+        const HGDIOBJ previous_brush = SelectObject(dc, brush);
+        const HGDIOBJ previous_pen = SelectObject(dc, GetStockObject(NULL_PEN));
+        RoundRect(dc,
+                  m_info_rect.left,
+                  m_info_rect.top,
+                  m_info_rect.right,
+                  m_info_rect.bottom,
+                  Scale(6),
+                  Scale(6));
+        SelectObject(dc, previous_pen);
+        SelectObject(dc, previous_brush);
+        DeleteObject(brush);
+
+        HFONT info_font = CreateFontW(-Scale(13),
+                                      0,
+                                      0,
+                                      0,
+                                      FW_SEMIBOLD,
+                                      FALSE,
+                                      FALSE,
+                                      FALSE,
+                                      DEFAULT_CHARSET,
+                                      OUT_DEFAULT_PRECIS,
+                                      CLIP_DEFAULT_PRECIS,
+                                      CLEARTYPE_QUALITY,
+                                      DEFAULT_PITCH | FF_DONTCARE,
+                                      L"Segoe UI");
+        const HGDIOBJ previous_info_font = info_font ? SelectObject(dc, info_font) : nullptr;
+        SetTextColor(dc, kTextColor);
+        RECT letter_rect = m_info_rect;
+        const wchar_t letter = L'i';
+        DrawTextW(dc, &letter, 1, &letter_rect,
+                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        if (previous_info_font)
+        {
+            SelectObject(dc, previous_info_font);
+        }
+        if (info_font)
+        {
+            DeleteObject(info_font);
+        }
+    }
+
     if (previous_font)
     {
         SelectObject(dc, previous_font);
@@ -622,6 +689,11 @@ MediaControlBar::Part MediaControlBar::HitTest(POINT point) const
     if (PtInRect(&m_pin_rect, point))
     {
         return Part::Pin;
+    }
+
+    if (PtInRect(&m_info_rect, point))
+    {
+        return Part::Info;
     }
 
     RECT progress_hit = m_progress_rect;

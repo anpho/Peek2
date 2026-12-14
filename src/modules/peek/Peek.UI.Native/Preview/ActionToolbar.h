@@ -24,6 +24,7 @@ public:
         Pin,
         RotateLeft,
         RotateRight,
+        Info,
     };
 
     struct State
@@ -33,6 +34,7 @@ public:
         bool pinned = false;
         bool dark = false;
         std::wstring open_with_text;
+        std::wstring info_text;
     };
 
     DECLARE_WND_CLASS_EX(L"Peek.ActionToolbar", 0, NULL_BRUSH)
@@ -53,6 +55,7 @@ public:
     void SetState(const State& state);
     void Layout();
     void Show(bool show);
+    bool IsPointerOver() const { return m_pointer_over; }
 
 private:
     struct Slot
@@ -78,8 +81,12 @@ private:
     std::function<void()> m_activity_callback;
     std::vector<Slot> m_slots;
     CToolTipCtrl m_tooltip;
+    // Owns the buffers handed to TTM_ADDTOOL until the tools are rebuilt.
+    std::vector<std::vector<wchar_t>> m_tooltip_texts;
     HFONT m_glyph_font = nullptr;
+    HFONT m_info_font = nullptr;
     UINT m_dpi = 96;
     Part m_hot = Part::None;
     bool m_tracking_mouse = false;
+    bool m_pointer_over = false;
 };

@@ -77,6 +77,10 @@ ActionToolbar::~ActionToolbar()
     {
         DeleteObject(m_glyph_font);
     }
+    if (m_info_font)
+    {
+        DeleteObject(m_info_font);
+    }
 }
 
 bool ActionToolbar::Create(HWND parent)
@@ -91,13 +95,18 @@ bool ActionToolbar::Create(HWND parent)
         return false;
     }
 
+    const UINT dpi = GetDpiForWindow(m_hWnd);
+    m_dpi = dpi == 0 ? 96 : dpi;
+
     m_tooltip.Create(m_hWnd,
                      nullptr,
                      nullptr,
                      TTS_NOPREFIX | TTS_ALWAYSTIP,
                      WS_EX_TOPMOST);
     m_tooltip.SetDelayTime(TTDT_INITIAL, 350);
-    m_tooltip.SetMaxTipWidth(Scale(220));
+    // The info tip holds a path and several property lines; a narrow limit would wrap
+    // every value onto its own line and make the tip unreasonably tall.
+    m_tooltip.SetMaxTipWidth(Scale(460));
     return true;
 }
 
@@ -116,6 +125,10 @@ void ActionToolbar::Show(bool show)
     if (IsWindow())
     {
         ShowWindow(show ? SW_SHOWNOACTIVATE : SW_HIDE);
+    }
+    if (!show)
+    {
+        m_pointer_over = false;
     }
 }
 
@@ -147,6 +160,23 @@ void ActionToolbar::EnsureFont()
                                ANTIALIASED_QUALITY,
                                DEFAULT_PITCH | FF_DONTCARE,
                                GlyphFace());
+
+    // A literal "i" is used for the info button: the icon font has no guarantee that a
+    // given code point stays the same across the Segoe MDL2/Fluent generations.
+    m_info_font = CreateFontW(-Scale(13),
+                              0,
+                              0,
+                              0,
+                              FW_SEMIBOLD,
+                              FALSE,
+                              FALSE,
+                              FALSE,
+                              DEFAULT_CHARSET,
+                              OUT_DEFAULT_PRECIS,
+                              CLIP_DEFAULT_PRECIS,
+                              CLEARTYPE_QUALITY,
+                              DEFAULT_PITCH | FF_DONTCARE,
+                              L"Segoe UI");
 }
 
 void ActionToolbar::SetState(const State& state)
@@ -155,7 +185,8 @@ void ActionToolbar::SetState(const State& state)
                          state.can_rotate != m_state.can_rotate ||
                          state.pinned != m_state.pinned ||
                          state.dark != m_state.dark ||
-                         state.open_with_text != m_state.open_with_text;
+                         state.open_with_text != m_state.open_with_text ||
+                         state.info_text != m_state.info_text;
     m_state = state;
     if (!IsWindow() || !changed)
     {
@@ -193,6 +224,11 @@ void ActionToolbar::Layout()
     {
         add(Part::RotateLeft);
         add(Part::RotateRight);
+    }
+    // The info button is always the rightmost slot, as requested by the toolbar layout.
+    if (!m_state.info_text.empty())
+    {
+        add(Part::Info);
     }
 
     const int button = Scale(kButtonSize);
@@ -246,6 +282,8 @@ void ActionToolbar::RebuildTooltips()
         return;
     }
 
+    // Keep the old buffers alive until every tool has been replaced.
+    std::vector<std::vector<wchar_t>> new_texts;
     for (const auto& slot : m_slots)
     {
         const UINT_PTR id = static_cast<UINT_PTR>(slot.part) + 1;
@@ -257,13 +295,14 @@ void ActionToolbar::RebuildTooltips()
         info.hwnd = m_hWnd;
         info.uId = id;
         info.rect = slot.rect;
-        std::vector<wchar_t> text;
         const std::wstring value = TooltipText(slot.part);
-        text.assign(value.begin(), value.end());
+        std::vector<wchar_t> text(value.begin(), value.end());
         text.push_back(L'\0');
-        info.lpszText = text.data();
+        new_texts.push_back(std::move(text));
+        info.lpszText = new_texts.back().data();
         m_tooltip.AddTool(&info);
     }
+    m_tooltip_texts = std::move(new_texts);
 }
 
 std::wstring ActionToolbar::TooltipText(Part part) const
@@ -279,6 +318,8 @@ std::wstring ActionToolbar::TooltipText(Part part) const
         return i18n::Get(StringId::TooltipRotateLeft);
     case Part::RotateRight:
         return i18n::Get(StringId::TooltipRotateRight);
+    case Part::Info:
+        return m_state.info_text;
     default:
         return {};
     }
@@ -355,13 +396,39 @@ void ActionToolbar::OnPaint(HDC)
             }
 
             SetTextColor(dc, text);
-
-            // The icon font carries its own bearings; DrawText with DT_VCENTER keeps the
-            // glyph inside the button without per-glyph metric calculations.
-            const wchar_t code = GlyphFor(slot.part, m_state.pinned);
             RECT glyph_rect = slot.rect;
-            DrawTextW(dc, &code, 1, &glyph_rect,
-                      DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+            if (slot.part == Part::Info && m_info_font)
+            {
+                // A circled lowercase "i" keeps the button readable regardless of which
+                // icon font generation is installed.
+                HPEN circle_pen = CreatePen(PS_SOLID, 1, border);
+                const HGDIOBJ circle_old_pen = SelectObject(dc, circle_pen);
+                const HGDIOBJ circle_old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+                const int inset = Scale(8);
+                Ellipse(dc,
+                        glyph_rect.left + inset,
+                        glyph_rect.top + inset,
+                        glyph_rect.right - inset,
+                        glyph_rect.bottom - inset);
+                SelectObject(dc, circle_old_brush);
+                SelectObject(dc, circle_old_pen);
+                DeleteObject(circle_pen);
+
+                const HGDIOBJ info_old_font = SelectObject(dc, m_info_font);
+                const wchar_t letter = L'i';
+                DrawTextW(dc, &letter, 1, &glyph_rect,
+                          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                SelectObject(dc, info_old_font);
+            }
+            else
+            {
+                // The icon font carries its own bearings; DrawText with DT_VCENTER keeps the
+                // glyph inside the button without per-glyph metric calculations.
+                const wchar_t code = GlyphFor(slot.part, m_state.pinned);
+                DrawTextW(dc, &code, 1, &glyph_rect,
+                          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            }
         }
 
         SelectObject(dc, previous_font);
@@ -383,7 +450,8 @@ void ActionToolbar::OnLButtonDown(UINT, CPoint point)
     }
 
     const Part part = HitTest(POINT{ point.x, point.y });
-    if (part == Part::None)
+    // Info is a hover affordance; clicking it must not trigger a window action.
+    if (part == Part::None || part == Part::Info)
     {
         return;
     }
@@ -396,6 +464,7 @@ void ActionToolbar::OnLButtonDown(UINT, CPoint point)
 
 void ActionToolbar::OnMouseMove(UINT, CPoint point)
 {
+    m_pointer_over = true;
     if (m_activity_callback)
     {
         m_activity_callback();
@@ -420,6 +489,7 @@ void ActionToolbar::OnMouseLeave()
 {
     // Leaving the toolbar is not new activity; reporting it would re-show the toolbar
     // right after the host decided to hide it on idle.
+    m_pointer_over = false;
     m_tracking_mouse = false;
     if (m_hot != Part::None)
     {

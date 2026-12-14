@@ -50,11 +50,12 @@ namespace
 
 void PreviewHost::SetPreviewActions(bool open_with,
                                     bool pinned,
-                                    const std::wstring& open_with_text)
+                                    const std::wstring& open_with_text,
+                                    const std::wstring& info_text)
 {
     if (auto* media = dynamic_cast<MediaPreviewer*>(m_previewer.get()))
     {
-        media->SetActions(open_with, pinned, open_with_text);
+        media->SetActions(open_with, pinned, open_with_text, info_text);
     }
 }
 
