@@ -123,6 +123,20 @@ BEGIN
     70 "Size"
     71 "Preview: 中文 ABC 123 (System default)"
     72 "(System default)"
+    73 "Name: {0}"
+    74 "Path: {0}"
+    75 "Dimensions: {0}"
+    76 "Duration: {0}"
+    77 "EXIF: {0}"
+    78 "Camera {0}"
+    79 "Taken {0}"
+    80 "Settings: {0}"
+    81 "Signature: {0}"
+    82 "Valid signature"
+    83 "Valid, signed by {0}"
+    84 "Not signed or untrusted"
+    85 "Video: {0}"
+    86 "Audio: {0}"
 END
 
 STRINGTABLE
@@ -200,6 +214,20 @@ BEGIN
     70 "字号"
     71 "预览：中文 ABC 123（系统默认）"
     72 "（系统默认）"
+    73 "名称：{0}"
+    74 "路径：{0}"
+    75 "尺寸：{0}"
+    76 "时长：{0}"
+    77 "EXIF：{0}"
+    78 "相机 {0}"
+    79 "拍摄时间 {0}"
+    80 "参数：{0}"
+    81 "数字签名：{0}"
+    82 "签名有效"
+    83 "签名有效，签名者：{0}"
+    84 "未签名或不受信任"
+    85 "视频：{0}"
+    86 "音频：{0}"
 END
 
 1 VERSIONINFO

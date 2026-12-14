@@ -73,6 +73,10 @@ private:
     int m_raise_attempts = 0;
     std::wstring m_open_with_app;
     std::wstring m_title;
+    // Building the info tip reads the file, the Shell property store and the authenticode
+    // signature. Cache it per file so resizes and hover activity do not repeat that work.
+    std::wstring m_info_path;
+    std::wstring m_info_text;
 
     // The size of the window the current content needs. The window must not become
     // smaller than this, otherwise an empty border would show up around the content.

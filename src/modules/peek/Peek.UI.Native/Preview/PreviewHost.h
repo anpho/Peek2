@@ -35,7 +35,10 @@ public:
     void SetMediaAutoPlay(bool auto_play) { m_auto_play_media = auto_play; }
 
     // Lets the window update the action buttons hosted by a previewer.
-    void SetPreviewActions(bool open_with, bool pinned, const std::wstring& open_with_text);
+    void SetPreviewActions(bool open_with,
+                           bool pinned,
+                           const std::wstring& open_with_text,
+                           const std::wstring& info_text);
     void SetPreviewActionCallback(std::function<void(int)> callback);
     bool HasMediaPreviewer() const;
     bool WantsFixedSizeWindow() const { return m_previewer && m_previewer->WantsFixedSizeWindow(); }

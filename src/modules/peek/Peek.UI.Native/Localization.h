@@ -82,6 +82,20 @@ enum class StringId : int
     SettingTextSizeLabel = 70,
     SettingTextFontPreview = 71,
     SettingSystemFont = 72,
+    InfoName = 73,
+    InfoPath = 74,
+    InfoDimensions = 75,
+    InfoDuration = 76,
+    InfoExif = 77,
+    InfoCamera = 78,
+    InfoTaken = 79,
+    InfoSettings = 80,
+    InfoSignature = 81,
+    InfoSigned = 82,
+    InfoSignedBy = 83,
+    InfoNotSigned = 84,
+    InfoVideoFormat = 85,
+    InfoAudioFormat = 86,
 };
 
 namespace i18n
