@@ -96,6 +96,10 @@ enum class StringId : int
     InfoNotSigned = 84,
     InfoVideoFormat = 85,
     InfoAudioFormat = 86,
+    MediaUnsupportedFormat = 87,
+    MediaInstallCodec = 88,
+    MediaDownloadCodec = 89,
+    MediaPlaybackFailed = 90,
 };
 
 namespace i18n

@@ -62,6 +62,7 @@ public:
     void ResizeHost(const RECT& bounds) override;
     void DestroyHost() override;
     void OnSurfaceClick() override;
+    void OnSurfaceClickAt(POINT point) override;
     void OnPointerHover(bool hovered) override;
 
     // Drives the playback: pulls a frame from the engine and updates the hosting surface.
@@ -105,6 +106,17 @@ private:
     void PaintAudioCard(HDC dc, const RECT& client);
     void PaintAudioCover(HDC dc, const RECT& cover, int glyph_size);
     void PaintLoading(HDC dc, const RECT& client);
+    // Reads the video codec from the Shell property store as a FourCC string
+    // (e.g. "HEVC", "AV01"). Empty when the Shell does not report one.
+    std::wstring ReadCodecFourCC() const;
+    // Maps a FourCC to a codec name and the Store URI of its decoder extension.
+    // The returned URI is empty for codecs without a known extension.
+    struct CodecHelp
+    {
+        std::wstring name;
+        std::wstring store_uri;
+    };
+    static CodecHelp CodecHelpFor(const std::wstring& fourcc);
     void LoadCover(SIZE requested);
     void CollectCover();
     void ReleaseCover();
@@ -128,6 +140,13 @@ private:
     bool m_failed = false;
     double m_rate = 1.0;
     SIZE m_size{ 960, 540 };
+
+    // Codec of the loaded video, used to explain a decoder failure and to
+    // offer the matching Microsoft Store extension.
+    std::wstring m_codec_fourcc;
+    CodecHelp m_codec_help;
+    RECT m_link_rect{};      // client coordinates of the download link
+    bool m_link_visible = false;
 
     // The client area the video is drawn into.
     RECT m_bounds{};

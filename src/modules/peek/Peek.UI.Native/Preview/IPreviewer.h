@@ -145,6 +145,11 @@ public:
     // Fired when the preview surface is clicked (used to toggle media playback).
     virtual void OnSurfaceClick() {}
 
+    // Same click, with the point in client coordinates. Previewers that draw
+    // clickable areas (e.g. a codec-download link in an error placeholder)
+    // override this; the default does nothing.
+    virtual void OnSurfaceClickAt(POINT /*point*/) {}
+
     // Fired when the pointer enters or leaves the preview surface. Previewers that draw
     // floating overlays (the media playback controls) use it to show and hide them.
     virtual void OnPointerHover(bool /*hovered*/) {}

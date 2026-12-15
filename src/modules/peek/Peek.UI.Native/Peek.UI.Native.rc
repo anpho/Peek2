@@ -137,6 +137,10 @@ BEGIN
     84 "Not signed or untrusted"
     85 "Video: {0}"
     86 "Audio: {0}"
+    87 "This video format is not supported"
+    88 "You may need to install the {0} codec"
+    89 "Download codec"
+    90 "This file cannot be played"
 END
 
 STRINGTABLE
@@ -228,6 +232,10 @@ BEGIN
     84 "未签名或不受信任"
     85 "视频：{0}"
     86 "音频：{0}"
+    87 "当前系统不支持此视频格式"
+    88 "可能需要安装 {0} 解码器"
+    89 "下载解码器"
+    90 "无法播放此文件"
 END
 
 1 VERSIONINFO

@@ -780,7 +780,7 @@ void PreviewHost::OnLButtonDown(UINT, CPoint point)
     SetFocus();
 }
 
-void PreviewHost::OnLButtonUp(UINT, CPoint)
+void PreviewHost::OnLButtonUp(UINT, CPoint point)
 {
     if (m_scrollbar_dragging)
     {
@@ -810,6 +810,7 @@ void PreviewHost::OnLButtonUp(UINT, CPoint)
     if (m_previewer)
     {
         m_previewer->OnPointerUp();
+        m_previewer->OnSurfaceClickAt(point);
     }
 
     Invalidate(FALSE);
