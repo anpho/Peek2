@@ -16,14 +16,20 @@ The configuration of the build. Default is 'Release'.
 .PARAMETER OutputDirectory
 The directory the two files are written to. Default is "artifacts\release".
 
+.PARAMETER Version
+Version to include in the published file names, for example 0.2.2. When given,
+the files are named peek2_<version>.zip and peek2_setup_<version>.exe. Without
+it the legacy names peek2.zip and peek2_setup.exe are used.
+
 .EXAMPLE
-.\tools\build\package-release.ps1
-Creates artifacts\release\peek2.zip and artifacts\release\peek2_setup.exe from the x64 Release build.
+.\tools\build\package-release.ps1 -Version 0.2.2
+Creates artifacts\release\peek2_0.2.2.zip and artifacts\release\peek2_setup_0.2.2.exe.
 #>
 param (
     [string]$Platform = 'x64',
     [string]$Configuration = 'Release',
-    [string]$OutputDirectory = ''
+    [string]$OutputDirectory = '',
+    [string]$Version = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -42,6 +48,10 @@ while ($repoRoot -and -not (Test-Path (Join-Path $repoRoot "PowerToys.slnx"))) {
 if (-not $OutputDirectory) {
     $OutputDirectory = Join-Path $repoRoot "artifacts\release"
 }
+
+# Published assets carry the version so that downloads stay identifiable after
+# several releases. Local builds that omit -Version keep the legacy names.
+$versionSuffix = if ($Version) { "_$Version" } else { '' }
 
 $buildDirectory = Join-Path $repoRoot "$Platform\$Configuration"
 if (-not (Test-Path $buildDirectory)) {
@@ -88,7 +98,7 @@ try {
         Copy-Item -Path $source -Destination $target -Force
     }
 
-    $archive = Join-Path $OutputDirectory 'peek2.zip'
+    $archive = Join-Path $OutputDirectory "peek2$versionSuffix.zip"
     if (Test-Path $archive) {
         Remove-Item $archive -Force
     }
@@ -103,7 +113,7 @@ finally {
 # --------------------------------------------------------------------- installer
 
 # The installer is built by the WiX bootstrapper. Its name carries the version, so it
-# is renamed to the name that is published.
+# is copied to the published name (with the requested version suffix, if any).
 $installerDirectory = Join-Path $repoRoot "installer\Peek2SetupVNext\$Platform\$Configuration"
 
 # Only publish the per-user installer: it installs into the current user's profile and
@@ -124,7 +134,7 @@ if ($installers.Count -gt 1) {
 }
 
 $installer = $installers[0]
-$target = Join-Path $OutputDirectory 'peek2_setup.exe'
+$target = Join-Path $OutputDirectory "peek2_setup$versionSuffix.exe"
 Copy-Item -Path $installer.FullName -Destination $target -Force
 Write-Host ("[PACKAGE] {0} ({1:N1} MB)" -f $target, ((Get-Item $target).Length / 1MB))
 
