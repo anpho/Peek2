@@ -690,10 +690,193 @@ namespace markdown
         return result;
     }
 
+    bool IsIdentChar(wchar_t c)
+    {
+        return c == L'_' || iswalnum(static_cast<wint_t>(c)) != 0;
+    }
+
+    // Keyword sets are intentionally small: enough to make code scannable, not
+    // a full parser. Words are matched case-sensitively for C-like languages.
+    bool IsCKeyword(const std::wstring& word)
+    {
+        static const std::unordered_set<std::wstring> words = {
+            L"auto", L"break", L"case", L"catch", L"char", L"class", L"const",
+            L"constexpr", L"continue", L"default", L"delete", L"do", L"double",
+            L"else", L"enum", L"export", L"extends", L"false", L"final", L"float",
+            L"for", L"foreach", L"friend", L"function", L"goto", L"if", L"import",
+            L"inline", L"int", L"interface", L"lambda", L"let", L"long", L"namespace",
+            L"new", L"nil", L"none", L"null", L"operator", L"override", L"package",
+            L"private", L"protected", L"public", L"return", L"short", L"signed",
+            L"sizeof", L"static", L"struct", L"super", L"switch", L"template", L"this",
+            L"throw", L"true", L"try", L"typedef", L"typename", L"union", L"unsigned",
+            L"using", L"var", L"virtual", L"void", L"volatile", L"while", L"with",
+            L"bool", L"string", L"str", L"object", L"async", L"await", L"yield",
+            L"println", L"cout", L"cin", L"include", L"define", L"pragma"
+        };
+        return words.count(word) != 0;
+    }
+
+    bool IsPythonKeyword(const std::wstring& word)
+    {
+        static const std::unordered_set<std::wstring> words = {
+            L"and", L"as", L"assert", L"async", L"await", L"break", L"class",
+            L"continue", L"def", L"del", L"elif", L"else", L"except", L"False",
+            L"finally", L"for", L"from", L"global", L"if", L"import", L"in",
+            L"is", L"lambda", L"None", L"nonlocal", L"not", L"or", L"pass",
+            L"raise", L"return", L"try", L"True", L"while", L"with", L"yield",
+            L"self", L"print", L"function", L"local", L"end", L"then", L"do"
+        };
+        return words.count(word) != 0;
+    }
+
+    std::wstring Span(const wchar_t* cls, const std::wstring& text)
+    {
+        return std::wstring(L"<span class=\"tok-") + cls + L"\">" + Escape(text) + L"</span>";
+    }
+
+    std::wstring HighlightCodeImpl(const std::wstring& text, CodeLanguage lang)
+    {
+        std::wstring out;
+        out.reserve(text.size() * 3 / 2);
+        const bool c_like = lang == CodeLanguage::c_like;
+        const bool py_like = lang == CodeLanguage::python_like;
+        const bool json = lang == CodeLanguage::json;
+        const bool markup = lang == CodeLanguage::markup;
+
+        size_t i = 0;
+        size_t plain_start = 0;
+        auto flush_plain = [&](size_t end) {
+            if (end > plain_start)
+            {
+                out += Escape(text.substr(plain_start, end - plain_start));
+            }
+        };
+
+        while (i < text.size())
+        {
+            const wchar_t c = text[i];
+            size_t token_end = i;   // end of current token if handled below
+            const wchar_t* cls = nullptr;
+
+            // Line comments: // for C-like languages, # for Python-like ones.
+            if (c_like && c == L'/' && i + 1 < text.size() && text[i + 1] == L'/')
+            {
+                cls = L"comment";
+                token_end = text.find(L'\n', i + 2);
+                if (token_end == std::wstring::npos) token_end = text.size();
+            }
+            else if (py_like && c == L'#')
+            {
+                cls = L"comment";
+                token_end = text.find(L'\n', i + 1);
+                if (token_end == std::wstring::npos) token_end = text.size();
+            }
+            // Markup tag names: <div ...> -> highlight "div"
+            else if (markup && c == L'<')
+            {
+                size_t j = i + 1;
+                if (j < text.size() && text[j] == L'/') ++j;
+                const size_t name_start = j;
+                while (j < text.size() && (IsIdentChar(text[j]) || text[j] == L'-')) ++j;
+                if (j > name_start)
+                {
+                    flush_plain(i);
+                    out += L"&lt;";
+                    if (i + 1 < text.size() && text[i + 1] == L'/') out += L"/";
+                    out += Span(L"keyword", text.substr(name_start, j - name_start));
+                    i = j;
+                    plain_start = i;
+                    continue;
+                }
+                ++i;
+            }
+            // Block comments /* ... */
+            else if (c_like && c == L'/' && i + 1 < text.size() && text[i + 1] == L'*')
+            {
+                cls = L"comment";
+                const size_t close = text.find(L"*/", i + 2);
+                token_end = close == std::wstring::npos ? text.size() : close + 2;
+            }
+            // Python triple-quoted strings
+            else if (py_like && (c == L'"' || c == L'\'') && i + 2 < text.size() &&
+                     text[i + 1] == c && text[i + 2] == c)
+            {
+                cls = L"string";
+                const std::wstring triple(3, c);
+                const size_t close = text.find(triple, i + 3);
+                token_end = close == std::wstring::npos ? text.size() : close + 3;
+            }
+            // Quoted strings (attributes in markup, literals in code)
+            else if (c == L'"' || c == L'\'')
+            {
+                cls = L"string";
+                size_t j = i + 1;
+                while (j < text.size())
+                {
+                    if (text[j] == L'\\') { j += 2; continue; }
+                    if (text[j] == c) { ++j; break; }
+                    ++j;
+                }
+                token_end = std::min(j, text.size());
+            }
+            // Numbers
+            else if (c >= L'0' && c <= L'9')
+            {
+                cls = L"number";
+                size_t j = i + 1;
+                while (j < text.size() &&
+                       (iswalnum(static_cast<wint_t>(text[j])) || text[j] == L'.' ||
+                        text[j] == L'_' || text[j] == L'+' || text[j] == L'-'))
+                {
+                    ++j;
+                }
+                // Exclude cases like 3abc (identifier) by keeping only if next is not ident
+                if (j < text.size() && IsIdentChar(text[j]) && text[j] != L'.')
+                {
+                    cls = nullptr;
+                }
+                else
+                {
+                    token_end = j;
+                }
+            }
+            // Identifiers -> keywords
+            else if (IsIdentChar(c) && c != L'_')
+            {
+                size_t j = i + 1;
+                while (j < text.size() && IsIdentChar(text[j])) ++j;
+                const std::wstring word = text.substr(i, j - i);
+                if ((c_like && IsCKeyword(word)) || (py_like && IsPythonKeyword(word)) ||
+                    (json && (word == L"true" || word == L"false" || word == L"null")))
+                {
+                    cls = L"keyword";
+                    token_end = j;
+                }
+            }
+            // JSON keys: "key" followed by colon -> treat as property
+            // (handled by string rule above; acceptable to keep them as strings)
+
+            if (cls)
+            {
+                flush_plain(i);
+                out += Span(cls, text.substr(i, token_end - i));
+                i = token_end;
+                plain_start = i;
+            }
+            else
+            {
+                ++i;
+            }
+        }
+        flush_plain(text.size());
+        return out;
+    }
+
     std::wstring ToPlainTextHtml(const std::wstring& text,
                                  const std::wstring& title,
                                  const std::wstring& font_family,
-                                 int font_size)
+                                 int font_size,
+                                 CodeLanguage language)
     {
         std::wstring result = kPageStart;
         result += Escape(title);
@@ -707,9 +890,45 @@ namespace markdown
         // nothing is clipped at the window edge.
         result += L"px;line-height:1.55;color:#202020;";
         result += L"white-space:pre-wrap;word-break:break-all;overflow-wrap:anywhere;";
-        result += L"padding:16px 20px;-webkit-text-size-adjust:100%;}</style></head><body>";
-        result += Escape(text);
+        result += L"padding:16px 20px;-webkit-text-size-adjust:100%;}";
+        result += L".tok-comment{color:#6a737d;font-style:italic;}"
+                  L".tok-string{color:#032f62;}"
+                  L".tok-keyword{color:#d73a49;font-weight:600;}"
+                  L".tok-number{color:#005cc5;}"
+                  L"</style></head><body>";
+        result += HighlightCode(text, language);
         result += L"</body></html>";
         return result;
+    }
+
+    CodeLanguage LanguageForExtension(const std::wstring& extension)
+    {
+        static const std::unordered_set<std::wstring> c_like = {
+            L".c", L".cpp", L".cc", L".cxx", L".h", L".hh", L".hpp", L".hxx", L".ipp",
+            L".cs", L".java", L".kt", L".kts", L".scala", L".groovy", L".js", L".jsx",
+            L".mjs", L".cjs", L".ts", L".tsx", L".mts", L".go", L".rs", L".swift",
+            L".dart", L".php", L".vue", L".svelte"
+        };
+        static const std::unordered_set<std::wstring> python_like = {
+            L".py", L".pyw", L".rb", L".sh", L".bash", L".zsh", L".fish", L".ps1",
+            L".lua", L".pl", L".pm", L".r", L".sql", L".cmake", L".gradle"
+        };
+        static const std::unordered_set<std::wstring> markup = {
+            L".html", L".htm", L".xml", L".xsd", L".svg", L".manifest", L".vcxproj",
+            L".csproj", L".fsproj", L".props", L".targets", L".xsl", L".plist"
+        };
+
+        if (c_like.count(extension)) return CodeLanguage::c_like;
+        if (python_like.count(extension)) return CodeLanguage::python_like;
+        if (extension == L".json" || extension == L".jsonc" ||
+            extension == L".jsonl" || extension == L".ndjson") return CodeLanguage::json;
+        if (markup.count(extension)) return CodeLanguage::markup;
+        return CodeLanguage::plain;
+    }
+
+    std::wstring HighlightCode(const std::wstring& text, CodeLanguage language)
+    {
+        if (language == CodeLanguage::plain) return Escape(text);
+        return HighlightCodeImpl(text, language);
     }
 }

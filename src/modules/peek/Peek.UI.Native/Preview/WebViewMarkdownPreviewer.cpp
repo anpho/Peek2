@@ -453,7 +453,9 @@ bool WebViewMarkdownPreviewer::Load(const FileItem& item)
     }
     else
     {
-        m_page = markdown::ToPlainTextHtml(content, item.name, m_font_family, m_font_size);
+        const auto language = markdown::LanguageForExtension(extension);
+        m_page = markdown::ToPlainTextHtml(content, item.name, m_font_family,
+                                           m_font_size, language);
     }
     m_zoom_percent = 100;
     m_zoom_factor = 1.0f;
