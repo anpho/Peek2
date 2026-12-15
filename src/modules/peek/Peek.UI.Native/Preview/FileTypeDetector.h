@@ -31,6 +31,12 @@ namespace preview
     // given a chance.
     bool IsNonTextByPath(const std::filesystem::path& path);
 
+    // True for anything that should be shown as plain text: a text extension
+    // or content that passes the text heuristics, minus structured formats
+    // (mail, PSD, PostScript) that need their own previewer. This is the single
+    // decision shared by the WebView2 text previewer and its GDI fallback.
+    bool IsPlainTextFile(const std::filesystem::path& path);
+
     // Reads at most 1 KiB and classifies the content. Never throws.
     TypeInfo Detect(const std::filesystem::path& path);
 

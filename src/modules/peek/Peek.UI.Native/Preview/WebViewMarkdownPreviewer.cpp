@@ -120,15 +120,6 @@ namespace
         return extension == L".html" || extension == L".htm";
     }
 
-    // Plain text files are rendered with WebView2 as well: unlike GDI it wraps
-    // long lines and draws color glyphs (emoji) in color.
-    bool IsPlainText(const FileItem& item)
-    {
-        if (item.is_folder) return false;
-        if (preview::IsNonTextByPath(item.path)) return false;
-        return preview::IsTextByPath(item.path);
-    }
-
     // Minimal WTL host for the WebView2 child window.
     class WebViewHostWindow : public CWindowImpl<WebViewHostWindow>
     {
@@ -412,7 +403,10 @@ bool WebViewMarkdownPreviewer::IsSupported(const FileItem& item)
     }
 
     const std::wstring extension = item.path.extension().wstring();
-    if (!IsMarkdown(extension) && !IsHtml(extension) && !IsPlainText(item))
+    // Plain text (by extension or by content sniffing) is rendered here too:
+    // unlike GDI, WebView2 wraps long lines and draws color glyphs in color.
+    if (!IsMarkdown(extension) && !IsHtml(extension) &&
+        !preview::IsPlainTextFile(item.path))
     {
         return false;
     }

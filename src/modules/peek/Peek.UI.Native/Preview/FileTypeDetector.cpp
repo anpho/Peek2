@@ -277,6 +277,13 @@ namespace preview
         return false;
     }
 
+    bool IsPlainTextFile(const std::filesystem::path& path)
+    {
+        if (IsNonTextByPath(path)) return false;
+        if (IsTextByPath(path)) return true;
+        return Detect(path).looks_like_text;
+    }
+
     TypeInfo Detect(const std::filesystem::path& path)
     {
         TypeInfo result;
