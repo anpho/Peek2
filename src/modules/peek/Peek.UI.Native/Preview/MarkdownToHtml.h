@@ -16,4 +16,12 @@ namespace markdown
                         const std::wstring& title,
                         const std::wstring& font_family = {},
                         int font_size = 15);
+
+    // Renders a plain text file as an HTML page that preserves whitespace and
+    // wraps long lines. WebView2 renders color glyphs (emoji) in color, unlike
+    // the GDI text previewer which forced a single foreground color.
+    std::wstring ToPlainTextHtml(const std::wstring& text,
+                                 const std::wstring& title,
+                                 const std::wstring& font_family = {},
+                                 int font_size = 15);
 }

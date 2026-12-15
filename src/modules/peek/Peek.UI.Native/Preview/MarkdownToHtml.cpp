@@ -689,4 +689,27 @@ namespace markdown
         result += L"</body></html>";
         return result;
     }
+
+    std::wstring ToPlainTextHtml(const std::wstring& text,
+                                 const std::wstring& title,
+                                 const std::wstring& font_family,
+                                 int font_size)
+    {
+        std::wstring result = kPageStart;
+        result += Escape(title);
+        result += L"</title><style>html,body{margin:0;padding:0;background:#fff;}";
+        result += L"body{font-family:";
+        result += CssFontFamily(font_family);
+        result += L";font-size:";
+        result += std::to_wstring(std::clamp(font_size, 8, 72));
+        // pre-wrap keeps the file's own line breaks and spaces; the two wrap
+        // properties also break very long runs (URLs, CJK without spaces) so
+        // nothing is clipped at the window edge.
+        result += L"px;line-height:1.55;color:#202020;";
+        result += L"white-space:pre-wrap;word-break:break-all;overflow-wrap:anywhere;";
+        result += L"padding:16px 20px;-webkit-text-size-adjust:100%;}</style></head><body>";
+        result += Escape(text);
+        result += L"</body></html>";
+        return result;
+    }
 }

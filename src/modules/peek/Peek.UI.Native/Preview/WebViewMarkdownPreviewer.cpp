@@ -2,6 +2,7 @@
 #include "WebViewMarkdownPreviewer.h"
 
 #include "MarkdownToHtml.h"
+#include "FileTypeDetector.h"
 #include "TextFile.h"
 #include "Trace.h"
 #include "Localization.h"
@@ -117,6 +118,15 @@ namespace
     bool IsHtml(const std::wstring& extension)
     {
         return extension == L".html" || extension == L".htm";
+    }
+
+    // Plain text files are rendered with WebView2 as well: unlike GDI it wraps
+    // long lines and draws color glyphs (emoji) in color.
+    bool IsPlainText(const FileItem& item)
+    {
+        if (item.is_folder) return false;
+        if (preview::IsNonTextByPath(item.path)) return false;
+        return preview::IsTextByPath(item.path);
     }
 
     // Minimal WTL host for the WebView2 child window.
@@ -402,7 +412,7 @@ bool WebViewMarkdownPreviewer::IsSupported(const FileItem& item)
     }
 
     const std::wstring extension = item.path.extension().wstring();
-    if (!IsMarkdown(extension) && !IsHtml(extension))
+    if (!IsMarkdown(extension) && !IsHtml(extension) && !IsPlainText(item))
     {
         return false;
     }
@@ -438,9 +448,19 @@ bool WebViewMarkdownPreviewer::Load(const FileItem& item)
 
     m_item = item;
     m_base = item.path.parent_path();
-    m_page = IsMarkdown(item.path.extension().wstring())
-                 ? markdown::ToHtml(content, item.name, m_font_family, m_font_size)
-                 : content;
+    const std::wstring extension = item.path.extension().wstring();
+    if (IsMarkdown(extension))
+    {
+        m_page = markdown::ToHtml(content, item.name, m_font_family, m_font_size);
+    }
+    else if (IsHtml(extension))
+    {
+        m_page = content;
+    }
+    else
+    {
+        m_page = markdown::ToPlainTextHtml(content, item.name, m_font_family, m_font_size);
+    }
     m_zoom_percent = 100;
     m_zoom_factor = 1.0f;
     return true;
