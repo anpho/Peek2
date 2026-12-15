@@ -856,6 +856,13 @@ void PeekWindow::DeleteCurrentItem()
         return;
     }
 
+    // Release the previewer before deleting: it may hold an open handle to
+    // the file (streams, WebView2 documents), which makes SHFileOperation
+    // report "file in use" and blocks on a retry dialog that cannot succeed
+    // while we keep the handle. Recreate the preview afterwards, or restore
+    // it when the delete fails.
+    m_preview.Clear();
+
     // Path arguments passed to SHFileOperation must be double null-terminated.
     std::wstring from = item.path.wstring();
     from.push_back(L'\0');
@@ -875,6 +882,8 @@ void PeekWindow::DeleteCurrentItem()
             ShowDeleteError(result);
         }
 
+        // The delete did not happen; put the preview back.
+        RefreshPreview();
         return;
     }
 
