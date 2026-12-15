@@ -1004,6 +1004,7 @@ void PeekWindow::ApplySettings()
 {
     m_preview.SetMediaAutoPlay(m_settings.auto_play_media);
     m_preview.SetTextFont(m_settings.text_font_family, m_settings.text_font_size);
+    m_preview.SetHighlightTheme(m_settings.highlight_theme);
 
     LONG_PTR style = GetWindowLongPtrW(GWL_EXSTYLE);
     if (m_settings.show_taskbar_icon)

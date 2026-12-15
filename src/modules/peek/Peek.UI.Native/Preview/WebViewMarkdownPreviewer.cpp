@@ -2,7 +2,6 @@
 #include "WebViewMarkdownPreviewer.h"
 
 #include "MarkdownToHtml.h"
-#include "HighlightJs.h"
 #include "FileTypeDetector.h"
 #include "TextFile.h"
 #include "Trace.h"
@@ -46,48 +45,6 @@ namespace
     });
 })();
 )";
-
-    // Runs after the document is created; highlights only code blocks that
-    // carry an explicit language class, so plain text and markdown pages are
-    // unaffected.
-    constexpr const wchar_t* kHighlightDriverScript = LR"(
-(function () {
-    function apply() {
-        if (!window.hljs) return;
-        var blocks = document.querySelectorAll('pre[class*="language-"], code[class*="language-"]');
-        for (var i = 0; i < blocks.length; i++) {
-            var el = blocks[i];
-            var lang = el.className.match(/language-([\w-]+)/);
-            try {
-                if (lang && hljs.getLanguage(lang[1])) {
-                    hljs.highlightElement(el);
-                } else if (el.tagName === 'PRE') {
-                    hljs.highlightElement(el);
-                }
-            } catch (e) {}
-        }
-    }
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', apply);
-    } else {
-        apply();
-    }
-})();
-)";
-
-    std::wstring Utf8ToWide(const std::string_view bytes)
-    {
-        if (bytes.empty()) return {};
-        const int size = MultiByteToWideChar(CP_UTF8, 0, bytes.data(),
-                                             static_cast<int>(bytes.size()), nullptr, 0);
-        std::wstring result(static_cast<size_t>(size), L'\0');
-        if (size > 0)
-        {
-            MultiByteToWideChar(CP_UTF8, 0, bytes.data(),
-                                static_cast<int>(bytes.size()), result.data(), size);
-        }
-        return result;
-    }
 
     // Navigation URIs percent-encode non-ASCII fragment characters. Convert
     // them back before looking up the element id in the document.
@@ -403,14 +360,6 @@ void WebViewSessionState::OnController(HRESULT result, ICoreWebView2Controller* 
     }
 
     webview->AddScriptToExecuteOnDocumentCreated(kAnchorScript, nullptr);
-    // highlight.js is embedded in the binary (BSD-3-Clause) so syntax
-    // highlighting works offline with no CDN or extra file to ship.
-    const std::wstring hljs_script = Utf8ToWide(hljs_embedded::kHighlightJs);
-    if (!hljs_script.empty())
-    {
-        webview->AddScriptToExecuteOnDocumentCreated(hljs_script.c_str(), nullptr);
-    }
-    webview->AddScriptToExecuteOnDocumentCreated(kHighlightDriverScript, nullptr);
 
     // Rewrite relative image URLs to the virtual host mapped to the document's
     // folder. A <base> tag does not work reliably for a NavigateToString page
@@ -504,9 +453,11 @@ bool WebViewMarkdownPreviewer::Load(const FileItem& item)
     }
     else
     {
-        const std::wstring language = markdown::LanguageClassForExtension(extension);
+        const auto language = markdown::LanguageForExtension(extension);
+        const auto theme = static_cast<markdown::HighlightTheme>(
+            std::clamp(m_highlight_theme, 0, 5));
         m_page = markdown::ToPlainTextHtml(content, item.name, m_font_family,
-                                           m_font_size, language);
+                                           m_font_size, language, theme);
     }
     m_zoom_percent = 100;
     m_zoom_factor = 1.0f;

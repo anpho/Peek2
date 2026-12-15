@@ -16,6 +16,9 @@ struct PeekSettings
     std::wstring text_font_family;
     int text_font_size = 16;
 
+    // Syntax highlighting color scheme for code files: 0-2 light, 3-5 dark.
+    int highlight_theme = 0;
+
     // Hidden setting in settings.json. Controls the preview window's maximum share
     // of the monitor work area before its content is measured.
     int default_window_size_percent = 90;

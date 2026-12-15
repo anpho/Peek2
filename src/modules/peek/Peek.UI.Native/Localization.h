@@ -96,10 +96,17 @@ enum class StringId : int
     InfoNotSigned = 84,
     InfoVideoFormat = 85,
     InfoAudioFormat = 86,
-    MediaUnsupportedFormat = 87,
-    MediaInstallCodec = 88,
-    MediaDownloadCodec = 89,
-    MediaPlaybackFailed = 90,
+    SettingHighlightThemeLabel = 87,
+    ThemeGithubLight = 88,
+    ThemeAtomLight = 89,
+    ThemeGoogleLight = 90,
+    ThemeGithubDark = 91,
+    ThemeAtomDark = 92,
+    ThemeVscodeDark = 93,
+    MediaUnsupportedFormat = 94,
+    MediaInstallCodec = 95,
+    MediaDownloadCodec = 96,
+    MediaPlaybackFailed = 97,
 };
 
 namespace i18n

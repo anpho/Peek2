@@ -49,6 +49,7 @@ public:
     // Font used by the plain text previewer. An empty family selects the
     // system UI font.
     void SetTextFont(const std::wstring& family, int size);
+    void SetHighlightTheme(int theme) { m_highlight_theme = theme; }
 
     const FileItem* CurrentItem() const { return m_item ? &*m_item : nullptr; }
 
@@ -110,6 +111,7 @@ private:
     bool m_auto_play_media = true;
     std::wstring m_text_font_family;
     int m_text_font_size = 16;
+    int m_highlight_theme = 0;
     bool m_mouse_tracked = false;
     bool m_dragging = false;
     UINT m_dpi = 96;

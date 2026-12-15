@@ -311,6 +311,7 @@ void PreviewHost::CreatePreviewer()
     {
         auto previewer = std::make_unique<WebViewMarkdownPreviewer>();
         previewer->SetFont(m_text_font_family, m_text_font_size);
+        previewer->SetHighlightTheme(m_highlight_theme);
         if (previewer->Load(*m_item))
         {
             RECT client{};

@@ -102,6 +102,22 @@ namespace
         }
     }
 
+    void FillHighlightThemeList(HWND combo)
+    {
+        SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+        // Order must match markdown::HighlightTheme and PeekSettings.highlight_theme.
+        constexpr StringId themes[] = {
+            StringId::ThemeGithubLight, StringId::ThemeAtomLight,
+            StringId::ThemeGoogleLight, StringId::ThemeGithubDark,
+            StringId::ThemeAtomDark, StringId::ThemeVscodeDark,
+        };
+        for (const StringId theme : themes)
+        {
+            SendMessageW(combo, CB_ADDSTRING, 0,
+                         reinterpret_cast<LPARAM>(i18n::Get(theme).c_str()));
+        }
+    }
+
     // Text of a drop-down (non-editable) combo's selected item, or empty.
     std::wstring SelectedComboText(HWND combo)
     {
@@ -151,6 +167,7 @@ void SettingsWindow::ApplyTexts()
     SetDlgItemTextW(IDC_PEEK_LOG_ENABLED, i18n::Get(StringId::SettingLogEnabled).c_str());
     SetDlgItemTextW(IDC_PEEK_FONT_FAMILY_LABEL, i18n::Get(StringId::SettingTextFontLabel).c_str());
     SetDlgItemTextW(IDC_PEEK_FONT_SIZE_LABEL, i18n::Get(StringId::SettingTextSizeLabel).c_str());
+    SetDlgItemTextW(IDC_PEEK_HIGHLIGHT_THEME_LABEL, i18n::Get(StringId::SettingHighlightThemeLabel).c_str());
     SetDlgItemTextW(IDC_PEEK_VERSION_LABEL, i18n::Get(StringId::VersionLabel).c_str());
     SetDlgItemTextW(IDC_PEEK_SETTINGS_FILE_LABEL, i18n::Get(StringId::SettingsFileLabel).c_str());
     SetDlgItemTextW(IDC_PEEK_BASED_ON, i18n::Get(StringId::BasedOnLabel).c_str());
@@ -191,6 +208,11 @@ LRESULT SettingsWindow::OnInitDialog(UINT, WPARAM, LPARAM, BOOL&)
                                             static_cast<WPARAM>(-1),
                                             reinterpret_cast<LPARAM>(size_text.c_str()));
     SendMessageW(size_combo, CB_SETCURSEL, size_found == CB_ERR ? 0 : size_found, 0);
+
+    HWND theme_combo = GetDlgItem(IDC_PEEK_HIGHLIGHT_THEME);
+    FillHighlightThemeList(theme_combo);
+    SendMessageW(theme_combo, CB_SETCURSEL,
+                 static_cast<WPARAM>(std::clamp(m_settings.highlight_theme, 0, 5)), 0);
     UpdateFontPreview();
 
     m_start_at_login = autostart::IsEnabled();
@@ -307,6 +329,9 @@ void SettingsWindow::Persist()
     {
         m_settings.text_font_size = static_cast<int>(std::clamp(parsed, 8L, 72L));
     }
+
+    const LRESULT theme_index = SendMessageW(GetDlgItem(IDC_PEEK_HIGHLIGHT_THEME), CB_GETCURSEL, 0, 0);
+    m_settings.highlight_theme = theme_index == CB_ERR ? 0 : static_cast<int>(std::clamp<LRESULT>(theme_index, 0, 5));
 
     m_settings.Save();
 
