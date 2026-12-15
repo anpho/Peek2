@@ -227,6 +227,7 @@ PeekSettings PeekSettings::Load()
     result.log_enabled = ReadBoolProperty(root, L"LogEnabled", result.log_enabled);
     result.text_font_family = ReadStringProperty(root, L"TextFontFamily");
     result.text_font_size = ReadIntProperty(root, L"TextFontSize", result.text_font_size, 8, 72);
+    result.highlight_theme = ReadIntProperty(root, L"HighlightTheme", result.highlight_theme, 0, 5);
     result.default_window_size_percent = ReadIntProperty(
         root, L"DefaultWindowSizePercent", result.default_window_size_percent, 10, 100);
     return result;
@@ -261,6 +262,7 @@ void PeekSettings::Save() const
     SetBoolProperty(properties, L"LogEnabled", log_enabled);
     SetStringProperty(properties, L"TextFontFamily", text_font_family.c_str());
     SetNumberProperty(properties, L"TextFontSize", std::clamp(text_font_size, 8, 72));
+    SetNumberProperty(properties, L"HighlightTheme", std::clamp(highlight_theme, 0, 5));
     SetNumberProperty(properties,
                       L"DefaultWindowSizePercent",
                       std::clamp(default_window_size_percent, 10, 100));

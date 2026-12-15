@@ -311,6 +311,7 @@ void PreviewHost::CreatePreviewer()
     {
         auto previewer = std::make_unique<WebViewMarkdownPreviewer>();
         previewer->SetFont(m_text_font_family, m_text_font_size);
+        previewer->SetHighlightTheme(m_highlight_theme);
         if (previewer->Load(*m_item))
         {
             RECT client{};
@@ -780,7 +781,7 @@ void PreviewHost::OnLButtonDown(UINT, CPoint point)
     SetFocus();
 }
 
-void PreviewHost::OnLButtonUp(UINT, CPoint)
+void PreviewHost::OnLButtonUp(UINT, CPoint point)
 {
     if (m_scrollbar_dragging)
     {
@@ -810,6 +811,7 @@ void PreviewHost::OnLButtonUp(UINT, CPoint)
     if (m_previewer)
     {
         m_previewer->OnPointerUp();
+        m_previewer->OnSurfaceClickAt(point);
     }
 
     Invalidate(FALSE);

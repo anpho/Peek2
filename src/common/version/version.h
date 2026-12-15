@@ -12,8 +12,8 @@
 #define PRODUCT_VERSION FILE_VERSION
 #define PRODUCT_VERSION_STRING FILE_VERSION_STRING
 
-#define COMPANY_NAME "Microsoft Corporation"
-#define COPYRIGHT_NOTE "Copyright (C) Microsoft Corporation. All rights reserved."
+#define COMPANY_NAME "github.com/anpho"
+#define COPYRIGHT_NOTE "copyright (c) github.com/anpho 版权所有"
 #define PRODUCT_NAME "Peek2"
 
 #include <string>

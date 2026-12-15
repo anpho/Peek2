@@ -3,6 +3,7 @@
 #include "ActionToolbar.h"
 #include "MediaEngineApi.h"
 #include "PreviewHost.h"
+#include "Localization.h"
 
 #include "Trace.h"
 
@@ -153,6 +154,33 @@ namespace
 
         PropVariantClear(&value);
         return found;
+    }
+
+    // The Shell reports the video codec as a FourCC GUID such as
+    // {43564548-0000-0010-8000-00AA00389B71}. The first DWORD holds the
+    // FourCC in little-endian byte order: 0x43564548 spells "HEVC".
+    std::wstring FourCCFromGuidString(const std::wstring& value)
+    {
+        unsigned long data1 = 0;
+        if (value.size() < 9 || swscanf_s(value.c_str(), L"{%8lx-", &data1) != 1)
+        {
+            return {};
+        }
+
+        const unsigned char bytes[4] = {
+            static_cast<unsigned char>(data1),
+            static_cast<unsigned char>(data1 >> 8),
+            static_cast<unsigned char>(data1 >> 16),
+            static_cast<unsigned char>(data1 >> 24),
+        };
+        std::wstring fourcc;
+        fourcc.reserve(4);
+        for (const unsigned char byte : bytes)
+        {
+            if (byte < 0x20 || byte > 0x7e) return {};
+            fourcc.push_back(static_cast<wchar_t>(byte));
+        }
+        return fourcc;
     }
 
     // The tags of a sound file, as far as the Shell knows them. A file without tags
@@ -643,6 +671,38 @@ bool MediaPreviewer::IsSupported(const FileItem& item)
     return false;
 }
 
+std::wstring MediaPreviewer::ReadCodecFourCC() const
+{
+    CComPtr<IPropertyStore> store;
+    if (FAILED(SHGetPropertyStoreFromParsingName(m_path.c_str(), nullptr, GPS_DEFAULT,
+                                                 IID_PPV_ARGS(&store))) || !store)
+    {
+        return {};
+    }
+
+    std::wstring compression;
+    if (!ReadShellString(store, PKEY_Video_Compression, compression))
+    {
+        return {};
+    }
+    return FourCCFromGuidString(compression);
+}
+
+MediaPreviewer::CodecHelp MediaPreviewer::CodecHelpFor(const std::wstring& fourcc)
+{
+    // Only codecs with a dedicated Microsoft Store decoder extension are worth
+    // offering; everything else falls back to the generic failure message.
+    if (fourcc == L"HEVC" || fourcc == L"H265" || fourcc == L"hvc1" || fourcc == L"hev1")
+    {
+        return { L"HEVC", L"ms-windows-store://pdp/?ProductId=9N4WGH0Z6VHQ" };
+    }
+    if (fourcc == L"AV01" || fourcc == L"AV1 " || fourcc == L"av01")
+    {
+        return { L"AV1", L"ms-windows-store://pdp/?ProductId=9MVZQVXJBQ9V" };
+    }
+    return {};
+}
+
 bool MediaPreviewer::Load(const FileItem& item)
 {
     m_path = item.path;
@@ -650,6 +710,19 @@ bool MediaPreviewer::Load(const FileItem& item)
     m_audio_only = IsLikelyAudio(item.path);
     m_failed = false;
     m_first_frame = false;
+    m_link_visible = false;
+    m_codec_fourcc.clear();
+    m_codec_help = {};
+    if (!m_audio_only)
+    {
+        m_codec_fourcc = ReadCodecFourCC();
+        m_codec_help = CodecHelpFor(m_codec_fourcc);
+        if (!m_codec_fourcc.empty())
+        {
+            PEEK_TRACE("video codec FourCC=%ls help=%ls",
+                       m_codec_fourcc.c_str(), m_codec_help.name.c_str());
+        }
+    }
 
 #ifdef _DEBUG
     const ULONGLONG load_start = GetTickCount64();
@@ -943,43 +1016,83 @@ void MediaPreviewer::PaintLoading(HDC dc, const RECT& client)
 
 void MediaPreviewer::PaintPlaceholder(HDC dc, const RECT& client)
 {
-    // Until the engine has rendered, the icon and the name of the file are shown,
-    // so that the window does not stay empty.
     FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    SetBkMode(dc, TRANSPARENT);
 
     const int dpi = static_cast<int>(m_dpi == 0 ? 96 : m_dpi);
-    const int icon_size = MulDiv(64, dpi, 96);
-    const int padding = MulDiv(32, dpi, 96);
+    const int padding = MulDiv(24, dpi, 96);
+    const auto make_font = [&](int size_px, bool underline) -> HFONT {
+        return CreateFontW(-MulDiv(size_px, dpi, 96), 0, 0, 0, FW_NORMAL,
+                           FALSE, underline ? TRUE : FALSE, FALSE,
+                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                           CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    };
 
-    const int icon_top = client.top + (client.bottom - client.top - icon_size) / 2 - MulDiv(20, dpi, 96);
+    const int total_height = MulDiv(120, dpi, 96);
+    int y = client.top + (client.bottom - client.top - total_height) / 2;
+    if (y < client.top + MulDiv(8, dpi, 96)) y = client.top + MulDiv(8, dpi, 96);
 
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(200, 200, 200));
-
-    const HFONT font = CreateFontW(-MulDiv(15, dpi, 96),
-                                    0,
-                                    0,
-                                    0,
-                                    FW_NORMAL,
-                                    FALSE,
-                                    FALSE,
-                                    FALSE,
-                                    DEFAULT_CHARSET,
-                                    OUT_DEFAULT_PRECIS,
-                                    CLIP_DEFAULT_PRECIS,
-                                    CLEARTYPE_QUALITY,
-                                    DEFAULT_PITCH | FF_DONTCARE,
-                                    L"Segoe UI");
-    const HGDIOBJ old_font = SelectObject(dc, font);
-
-    RECT name{ client.left + padding,
-               icon_top + icon_size + MulDiv(12, dpi, 96),
-               client.right - padding,
-               icon_top + icon_size + MulDiv(40, dpi, 96) };
-    DrawTextW(dc, m_name.c_str(), -1, &name, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-
+    // File name.
+    HFONT font = make_font(15, false);
+    HGDIOBJ old_font = SelectObject(dc, font);
+    SetTextColor(dc, RGB(235, 235, 235));
+    RECT line{ client.left + padding, y, client.right - padding, y + MulDiv(24, dpi, 96) };
+    DrawTextW(dc, m_name.c_str(), -1, &line,
+              DT_CENTER | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(dc, old_font);
     DeleteObject(font);
+    y += MulDiv(34, dpi, 96);
+
+    // When decoding failed and a known codec is available, explain which
+    // decoder is missing and offer the matching Store extension.
+    if (m_failed && !m_codec_help.name.empty())
+    {
+        const std::wstring heading = i18n::Get(StringId::MediaUnsupportedFormat);
+        const std::wstring hint = i18n::Format(StringId::MediaInstallCodec, m_codec_help.name);
+        const std::wstring link = i18n::Get(StringId::MediaDownloadCodec);
+
+        font = make_font(14, false);
+        old_font = SelectObject(dc, font);
+        SetTextColor(dc, RGB(255, 170, 120));
+        line = RECT{ client.left + padding, y, client.right - padding, y + MulDiv(22, dpi, 96) };
+        DrawTextW(dc, heading.c_str(), -1, &line, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+        y += MulDiv(24, dpi, 96);
+
+        SetTextColor(dc, RGB(190, 190, 190));
+        line = RECT{ client.left + padding, y, client.right - padding, y + MulDiv(22, dpi, 96) };
+        DrawTextW(dc, hint.c_str(), -1, &line, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, old_font);
+        DeleteObject(font);
+        y += MulDiv(26, dpi, 96);
+
+        // Download link, underlined and coloured like a hyperlink. Its bounds
+        // are kept for click hit-testing in OnSurfaceClickAt.
+        font = make_font(14, true);
+        old_font = SelectObject(dc, font);
+        SIZE link_size{};
+        GetTextExtentPoint32W(dc, link.c_str(), static_cast<int>(link.size()), &link_size);
+        const int link_left = (client.left + client.right - link_size.cx) / 2;
+        SetTextColor(dc, RGB(90, 170, 255));
+        m_link_rect = RECT{ link_left, y, link_left + link_size.cx, y + MulDiv(22, dpi, 96) };
+        DrawTextW(dc, link.c_str(), -1, &m_link_rect, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
+        m_link_visible = true;
+        SelectObject(dc, old_font);
+        DeleteObject(font);
+    }
+    else
+    {
+        font = make_font(14, false);
+        old_font = SelectObject(dc, font);
+        SetTextColor(dc, RGB(200, 200, 200));
+        line = RECT{ client.left + padding, y, client.right - padding, y + MulDiv(22, dpi, 96) };
+        const std::wstring text = m_failed
+                                      ? i18n::Get(StringId::MediaPlaybackFailed)
+                                      : m_name;
+        DrawTextW(dc, text.c_str(), -1, &line, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        SelectObject(dc, old_font);
+        DeleteObject(font);
+        m_link_visible = false;
+    }
 }
 
 void MediaPreviewer::DestroyHost()
@@ -1009,6 +1122,26 @@ void MediaPreviewer::DestroyHost()
     }
 
     m_parent = nullptr;
+}
+
+void MediaPreviewer::OnSurfaceClickAt(POINT point)
+{
+    if (!m_link_visible || m_codec_help.store_uri.empty())
+    {
+        return;
+    }
+
+    if (point.x < m_link_rect.left || point.x > m_link_rect.right ||
+        point.y < m_link_rect.top || point.y > m_link_rect.bottom)
+    {
+        return;
+    }
+
+    // Open the Store page of the missing decoder extension.
+    const HINSTANCE result = ShellExecuteW(nullptr, L"open",
+                                           m_codec_help.store_uri.c_str(),
+                                           nullptr, nullptr, SW_SHOWNORMAL);
+    PEEK_TRACE("codec store link hr=%p uri=%ls", result, m_codec_help.store_uri.c_str());
 }
 
 void MediaPreviewer::OnSurfaceClick()

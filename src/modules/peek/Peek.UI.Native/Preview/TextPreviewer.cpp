@@ -4,6 +4,8 @@
 #include "FileTypeDetector.h"
 #include "Localization.h"
 
+#include <unordered_map>
+
 namespace
 {
     constexpr unsigned long long kPreviewBytes = 2ull * 1024ull * 1024ull;
@@ -34,9 +36,7 @@ namespace
 bool TextPreviewer::IsSupported(const FileItem& item)
 {
     if (item.is_folder) return false;
-    if (preview::IsNonTextByPath(item.path)) return false;
-    if (preview::IsTextByPath(item.path)) return true;
-    return preview::Detect(item.path).looks_like_text;
+    return preview::IsPlainTextFile(item.path);
 }
 
 TextPreviewer::~TextPreviewer() = default;
@@ -54,7 +54,11 @@ bool TextPreviewer::Load(const FileItem& item)
 
     bool truncated = false;
     m_text = preview::ReadTextFile(item.path, &m_status, kPreviewBytes, &truncated);
-    RebuildLines();
+    // Visual lines are built during Paint, when an HDC and the actual wrap
+    // width are available. Invalidate the wrapping cache here.
+    m_lines.clear();
+    m_wrap_width = -1;
+    m_wrap_font_height = -1;
 
     if (truncated)
     {
@@ -67,24 +71,92 @@ bool TextPreviewer::Load(const FileItem& item)
     return true;
 }
 
-void TextPreviewer::RebuildLines()
+void TextPreviewer::RebuildVisualLines(HDC dc, int width)
 {
     m_lines.clear();
-    size_t start = 0;
-    while (start <= m_text.size())
+    if (m_text.empty() || width <= 0) return;
+
+    SIZE tab_measure{};
+    GetTextExtentPoint32W(dc, L"    ", 4, &tab_measure);
+    const int tab_width = static_cast<int>(std::max<LONG>(1, tab_measure.cx));
+
+    // Glyph widths are measured once per distinct character. A large file has
+    // few distinct characters, so this keeps a 2 MB preview cheap to wrap.
+    std::unordered_map<wchar_t, int> glyph_width;
+    const auto advance_of = [&](wchar_t c) -> int {
+        if (c == L'\t') return tab_width;
+        const auto found = glyph_width.find(c);
+        if (found != glyph_width.end()) return found->second;
+        SIZE measure{};
+        GetTextExtentPoint32W(dc, &c, 1, &measure);
+        const int w = static_cast<int>(std::max<LONG>(0, measure.cx));
+        glyph_width.emplace(c, w);
+        return w;
+    };
+
+    // A break is allowed after these: word-wrap breaks at word boundaries,
+    // CJK breaks between ideographs, and a long token breaks per character.
+    const auto is_break_opportunity = [](wchar_t c) -> bool {
+        return c == L' ' || c == L'\t' || c == L'-' || c == L'/' || c == L'\\' ||
+               c == L'.' || c == L',' || c == L';' || c == L':' || c == L'_';
+    };
+
+    const int max_width = width;
+    size_t logical_start = 0;
+    while (logical_start <= m_text.size())
     {
-        const size_t newline = m_text.find(L'\n', start);
-        if (newline == std::wstring::npos)
+        const size_t newline = m_text.find(L'\n', logical_start);
+        size_t logical_end = newline == std::wstring::npos ? m_text.size() : newline;
+        if (logical_end > logical_start && m_text[logical_end - 1] == L'\r') --logical_end;
+
+        // An empty physical line is one empty visual line so it keeps its height.
+        if (logical_end == logical_start)
         {
-            if (start < m_text.size())
-                m_lines.emplace_back(m_text.data() + start, m_text.size() - start);
-            break;
+            m_lines.emplace_back(m_text.data() + logical_start, 0);
+        }
+        else
+        {
+            size_t segment_start = logical_start;  // start of the current visual line
+            size_t last_break = std::wstring::npos; // last breakable position before the overflow
+            int segment_width = 0;
+            for (size_t i = logical_start; i < logical_end; ++i)
+            {
+                const wchar_t c = m_text[i];
+                const int advance = advance_of(c);
+                if (segment_width + advance > max_width && i > segment_start)
+                {
+                    // Prefer the last word boundary in this visual line;
+                    // otherwise break mid-token (CJK or an over-long word).
+                    const size_t break_at = last_break != std::wstring::npos && last_break > segment_start
+                                                ? last_break
+                                                : i;
+                    m_lines.emplace_back(m_text.data() + segment_start, break_at - segment_start);
+
+                    // Restart at the break. Skip the break character when it is
+                    // a space so wrapped lines do not begin with stray spaces.
+                    segment_start = break_at;
+                    if (break_at < logical_end && (m_text[break_at] == L' ' || m_text[break_at] == L'\t'))
+                    {
+                        ++segment_start;
+                    }
+                    segment_width = 0;
+                    last_break = std::wstring::npos;
+                    // Re-account characters from the new start up to i inclusive.
+                    for (size_t k = segment_start; k <= i && k < logical_end; ++k)
+                    {
+                        segment_width += advance_of(m_text[k]);
+                    }
+                    if (is_break_opportunity(c)) last_break = i;
+                    continue;
+                }
+                segment_width += advance;
+                if (is_break_opportunity(c)) last_break = i;
+            }
+            m_lines.emplace_back(m_text.data() + segment_start, logical_end - segment_start);
         }
 
-        size_t end = newline;
-        if (end > start && m_text[end - 1] == L'\r') --end;
-        m_lines.emplace_back(m_text.data() + start, end - start);
-        start = newline + 1;
+        if (newline == std::wstring::npos) break;
+        logical_start = newline + 1;
     }
 }
 
@@ -102,11 +174,10 @@ void TextPreviewer::SetFont(const std::wstring& family, int size_points)
 
     m_font_family = family;
     m_font_size = size_points;
-    // Line wrapping depends on the font metrics, so rebuild the cached lines.
-    if (!m_text.empty())
-    {
-        RebuildLines();
-    }
+    // Wrapping depends on font metrics; invalidate so Paint rebuilds the
+    // visual lines with the new widths.
+    m_wrap_width = -1;
+    m_wrap_font_height = -1;
 }
 
 int TextPreviewer::FontHeight() const
@@ -181,6 +252,20 @@ void TextPreviewer::Paint(HDC dc, const RECT& client)
 
     m_view_height = std::max(0, static_cast<int>(text_area.bottom - text_area.top));
     m_visible_lines = std::max(1, m_view_height / LineHeight());
+
+    // Wrap for the available width. Wrapping (not the physical line count)
+    // decides whether a scrollbar is needed. Do a first pass at full width,
+    // then, if a scrollbar appears, wrap again in the narrower area.
+    const int full_width = std::max<int>(1, static_cast<int>(text_area.right - text_area.left));
+    const auto ensure_wrapped = [&](int wrap_width) {
+        if (wrap_width != m_wrap_width || FontHeight() != m_wrap_font_height)
+        {
+            RebuildVisualLines(dc, wrap_width);
+            m_wrap_width = wrap_width;
+            m_wrap_font_height = FontHeight();
+        }
+    };
+    ensure_wrapped(full_width);
     m_has_scrollbar = m_status.empty() && !m_lines.empty() &&
                       m_lines.size() > static_cast<size_t>(m_visible_lines);
 
@@ -190,6 +275,7 @@ void TextPreviewer::Paint(HDC dc, const RECT& client)
         // edge of the client area; keep the text clear of it.
         const int bar_width = std::max(8, GetSystemMetrics(SM_CXVSCROLL));
         text_area.right -= bar_width + kScrollbarGap;
+        ensure_wrapped(std::max<int>(1, static_cast<int>(text_area.right - text_area.left)));
     }
 
     m_first_line = std::clamp(m_first_line, 0, MaxFirstLine());
