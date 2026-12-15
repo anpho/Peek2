@@ -250,9 +250,16 @@ LRESULT SettingsWindow::OnInitDialog(UINT, WPARAM, LPARAM, BOOL&)
     return TRUE;
 }
 
-LRESULT SettingsWindow::OnFontChanged(WORD, WORD, HWND, BOOL&)
+LRESULT SettingsWindow::OnSettingChanged(WORD, WORD, HWND, BOOL&)
 {
     UpdateFontPreview();
+    // Settings live in a separate process from the preview window. Save
+    // immediately and broadcast a setting-change notification so the running
+    // preview applies the new font/theme without waiting for the Close button.
+    Persist();
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0,
+                        reinterpret_cast<LPARAM>(L"Peek2Settings"),
+                        SMTO_ABORTIFHUNG, 500, nullptr);
     return 0;
 }
 

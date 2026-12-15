@@ -912,7 +912,7 @@ namespace markdown
         const ThemePalette& pal = PaletteFor(theme);
         std::wstring result = kPageStart;
         result += Escape(title);
-        result += L"</title><style>html,body{margin:0;padding:0;background:";
+        result += L"</title><style>html{margin:0;padding:0;background:";
         result += pal.background;
         result += L";}";
         // Give pre/code the same family as the body: browsers default <pre>
@@ -927,9 +927,10 @@ namespace markdown
         // the horizontal scrollbar that <pre> would otherwise show.
         result += L"px;line-height:1.55;color:";
         result += pal.foreground;
-        result += L";white-space:pre-wrap;word-break:break-all;overflow-wrap:anywhere;";
+        // Padding belongs on the body: this page renders text directly in
+        // <body> (pre-wrap), there is no <pre> element to pad.
+        result += L";padding:16px 20px;white-space:pre-wrap;word-break:break-all;overflow-wrap:anywhere;";
         result += L"overflow-x:hidden;-webkit-text-size-adjust:100%;}";
-        result += L"pre{margin:0;padding:16px 20px;}";
         result += std::wstring(L".tok-comment{color:") + pal.comment + L";font-style:italic;}";
         result += std::wstring(L".tok-string{color:") + pal.string + L";}";
         result += std::wstring(L".tok-keyword{color:") + pal.keyword + L";font-weight:600;}";

@@ -566,6 +566,13 @@ LRESULT PeekWindow::OnSettingChange(UINT, WPARAM, LPARAM lparam, BOOL& handled)
         UpdateToolbarState();
         InvalidateRect(nullptr, FALSE);
     }
+    else if (area && wcscmp(area, L"Peek2Settings") == 0)
+    {
+        // The settings window runs in another process and broadcasts this when
+        // a control changes; reload and re-render the current preview at once.
+        ApplySettings();
+        RefreshPreview();
+    }
 
     return 0;
 }
