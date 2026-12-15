@@ -20,19 +20,16 @@ namespace markdown
     // Renders a plain text file as an HTML page that preserves whitespace and
     // wraps long lines. WebView2 renders color glyphs (emoji) in color, unlike
     // the GDI text previewer which forced a single foreground color.
-    // Language family inferred from a file extension. plain = no highlighting.
-    enum class CodeLanguage { plain, c_like, python_like, json, markup };
-
+    // language_class is the highlight.js language name (e.g. "cpp"); empty
+    // means no highlighting. The embedded highlight.js is injected by the
+    // previewer, so the page itself only carries the language hint.
     std::wstring ToPlainTextHtml(const std::wstring& text,
                                  const std::wstring& title,
                                  const std::wstring& font_family = {},
                                  int font_size = 15,
-                                 CodeLanguage language = CodeLanguage::plain);
+                                 const std::wstring& language_class = {});
 
-    CodeLanguage LanguageForExtension(const std::wstring& extension);
-
-    // Escapes text and wraps lexical tokens in <span class="tok-*"> so the
-    // WebView2 text previewer can show lightweight syntax highlighting with
-    // no external script or network dependency.
-    std::wstring HighlightCode(const std::wstring& text, CodeLanguage language);
+    // Returns the highlight.js language name for a file extension, or an empty
+    // string when the extension has no language definition.
+    std::wstring LanguageClassForExtension(const std::wstring& extension);
 }

@@ -63,6 +63,7 @@
     <ClInclude Include="Preview\InfoPreviewer.h" />
     <ClInclude Include="Preview\MediaControlBar.h" />
     <ClInclude Include="Preview\MarkdownToHtml.h" />
+    <ClInclude Include="Preview\HighlightJs.h" />
     <ClInclude Include="Preview\MediaEngineApi.h" />
     <ClInclude Include="Preview\MediaPreviewer.h" />
     <ClInclude Include="Preview\PagedPreviewer.h" />
