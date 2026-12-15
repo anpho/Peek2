@@ -929,7 +929,10 @@ namespace markdown
         result += pal.foreground;
         // Padding belongs on the body: this page renders text directly in
         // <body> (pre-wrap), there is no <pre> element to pad.
-        result += L";padding:16px 20px;white-space:pre-wrap;word-break:break-all;overflow-wrap:anywhere;";
+        // Soft wrap: break at word boundaries (word-break:normal) so words are
+        // not cut mid-way; overflow-wrap:break-word still breaks an over-long
+        // word (e.g. a URL) rather than letting it overflow the window.
+        result += L";padding:16px 20px;white-space:pre-wrap;word-break:normal;overflow-wrap:break-word;";
         result += L"overflow-x:hidden;-webkit-text-size-adjust:100%;}";
         result += std::wstring(L".tok-comment{color:") + pal.comment + L";font-style:italic;}";
         result += std::wstring(L".tok-string{color:") + pal.string + L";}";
