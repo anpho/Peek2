@@ -700,16 +700,20 @@ namespace markdown
         std::wstring result = kPageStart;
         result += Escape(title);
         result += L"</title><style>html,body{margin:0;padding:0;background:#fff;}";
-        result += L"body{font-family:";
+        // Give pre/code the same family as the body: browsers default <pre>
+        // to monospace, which ignored the user's chosen font (showing SimSun).
+        result += L"body,pre,code{font-family:";
         result += CssFontFamily(font_family);
         result += L";font-size:";
         result += std::to_wstring(std::clamp(font_size, 8, 72));
         // pre-wrap keeps the file's own line breaks and spaces; the two wrap
         // properties also break very long runs (URLs, CJK without spaces) so
-        // nothing is clipped at the window edge.
+        // nothing is clipped at the window edge. overflow-x:hidden suppresses
+        // the horizontal scrollbar that <pre> would otherwise show.
         result += L"px;line-height:1.55;color:#202020;";
         result += L"white-space:pre-wrap;word-break:break-all;overflow-wrap:anywhere;";
-        result += L"padding:16px 20px;-webkit-text-size-adjust:100%;}";
+        result += L"overflow-x:hidden;-webkit-text-size-adjust:100%;}";
+        result += L"pre{margin:0;padding:16px 20px;}";
         // highlight.js theme (a light GitHub-like palette)
         result += L".hljs-comment,.hljs-quote{color:#6a737d;font-style:italic;}"
                   L".hljs-string,.hljs-regexp,.hljs-addition{color:#032f62;}"
