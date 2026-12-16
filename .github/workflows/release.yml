@@ -89,7 +89,7 @@ jobs:
       - name: Collect the release files
         shell: pwsh
         run: |
-          .\tools\build\package-release.ps1 -Platform x64 -Configuration Release
+          .\tools\build\package-release.ps1 -Platform x64 -Configuration Release -Version $env:PEEK2_VERSION
 
       # Both triggers publish. workflow_dispatch starts the draft that a maintainer
       # reviews and publishes by hand; publishing that draft creates the tag, and the
@@ -110,7 +110,7 @@ jobs:
             "Peek2 $version, based on PowerToys Peek." | Out-File -FilePath $notesFile -Encoding utf8
           }
 
-          $assets = 'artifacts\release\peek2.zip', 'artifacts\release\peek2_setup.exe'
+          $assets = "artifacts\release\peek2_$version.zip", "artifacts\release\peek2_setup_$version.exe"
           foreach ($asset in $assets) {
             if (-not (Test-Path $asset)) {
               throw "Release asset '$asset' is missing."
@@ -135,7 +135,7 @@ jobs:
         with:
           name: peek2-release
           path: |
-            artifacts/release/peek2.zip
-            artifacts/release/peek2_setup.exe
+            artifacts/release/peek2_*.zip
+            artifacts/release/peek2_setup_*.exe
           if-no-files-found: warn
           retention-days: 30
